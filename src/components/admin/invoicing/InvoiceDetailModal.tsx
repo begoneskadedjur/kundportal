@@ -1,7 +1,7 @@
 // src/components/admin/invoicing/InvoiceDetailModal.tsx
 // Modal för att visa och hantera fakturadetaljer med ärendekontext och kommunikation
 
-import { useState, useEffect } from 'react'
+import { useState, useEffect, Fragment } from 'react'
 import {
   X,
   AlertTriangle,
@@ -82,6 +82,21 @@ import EmbeddedMapPreview from '../../communication/EmbeddedMapPreview'
 import { createSystemComment } from '../../../services/communicationService'
 import { useAuth } from '../../../contexts/AuthContext'
 import { AddonBillingGroupService } from '../../../services/addonBillingGroupService'
+import { useCaseInvoicePriceEdit } from '../../../hooks/useCaseInvoicePriceEdit'
+import { CaseInvoicePriceBlockedNote, CaseInvoicePriceCell, CaseInvoicePricePanel, PRICE_EDIT_PENDING_TEXT } from './CaseInvoicePriceEditor'
+import {
+  contractIndexModeText,
+  indexPulseCell,
+  isPriceNoteRow,
+  useContractInvoicePriceEdit,
+  useInvoicePriceAdjustment,
+} from '../../../hooks/useContractInvoicePriceEdit'
+import {
+  ContractInvoicePriceCell,
+  ContractInvoicePriceConfirm,
+  ContractInvoicePricePanel,
+  ContractPriceAdjustmentBlock,
+} from './ContractInvoicePriceEditor'
 import type { CaseType } from '../../../types/communication'
 import type { CasePreparationWithDetails } from '../../../types/casePreparations'
 
@@ -162,7 +177,7 @@ export default function InvoiceDetailModal({
   invoiceId,
   onStatusChange
 }: InvoiceDetailModalProps) {
-  const { user, profile } = useAuth()
+  const { user, profile, isAdmin } = useAuth()
   const [invoice, setInvoice] = useState<InvoiceWithItems | null>(null)
   const [loading, setLoading] = useState(false)
   const [updating, setUpdating] = useState(false)
@@ -852,6 +867,45 @@ export default function InvoiceDetailModal({
   const addonByItemId = new Map(addons.lines.map(l => [l.invoiceItemId, l]))
   const priceCheck = usePriceListCheck(isOpen ? invoice : null, caseBillingItems, addons.lines)
 
+  // Redigera priset på en ärendefaktura (privat/företag) som inte gått till
+  // Fortnox. Samma behörighet som Godkänn, eller admin. Sparningen går igenom
+  // ärendets prisrader, fakturan, provisionen och ärendets pris
+  // (src/services/caseInvoicePriceService.ts).
+  const priceEdit = useCaseInvoicePriceEdit({
+    invoice: isOpen ? invoice : null,
+    canEdit: !!profile?.can_approve_invoices || isAdmin,
+    stale: !!staleInfo?.stale,
+    actor: user ? { userId: user.id, name: profile?.display_name || profile?.email || 'Okänd' } : null,
+    onSaved: async () => {
+      await loadInvoice()
+      onStatusChange?.()
+    },
+  })
+
+  // Prisjustering på avtalsfakturor (2026-12): rutan, pulscellen och
+  // prisändringen på premieraden. Bara admin får ändra priset, och bara på
+  // fakturor som inte gått till Fortnox (src/services/contractIndexService.ts).
+  const priceAdjustment = useInvoicePriceAdjustment(isOpen ? invoice : null)
+  const contractPriceEdit = useContractInvoicePriceEdit({
+    invoice: isOpen ? invoice : null,
+    isAdmin,
+    onSaved: async () => {
+      await loadInvoice()
+      onStatusChange?.()
+    },
+  })
+  const anyPriceDirty = priceEdit.dirty || contractPriceEdit.dirty
+  const anyPriceSaving = priceEdit.saving || contractPriceEdit.saving
+  const indexCell = indexPulseCell(priceAdjustment.infos)
+  const contractPreview = contractPriceEdit.preview?.preview ?? null
+  const openContractMapForIndex = (contractId: string | null) => {
+    const customerId =
+      contractReview?.contracts.find(c => c.contractId === contractId)?.customerId ?? invoice?.customer_id ?? null
+    if (!customerId) return
+    const base = window.location.pathname.startsWith('/koordinator') ? '/koordinator' : '/admin'
+    window.open(`${base}/befintliga-kunder/${customerId}?tab=avtalskarta`, '_blank', 'noopener')
+  }
+
   // Faktureringsschemat (3.122.0): ej skickad avtalsfaktura får raden Skulle
   // skickas, Perioden börjar och Förfaller om skickad idag, och en varning
   // innan den skickas för tidigt. Regeln i src/shared/invoiceSchedule.ts.
@@ -1087,6 +1141,12 @@ export default function InvoiceDetailModal({
             caseContext={caseContext}
             priceCheck={priceCheck}
             hasAddonLines={hasAddonLines}
+            draftTotals={priceEdit.draftTotals ?? contractPriceEdit.draftTotals}
+            indexCell={indexCell}
+            indexCellDraftNote={contractPriceEdit.dirty && contractPreview?.replacesAutoIndex ? 'ersätts av manuellt pris' : null}
+            premiumDraft={contractPriceEdit.dirty && !contractPriceEdit.hasInvalid
+              ? { from: contractPreview?.oldAnnual ?? null, to: contractPreview?.newAnnual ?? null }
+              : null}
           />
         )}
 
@@ -1180,6 +1240,11 @@ export default function InvoiceDetailModal({
                 {/* Kontrollerat avtal: grön eller gul ruta, spärrar ingenting */}
                 {invoice.invoice_type === 'contract' && invoice.status !== 'cancelled' && (
                   <ContractReviewBanner review={contractReview} />
+                )}
+
+                {/* Prisjustering: förra avtalsåret, indexeringen och nya priset, en post per avtal */}
+                {invoice.invoice_type === 'contract' && invoice.status !== 'cancelled' && (
+                  <ContractPriceAdjustmentBlock infos={priceAdjustment.infos} onOpenMap={openContractMapForIndex} />
                 )}
 
                 {/* Premie att bekräfta: avtal gjort direkt i Oneflow. Spärrar
@@ -1400,6 +1465,7 @@ export default function InvoiceDetailModal({
                   <div className="px-3 py-2 border-b border-slate-700">
                     <h3 className="text-xs font-medium text-slate-400">Fakturarader</h3>
                   </div>
+                  <CaseInvoicePriceBlockedNote edit={priceEdit} />
                   <div className="overflow-x-auto">
                     <table className="w-full">
                       <thead className="bg-slate-900/50">
@@ -1417,8 +1483,17 @@ export default function InvoiceDetailModal({
                           const itemVisitNumber = visitNumberForItem(item)
                           const addonLine = addonByItemId.get(item.id)
                           const addonPeriod = addonLine ? addonPeriodText(addonLine.timeline) : null
+                          // Textraden om prisjusteringen (0 kr): bara text under premieraden
+                          if (isPriceNoteRow(item, priceAdjustment.infos)) {
+                            return (
+                              <tr key={item.id}>
+                                <td colSpan={6} className="px-3 py-2 text-[13px] text-slate-300">{item.article_name}</td>
+                              </tr>
+                            )
+                          }
                           return (
-                          <tr key={item.id}>
+                          <Fragment key={item.id}>
+                          <tr>
                             <td className="px-3 py-2">
                               <div className="text-sm text-white">
                                 {addonLine ? addonLineName(item.article_name, addonLine.kind) : item.article_name}
@@ -1454,8 +1529,12 @@ export default function InvoiceDetailModal({
                                 ? `${formatHours(Number(item.quantity))} ${addonLine.kind === 'labour' ? 'h' : 'st'}`
                                 : item.quantity}
                             </td>
-                            <td className="px-3 py-2 text-right text-sm text-slate-300">
-                              {formatInvoiceAmount(isPrivate ? item.unit_price * (1 + item.vat_rate / 100) : item.unit_price)}
+                            <td className="px-3 py-2 text-right text-sm text-slate-300 whitespace-nowrap">
+                              <ContractInvoicePriceCell edit={contractPriceEdit} item={item}>
+                                <CaseInvoicePriceCell edit={priceEdit} item={item}>
+                                  {formatInvoiceAmount(isPrivate ? item.unit_price * (1 + item.vat_rate / 100) : item.unit_price)}
+                                </CaseInvoicePriceCell>
+                              </ContractInvoicePriceCell>
                             </td>
                             <td className="px-3 py-2 text-right text-sm">
                               {item.discount_percent > 0 ? (
@@ -1468,11 +1547,19 @@ export default function InvoiceDetailModal({
                               {item.vat_rate}%
                             </td>
                             <td className="px-3 py-2 text-right text-sm text-white font-medium">
-                              {formatInvoiceAmount(isPrivate ? item.total_price * (1 + item.vat_rate / 100) : item.total_price)}
+                              {/* Osparat pris räknas om direkt (prisredigeringen) */}
+                              {(() => {
+                                const rowTotal = contractPriceEdit.isChanged(item) ? contractPriceEdit.rowTotal(item) : priceEdit.rowTotal(item)
+                                return formatInvoiceAmount(isPrivate ? rowTotal * (1 + item.vat_rate / 100) : rowTotal)
+                              })()}
                             </td>
                           </tr>
+                          {/* Avtalsfakturans prisändring: panelen direkt under premieraden */}
+                          <ContractInvoicePricePanel edit={contractPriceEdit} item={item} infos={priceAdjustment.infos} colSpan={6} />
+                          </Fragment>
                           )
                         })}
+                        <CaseInvoicePricePanel edit={priceEdit} colSpan={6} />
                       </tbody>
                     </table>
                   </div>
@@ -1846,6 +1933,19 @@ export default function InvoiceDetailModal({
                             </span>
                           </div>
                         )}
+                        {invoice.invoice_type === 'contract' && (() => {
+                          const mode = contractIndexModeText(priceAdjustment.infos)
+                          if (!mode) return null
+                          return (
+                            <div className="flex justify-between gap-2">
+                              <span className="text-slate-400">Prisjustering</span>
+                              <span className="inline-flex items-center gap-1 text-slate-200 text-right">
+                                {mode.aki && <Icon name="allman.marknad" size={16} className="w-3.5 h-3.5 text-[#20c58f] flex-shrink-0" />}
+                                {mode.text}
+                              </span>
+                            </div>
+                          )
+                        })()}
                         {contractCustomer.terminated_at && (
                           <div className="flex justify-between">
                             <span className="text-slate-400">Uppsagt</span>
@@ -1993,8 +2093,12 @@ export default function InvoiceDetailModal({
             </div>
 
             <div className="flex items-center gap-2">
+              {/* Osparat pris: fakturan får inte godkännas eller skickas förrän det är sparat eller avbrutet */}
+              {anyPriceDirty && (
+                <span className="text-[11px] text-amber-400 whitespace-nowrap">{PRICE_EDIT_PENDING_TEXT}</span>
+              )}
               {/* Spärrindikator — read-only, knappen förblir klickbar */}
-              {showBlockers && blockers.length > 0 && (
+              {!anyPriceDirty && showBlockers && blockers.length > 0 && (
                 <span className={`text-[11px] max-w-[280px] truncate ${severeBlocker ? 'text-red-400' : 'text-amber-400'}`}>
                   ⚠ {blockers.length} att kontrollera · {blockers[0].label}
                 </span>
@@ -2020,8 +2124,10 @@ export default function InvoiceDetailModal({
               {invoice.status === 'pending_approval' && (
                 <button
                   onClick={handleApprove}
-                  disabled={approving || !profile?.can_approve_invoices || (!!deliveryEval && !deliveryEval.ok) || premiumUnconfirmed}
-                  title={!profile?.can_approve_invoices
+                  disabled={approving || anyPriceDirty || anyPriceSaving || !profile?.can_approve_invoices || (!!deliveryEval && !deliveryEval.ok) || premiumUnconfirmed}
+                  title={anyPriceDirty
+                    ? PRICE_EDIT_PENDING_TEXT
+                    : !profile?.can_approve_invoices
                     ? 'Endast faktureringsansvarig kan godkänna'
                     : premiumUnconfirmed
                     ? PREMIUM_REVIEW_BLOCK_MESSAGE
@@ -2039,8 +2145,10 @@ export default function InvoiceDetailModal({
               {(invoice.status === 'pending_approval' || invoice.status === 'ready') && (
                 <button
                   onClick={requestSendToFortnox}
-                  disabled={sendingToFortnox || invoice.status === 'pending_approval' || (!!deliveryEval && !deliveryEval.ok) || premiumUnconfirmed}
-                  title={invoice.status === 'pending_approval'
+                  disabled={sendingToFortnox || anyPriceDirty || anyPriceSaving || invoice.status === 'pending_approval' || (!!deliveryEval && !deliveryEval.ok) || premiumUnconfirmed}
+                  title={anyPriceDirty
+                    ? PRICE_EDIT_PENDING_TEXT
+                    : invoice.status === 'pending_approval'
                     ? 'Låst tills fakturan godkänts av faktureringsansvarig'
                     : premiumUnconfirmed
                     ? PREMIUM_REVIEW_BLOCK_MESSAGE
@@ -2066,7 +2174,7 @@ export default function InvoiceDetailModal({
               {invoice.status !== 'paid' && invoice.status !== 'cancelled' && (
                 <button
                   onClick={() => handleStatusChange('cancelled')}
-                  disabled={updating}
+                  disabled={updating || anyPriceSaving}
                   className="flex items-center gap-2 px-3 py-1.5 bg-red-600/20 hover:bg-red-600/30 text-red-400 text-sm border border-red-500/30 rounded-lg transition-colors disabled:opacity-50"
                 >
                   <XCircle className="w-3.5 h-3.5" />
@@ -2097,6 +2205,9 @@ export default function InvoiceDetailModal({
           </div>
         )}
       </div>
+
+      {/* Avtalsfakturans prisändring: andra steget innan något sparas */}
+      <ContractInvoicePriceConfirm edit={contractPriceEdit} infos={priceAdjustment.infos} />
 
       {/* Varning vid för tidig sändning till Fortnox */}
       <EarlySendDialog

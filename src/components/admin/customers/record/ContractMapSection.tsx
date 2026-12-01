@@ -52,6 +52,8 @@ import { terminationLastDay } from '../../../../shared/scheduleHorizon'
 import { buildRenewalPrefill } from '../../../../utils/contractRenewalPrefill'
 import { ContractScopeService, FrameworkAgreementService } from '../../../../services/contractScopeService'
 import { PremiumReviewService } from '../../../../services/premiumReviewService'
+import { ContractIndexService } from '../../../../services/contractIndexService'
+import { manualIndexWarnings, type ContractIndexSettings } from '../../../../shared/contractIndexation'
 import { ContractReviewService, type ContractReviewInfo } from '../../../../services/contractReviewService'
 import { useAuth } from '../../../../contexts/AuthContext'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
@@ -1182,17 +1184,31 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     contract: RecordContract,
     input: { annualValue: number | null; billingFrequency: string | null; billingAnchorMonth: number | null }
   ) => {
+    // Har avtalet en premietrappa ändras årspremien bara via Korrigera pris
+    // (admin och bekräftelse, 2026-12-01). Här sparas då bara frekvens och
+    // ankarmånad: steget setPremium skriver till får sitt eget värde tillbaka,
+    // så priset varken ändras eller tas bort. Första startpriset (ingen trappa)
+    // sätts som förut.
+    const steps = [...(premiumByContract.get(contract.id) ?? [])].sort((a, b) => a.effective_from.localeCompare(b.effective_from))
+    const lockedPrice = steps.length > 0
+    if (lockedPrice) {
+      const today = todayKey()
+      const target = steps.filter((s) => s.effective_from <= today).pop() ?? steps[0]
+      input = { ...input, annualValue: Number(target.annual_value) }
+    }
     try {
       await ContractScopeService.setPremium(contract.id, input)
       // Premie att bekräfta: att ändra premien i kartan är en bekräftelse
       const prevAnnual = contract.annual_value == null ? null : Number(contract.annual_value)
-      if (contract.premium_needs_review && input.annualValue != null && input.annualValue > 0 && Math.round(input.annualValue) !== prevAnnual) {
+      if (!lockedPrice && contract.premium_needs_review && input.annualValue != null && input.annualValue > 0 && Math.round(input.annualValue) !== prevAnnual) {
         await PremiumReviewService.confirmPremium(contract.id, profile?.id ?? null, confirmerName())
       }
       toast.success(
-        input.annualValue
-          ? `Årspremie ${formatKr(input.annualValue)} sparad för ${contractDisplayName(contract)}.`
-          : `Premien borttagen från ${contractDisplayName(contract)}.`
+        lockedPrice
+          ? `Faktureringen sparad för ${contractDisplayName(contract)}.`
+          : input.annualValue
+            ? `Årspremie ${formatKr(input.annualValue)} sparad för ${contractDisplayName(contract)}.`
+            : `Premien borttagen från ${contractDisplayName(contract)}.`
       )
       await onChanged()
     } catch (err) {
@@ -1215,6 +1231,20 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte spara steget')
       throw err
     }
+  }
+
+  // Korrigera pris är skrivet (ContractIndexPanels): premie att bekräfta släpps
+  // som när premien ändrades i kartan förut, sedan läses kartan och planen om.
+  const afterPriceCorrection = async (contract: RecordContract) => {
+    if (contract.premium_needs_review) {
+      try {
+        await PremiumReviewService.confirmPremium(contract.id, profile?.id ?? null, confirmerName())
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte bekräfta premien')
+      }
+    }
+    await onChanged()
+    setBillingPlansKey((k) => k + 1)
   }
 
   const saveTerm = async (
@@ -3421,6 +3451,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               onSavePremium={(input) => savePremium(c, input)}
               onConfirmPremium={() => confirmPremium(c)}
               onAddPremiumEvent={(input) => addPremiumEvent(c, input)}
+              onPriceCorrected={() => afterPriceCorrection(c)}
               coveredLocations={coveredLocationsFor(c)}
               onSaveInvoiceReference={(input) => saveInvoiceReference(c, input)}
               onSaveUnitReference={(unit, code) => saveUnitReference(c, unit, code)}
@@ -4188,6 +4219,31 @@ function IndexAllModal({
     .join(', ')
   const withoutStart = periodStarts.length - datedStarts.length
 
+  // Avtalens gränser (Lägst och Högst) för varningen. Varning, inte spärr.
+  const [limits, setLimits] = useState<Map<string, ContractIndexSettings>>(new Map())
+  const idsKey = periodStarts.map((p) => p.id).join(',')
+  useEffect(() => {
+    let cancelled = false
+    Promise.all(periodStarts.map(async (p) => [p.id, await ContractIndexService.getSettings(p.id)] as const))
+      .then((rows) => {
+        if (!cancelled) setLimits(new Map(rows))
+      })
+      .catch((err) => console.warn('[Avtalskarta] Avtalens gränser kunde inte läsas:', err))
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [idsKey])
+  const outside =
+    Number.isFinite(pct) && pct !== 0
+      ? periodStarts
+          .map((p) => {
+            const s = limits.get(p.id)
+            return { id: p.id, name: p.name, warnings: s ? manualIndexWarnings(pct, s) : [] }
+          })
+          .filter((r) => r.warnings.length > 0)
+      : []
+
   return (
     <Modal isOpen onClose={onClose} title={`Indexera ${count} avtal`} size="sm">
       <div className="p-4 space-y-3">
@@ -4262,6 +4318,22 @@ function IndexAllModal({
           />
           Räkna även upp utrustning per styck och år (§ 5)
         </label>
+        {outside.length > 0 && (
+          <div className="rounded-lg border border-amber-500/30 bg-amber-500/5 px-3 py-2 space-y-1.5">
+            <div className="text-xs font-semibold text-amber-300">
+              {outside.length === 1 ? '1 avtal hamnar utanför sina gränser' : `${outside.length} avtal hamnar utanför sina gränser`}
+            </div>
+            {outside.map((r) => (
+              <div key={r.id} className="flex items-start gap-2 text-xs text-slate-300">
+                <span className="mt-[5px] w-1.5 h-1.5 rounded-full flex-shrink-0 bg-amber-400" aria-hidden />
+                <span>
+                  <span className="text-white">{r.name}</span>: {r.warnings.join(' ')}
+                </span>
+              </div>
+            ))}
+            <div className="text-[11px] text-slate-500">Du kan indexera ändå.</div>
+          </div>
+        )}
         <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
           <button onClick={onClose} disabled={busy} className="text-xs text-slate-400 hover:text-slate-200">
             Avbryt
@@ -4271,7 +4343,7 @@ function IndexAllModal({
             disabled={!valid || busy}
             className="bg-[#20c58f] text-[#fff] text-sm font-semibold rounded-xl px-4 py-2 hover:brightness-110 disabled:opacity-50"
           >
-            Indexera
+            {outside.length > 0 ? 'Indexera ändå' : 'Indexera'}
           </button>
         </div>
       </div>

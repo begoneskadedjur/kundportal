@@ -94,7 +94,15 @@
     // Kontrollernas aktivitetsnivåer: ord och räkning (generate-inspection-report-pdf)
     "src/shared/inspectionStatusLevels.ts",
     // Rapportkartornas marginal och utspridning (api/_lib/satelliteMapShot.ts)
-    "src/shared/satelliteMapLayout.ts"
+    "src/shared/satelliteMapLayout.ts",
+    // Indexserier och SCB-tolkning (api/cron/sync-scb-index)
+    "src/shared/indexSeries.ts",
+    // Prisjustering av avtal: beslutet (ren) och läsning/säkring av indexsteget
+    // (generate-continuing-contracts, contractInvoiceRows textraden)
+    "src/shared/contractIndexation.ts",
+    "src/shared/contractIndexLoader.ts",
+    // Aviseringsmejlet före prisjusteringen (api/cron/contract-index-notice)
+    "src/shared/contractIndexNotice.ts"
 
     // OBS: vite.config.ts kan inte typkollas här — Vite är ESM-only och detta
     // projekt använder NodeNext utan "type": "module" i package.json.

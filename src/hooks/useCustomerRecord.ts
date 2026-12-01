@@ -118,6 +118,10 @@ export interface RecordPremiumEvent {
   annual_value: number
   event_type: PremiumEventType
   note: string | null
+  /** Varifrån steget kom: 'auto_index' (AKI), 'price_correction', 'karta' ... */
+  source?: string | null
+  /** Stegets procent (indexering och prisjustering) */
+  percent?: number | string | null
 }
 
 // Etapp 4: enheter som ett avtal OMFATTAR (avtalet bor på contracts.customer_id).
@@ -527,7 +531,7 @@ export function useCustomerRecord(customerId: string | undefined) {
         .order('applied_at', { ascending: true }),
       supabase
         .from('contract_premium_events')
-        .select('id, contract_id, effective_from, annual_value, event_type, note, contract:contracts!inner(customer_id)')
+        .select('id, contract_id, effective_from, annual_value, event_type, note, source, percent, contract:contracts!inner(customer_id)')
         .in('contract.customer_id', familyIds)
         .order('effective_from', { ascending: true }),
       supabase

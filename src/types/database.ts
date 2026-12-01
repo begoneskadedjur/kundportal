@@ -149,6 +149,24 @@ export type Database = {
         Insert: Omit<Database['public']['Tables']['customer_price_adjustments']['Row'], 'id' | 'created_at' | 'updated_at'>
         Update: Partial<Database['public']['Tables']['customer_price_adjustments']['Insert']>
       }
+      index_values: {
+        Row: {
+          id: string
+          series: string
+          period: string
+          value_preliminary: number | null
+          value_definitive: number | null
+          source: string
+          fetched_at: string
+          created_at: string
+          updated_at: string
+        }
+        Insert: Omit<Database['public']['Tables']['index_values']['Row'], 'id' | 'created_at' | 'updated_at' | 'source' | 'fetched_at'> & {
+          source?: string
+          fetched_at?: string
+        }
+        Update: Partial<Database['public']['Tables']['index_values']['Insert']>
+      }
       customer_contract_articles: {
         Row: {
           id: string
@@ -743,6 +761,22 @@ export type Database = {
            * raden ber om kontroll tills § 6 sparas eller avtalet kontrolleras.
            */
           billing_frequency_needs_check?: boolean
+
+          /**
+           * Prisjustering och indexering (20261201_contract_index_settings.sql).
+           * index_mode: null = ej bestämt, 'none' = justeras inte, 'manual' =
+           * manuellt, 'aki' = följer AKI. Logiken bor i src/shared/contractIndexation.ts.
+           */
+          index_mode?: 'none' | 'manual' | 'aki' | null
+          /** null = AKI_ARB_N när läget är 'aki' */
+          index_series?: 'AKI_ARB_N' | 'AKI_TJM_N' | null
+          /** Gränserna Lägst och Högst i procent per år */
+          index_floor_percent?: number | null
+          index_cap_percent?: number | null
+          /** Mejla kunden före prisjusteringen (av som förval) */
+          index_notify?: boolean
+          /** Avtalsdagen som senaste aviseringsmejl gällde */
+          index_notified_for?: string | null
 
           created_at: string
           updated_at: string

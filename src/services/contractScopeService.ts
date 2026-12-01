@@ -1421,6 +1421,8 @@ export class ContractScopeService {
       effectiveFrom: string
       annualValue: number
       note?: string | null
+      /** Indexjusteringens procent (textraden "Prisjustering p % från datum" på fakturan) */
+      percent?: number | null
     }
   ): Promise<void> {
     const annual = Math.round(input.annualValue)
@@ -1439,6 +1441,7 @@ export class ContractScopeService {
       event_type: input.eventType,
       source: input.eventType === 'indexation' ? 'index' : 'karta',
       note: input.note ?? null,
+      ...(input.percent != null && Number.isFinite(input.percent) ? { percent: input.percent } : {}),
     })
     if (error) throw new Error(`Kunde inte spara steget: ${error.message}`)
 
@@ -2193,6 +2196,7 @@ export class ContractScopeService {
         effectiveFrom: t.effectiveFrom,
         annualValue: next,
         note: `${input.note?.trim() ? `${input.note.trim()} ` : ''}${input.percent.toLocaleString('sv-SE')} %`.trim(),
+        percent: input.percent,
       })
       if (input.includeEquipment) {
         const { data: rows } = await supabase

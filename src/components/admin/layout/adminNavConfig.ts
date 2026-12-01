@@ -35,6 +35,7 @@ import {
   Gavel,
   Inbox,
   BookCheck,
+  LineChart,
 } from 'lucide-react'
 import { PROCUREMENT_PORTAL_URL } from '../../../lib/procurementPortal'
 
@@ -95,6 +96,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { label: 'Ekonomisk översikt', icon: DollarSign, path: '/admin/ekonomi' },
       { label: 'Fakturering', icon: Receipt, path: '/admin/fakturering' },
+      { label: 'Följ index', icon: LineChart, path: '/admin/folj-index' },
       { label: 'Godkännanden', icon: BadgeCheck, path: '/admin/godkannanden', requires: 'discounts' },
       { label: 'Provisioner', icon: Wallet, path: '/admin/provisioner' },
     ]
@@ -170,6 +172,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/admin/leads-webb/marknad': 'Marknad',
   '/admin/ekonomi': 'Ekonomisk översikt',
   '/admin/fakturering': 'Fakturering',
+  '/admin/folj-index': 'Följ index',
   '/admin/godkannanden': 'Godkännanden',
   '/admin/provisioner': 'Provisioner',
   '/admin/teknikerstatistik': 'Teknikerstatistik',

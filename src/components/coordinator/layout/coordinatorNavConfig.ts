@@ -26,6 +26,7 @@ import {
   FileText,
   BookCheck,
   BadgeCheck,
+  LineChart,
 } from 'lucide-react'
 import type { NavItem, NavGroup } from '../../admin/layout/adminNavConfig'
 
@@ -76,6 +77,7 @@ export const navGroups: NavGroup[] = [
     icon: Receipt,
     items: [
       { label: 'Fakturering', icon: Receipt, path: '/koordinator/fakturering' },
+      { label: 'Följ index', icon: LineChart, path: '/koordinator/folj-index' },
       { label: 'Godkännanden', icon: BadgeCheck, path: '/koordinator/godkannanden', requires: 'discounts' },
     ],
   },
@@ -122,6 +124,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/koordinator/leads-webb/marknad': 'Marknad',
   // Fakturering
   '/koordinator/fakturering': 'Fakturering',
+  '/koordinator/folj-index': 'Följ index',
   '/koordinator/godkannanden': 'Godkännanden',
 
   // Organisation

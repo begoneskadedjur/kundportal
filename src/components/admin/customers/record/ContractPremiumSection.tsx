@@ -7,6 +7,11 @@
 // börjar den första i ankarmånaden). All skrivning går via
 // ContractScopeService.setPremium / addPremiumEvent.
 //
+// Prisjustering (2026-12-01): har avtalet en premietrappa ändras årspremien
+// bara via Korrigera pris i panelen (ContractIndexPanels, admin och
+// bekräftelse); formuläret här sparar då frekvens och ankarmånad. Pappret
+// visar läget under 6.2 och nästa AKI-indexering som kommande steg i trappan.
+//
 // Fas 2 (docs/avtalskarta-motor-plan.md) gör trappan till fakturakälla och
 // lägger till samlad faktura (gemet). Tills dess visar 7.4 att avtalet
 // faktureras för sig.
@@ -29,6 +34,8 @@ import { todayKey } from '../../../../utils/contractLifecycle'
 import { isStartDayMode, nextPeriodStart } from '../../../../shared/contractPeriods'
 import { anchorDayText } from '../../../../shared/contractReview'
 import { PANEL_INPUT_CLASS, PAPER_GEAR_CLASS, PAPER_INPUT_CLASS, PAPER_LINK_CLASS, type PaperInk, type SectionMode } from './paperInk'
+import { changePercent, formatIndexPercent, manualIndexWarnings, monthText } from '../../../../shared/contractIndexation'
+import { indexPaperText, indexStatusSignal, useContractIndexStatus } from './ContractIndexPanels'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
 
@@ -300,11 +307,16 @@ export default function ContractPremiumSection({
   const sortedEvents = [...premiumEvents].sort((a, b) => a.effective_from.localeCompare(b.effective_from))
   // Pappret läser, panelen redigerar: stegknapparna finns bara i panelen
   const canStep = settings && !archived && !!onAddPremiumEvent
-
+  // Prisjusteringen (2026-12-01): läget på pappret, nästa indexering i trappan
+  // och gränserna för varningen vid "+ indexjustering"
+  const indexStatus = useContractIndexStatus(contract.id, indexStatusSignal(contract, premiumEvents))
+  // Har avtalet en premietrappa ändras årspremien bara via Korrigera pris
+  // (admin och bekräftelse). Första startpriset sätts som förut i formuläret.
+  const hasPremiumSteps = premiumEvents.length > 0
 
   const savePremium = async () => {
     if (!onSavePremium) return
-    const annual = annualInput.trim() ? Number(annualInput.replace(/\s/g, '').replace(',', '.')) : null
+    const annual = hasPremiumSteps ? annualInForce : annualInput.trim() ? Number(annualInput.replace(/\s/g, '').replace(',', '.')) : null
     if (annual != null && !(annual >= 0)) return
     setSaving(true)
     try {
@@ -352,6 +364,29 @@ export default function ContractPremiumSection({
       setSaving(false)
     }
   }
+
+  // Varningen vid manuell indexjustering: procenten mot avtalets Lägst och Högst.
+  // Varning, inte spärr: knappen blir "Spara ändå".
+  const stepPct = (() => {
+    if (stepForm?.eventType !== 'indexation') return null
+    if (stepPercent.trim()) {
+      const p = Number(stepPercent.trim().replace(',', '.'))
+      return Number.isFinite(p) ? p : null
+    }
+    const v = stepValue.trim() ? Number(stepValue.replace(/\s/g, '').replace(',', '.')) : NaN
+    return Number.isFinite(v) ? changePercent(annualInForce, v) : null
+  })()
+  const stepWarnings = stepPct != null && indexStatus ? manualIndexWarnings(stepPct, indexStatus.settings) : []
+
+  // Nästa indexering som kommande steg i trappan (bara när avtalet följer AKI)
+  const nextIndex = indexStatus?.settings.index_mode === 'aki' ? indexStatus.next : null
+  const virtualStep =
+    nextIndex &&
+    (nextIndex.state === 'apply' || nextIndex.state === 'waiting_for_index') &&
+    !sortedEvents.some((e) => e.effective_from.slice(0, 10) === nextIndex.contractDay)
+      ? nextIndex
+      : null
+  const stairCount = sortedEvents.length + (virtualStep ? 1 : 0)
 
   const rowStyle = { borderColor: ink.rule }
   const numStyle = { color: ink.muted }
@@ -465,6 +500,25 @@ export default function ContractPremiumSection({
               {frequencyLabel ? (invoiceMode === 'consolidated' ? ' · på kundens samlingsfaktura' : ' · egen faktura') : ''}
             </span>
           </div>
+          {/* Prisjustering: läget och aviseringen. Ställs in i panelen (Fakturering). */}
+          {!settings && indexStatus && (
+            <div className="flex items-center gap-2.5 py-1.5 border-b border-dotted text-[13px]" style={rowStyle}>
+              <span className="font-sans text-[10.5px] w-6 tabular-nums" style={numStyle} />
+              <span className="font-semibold">Prisjustering</span>
+              <span className="flex-1 border-b border-dotted mx-1 translate-y-1" style={rowStyle} />
+              <span
+                className="inline-flex items-center gap-1 font-sans text-[12px]"
+                style={{ color: indexStatus.settings.index_mode == null ? ink.muted : ink.secondary }}
+              >
+                {indexStatus.settings.index_mode === 'aki' && (
+                  <span style={{ color: ink.positive }}>
+                    <Icon name="kund.prisjustering" size={16} />
+                  </span>
+                )}
+                {indexPaperText(indexStatus.settings)}
+              </span>
+            </div>
+          )}
           {!settings && adhocGrouping && (
             <div className="flex items-center gap-2.5 py-1.5 border-b border-dotted text-[13px]" style={rowStyle}>
               <span className="font-sans text-[10.5px] w-6 tabular-nums" style={numStyle} />
@@ -513,16 +567,21 @@ export default function ContractPremiumSection({
         </>
       ) : (
         <div className="font-sans py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-[12px]" style={{ color: ink.secondary }}>
-          <label htmlFor={`premium-annual-${contract.id}`}>Årspremie (kr/år)</label>
-          <input
-            id={`premium-annual-${contract.id}`}
-            className={inputClass}
-            inputMode="numeric"
-            value={annualInput}
-            onChange={(e) => setAnnualInput(e.target.value)}
-            placeholder="t.ex. 6842"
-            autoFocus
-          />
+          {/* Första startpriset sätts här. Finns trappan ändras priset via Korrigera pris. */}
+          {!hasPremiumSteps && (
+            <>
+              <label htmlFor={`premium-annual-${contract.id}`}>Årspremie (kr/år)</label>
+              <input
+                id={`premium-annual-${contract.id}`}
+                className={inputClass}
+                inputMode="numeric"
+                value={annualInput}
+                onChange={(e) => setAnnualInput(e.target.value)}
+                placeholder="t.ex. 6842"
+                autoFocus
+              />
+            </>
+          )}
           <label htmlFor={`premium-freq-${contract.id}`}>Frekvens</label>
           <select id={`premium-freq-${contract.id}`} className={inputClass} value={freqInput} onChange={(e) => setFreqInput(e.target.value)}>
             {FREQUENCIES.map((f) => (
@@ -578,6 +637,14 @@ export default function ContractPremiumSection({
               const future = ev.effective_from > today
               const isCurrent =
                 !future && (i === sortedEvents.length - 1 || sortedEvents[i + 1].effective_from > today)
+              // Indexering visar procenten: stegets egen, annars mot steget före
+              const storedPct = ev.percent == null || ev.percent === '' ? null : Number(ev.percent)
+              const pct =
+                ev.event_type === 'indexation'
+                  ? storedPct != null && Number.isFinite(storedPct)
+                    ? storedPct
+                    : changePercent(i > 0 ? Number(sortedEvents[i - 1].annual_value) : null, Number(ev.annual_value))
+                  : null
               return (
                 <div key={ev.id} className="relative flex-1 min-w-[104px] pt-4" title={ev.note ?? undefined}>
                   <span
@@ -585,7 +652,7 @@ export default function ContractPremiumSection({
                     style={{
                       background: ink.secondary,
                       left: i === 0 ? '50%' : 0,
-                      right: i === sortedEvents.length - 1 ? '50%' : 0,
+                      right: i === stairCount - 1 ? '50%' : 0,
                     }}
                   />
                   <span
@@ -605,9 +672,44 @@ export default function ContractPremiumSection({
                   <div className="text-[12px] text-center tabular-nums" style={{ color: future ? ink.muted : ink.primary }}>
                     {formatKr(Number(ev.annual_value))}
                   </div>
+                  {pct != null && (
+                    <div className="text-[10.5px] text-center tabular-nums" style={{ color: future ? ink.muted : ink.positive }}>
+                      {pct > 0 ? '+' : ''}
+                      {formatIndexPercent(pct)} %{isCurrent ? ' · gäller nu' : ''}
+                    </div>
+                  )}
                 </div>
               )
             })}
+            {virtualStep && (
+              <div className="relative flex-[1.2] min-w-[120px] pt-4" title={virtualStep.reason}>
+                <span className="absolute top-[5px] left-0 right-1/2 h-0 border-t-2 border-dashed" style={{ borderColor: ink.muted }} />
+                <span
+                  className="absolute top-0 left-1/2 -translate-x-1/2 w-3 h-3 rounded-full"
+                  style={{ background: 'transparent', border: `2px dashed ${ink.muted}` }}
+                />
+                <div className="text-[10px] text-center tabular-nums" style={{ color: ink.muted }}>
+                  {formatDateSv(virtualStep.contractDay)}
+                </div>
+                <div className="text-[11px] font-bold text-center" style={{ color: ink.muted }}>
+                  Indexering
+                </div>
+                {virtualStep.state === 'apply' && virtualStep.priceAfter != null && virtualStep.percent != null ? (
+                  <>
+                    <div className="text-[12px] text-center tabular-nums" style={{ color: ink.muted }}>
+                      {formatKr(virtualStep.priceAfter)}
+                    </div>
+                    <div className="text-[10.5px] text-center tabular-nums" style={{ color: ink.muted }}>
+                      +{formatIndexPercent(virtualStep.percent)} % · kommande
+                    </div>
+                  </>
+                ) : (
+                  <div className="text-[11px] text-center leading-snug px-2" style={{ color: ink.muted }}>
+                    räknas ut när AKI för {monthText(virtualStep.toValue == null ? virtualStep.toMonth : virtualStep.fromMonth)} finns
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
         {canStep && !stepForm && (
@@ -721,6 +823,16 @@ export default function ContractPremiumSection({
               onChange={(e) => setStepNote(e.target.value)}
               placeholder={stepForm.eventType === 'indexation' ? 't.ex. AKI näringsgren N, dec 2026' : 't.ex. ny enhet ansluter'}
             />
+            {stepWarnings.length > 0 && (
+              <div className="col-span-2 space-y-0.5">
+                {stepWarnings.map((w) => (
+                  <div key={w} className="flex items-start gap-2 text-[11.5px]" style={{ color: ink.warn }}>
+                    <span className="mt-[6px] w-1.5 h-1.5 rounded-full flex-shrink-0 bg-amber-400" aria-hidden />
+                    {w}
+                  </div>
+                ))}
+              </div>
+            )}
             <div className="col-span-2 flex items-center gap-3 pt-1">
               <button
                 onClick={() => void saveStep()}
@@ -728,7 +840,7 @@ export default function ContractPremiumSection({
                 className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#fff] bg-[#20c58f] rounded-lg px-3 py-1.5 hover:brightness-110 disabled:opacity-50"
               >
                 {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-                Spara steg
+                {stepWarnings.length > 0 ? 'Spara ändå' : 'Spara steg'}
               </button>
               <button onClick={() => setStepForm(null)} disabled={saving} className={PAPER_LINK_CLASS} style={{ color: ink.muted }}>
                 Avbryt

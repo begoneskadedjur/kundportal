@@ -44,6 +44,10 @@ import { MonthCalendar } from './MonthCalendar'
 import { approveInvoices, type BatchInvoice } from './queueActions'
 import EarlySendDialog, { type EarlySendItem } from './EarlySendDialog'
 import FortnoxBatchDialog from './FortnoxBatchDialog'
+import { useInvoiceIndexMarks } from './useInvoiceIndexMarks'
+import { IndexModeMark } from '../../index/IndexModeMark'
+import AkiSideCard from '../../index/AkiSideCard'
+import { signedPercent } from '../../index/indexChartData'
 
 type ContractInvoice = Invoice & {
   contract_id: string | null
@@ -221,6 +225,9 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
 
   useEffect(() => { load() }, [load])
 
+  // Prisjusteringsläge och procent per faktura, läses i klump efter listan
+  const indexMarks = useInvoiceIndexMarks(unsent)
+
   const rows: Row[] = useMemo(() => {
     return unsent.map((inv) => {
       const s = invoiceSchedule(inv, today, termsDays)
@@ -380,6 +387,7 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
       r.group === 'waiting' ? 'Premien är inte bekräftad' : null,
     ].filter(Boolean).join(' · ')
     const dueAfter = s.paysAfterPeriodStart
+    const indexMark = indexMarks.get(inv.id)
     return (
       <div key={inv.id} className={`flex items-stretch border-b border-slate-800/70 ${on ? 'bg-[#20c58f]/5' : ''}`}>
         <Checkbox checked={on} onChange={() => setSelected((prev) => toggleOne(inv.id, prev))} label={`Markera ${inv.invoice_number ?? 'faktura'}`} />
@@ -411,9 +419,23 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
             <span className={`font-mono text-xs ${dueAfter ? 'text-red-400' : 'text-slate-200'}`}>{s.dueIfSentToday}</span>
             <span className={`text-[11px] ${dueAfter ? 'text-red-400' : 'text-slate-500'}`}>{dueNoteText(s)}</span>
           </div>
-          <span className="text-right text-sm font-semibold text-white tabular-nums">{fmtNum(Number(inv.subtotal || 0))}</span>
-          <span className="min-w-0 overflow-hidden">
+          <div className="flex flex-col items-end gap-0.5">
+            <span className="text-right text-sm font-semibold text-white tabular-nums">{fmtNum(Number(inv.subtotal || 0))}</span>
+            {indexMark?.percent != null && (
+              <span className="text-[11px] text-slate-400 tabular-nums" title="Fakturan bär en prisjustering">
+                {signedPercent(indexMark.percent)}
+              </span>
+            )}
+          </div>
+          <span className="min-w-0 overflow-hidden flex flex-col">
             <ContractReviewMark review={reviews.get(inv.id)} />
+            {indexMark && indexMark.modes.length > 0 && (
+              <span className="flex flex-col gap-0.5 mt-1">
+                {indexMark.modes.map((m) => (
+                  <IndexModeMark key={m} mode={m} />
+                ))}
+              </span>
+            )}
           </span>
           <Icon name="allman.chevron" size={16} className="text-slate-500" />
         </button>
@@ -541,6 +563,7 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
 
         {/* Sidopanel */}
         <div className="space-y-4">
+          <AkiSideCard />
           <SideCard title="Skickdatum">
             <MonthCalendar
               today={today}

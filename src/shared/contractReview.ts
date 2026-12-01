@@ -209,6 +209,30 @@ export function buildReviewSnapshot(input: ReviewInput): ReviewSnapshot {
   }
 }
 
+/**
+ * Automatiska indexsteg (source 'auto_index', prisjustering enligt AKI) är
+ * följden av avtalets kontrollerade indexinställning, inte en ändring av
+ * avtalet. De tas bort ur trappan före bilden, och gäller ett sådant steg i dag
+ * räknas årspremien som om steget inte fanns. Annars slår märkningen om till
+ * "Ändrat efter kontroll" varje år. Manuella steg och korrigeringar räknas som förut.
+ */
+export function withoutAutoIndexSteps<E extends { effective_from: string; annual_value: Num; source?: string | null }>(
+  annualValue: Num,
+  events: ReadonlyArray<E>,
+  today: string = todayLocalKey()
+): { annual_value: Num; events: E[] } {
+  const isAuto = (e: E) => e.source === 'auto_index'
+  if (!events.some(isAuto)) return { annual_value: annualValue, events: [...events] }
+  const rest = events.filter((e) => !isAuto(e))
+  const byDay = (list: ReadonlyArray<E>) => [...list].sort((a, b) => String(a.effective_from).localeCompare(String(b.effective_from)))
+  const inForce = byDay(events).filter((e) => String(e.effective_from).slice(0, 10) <= today)
+  const last = inForce[inForce.length - 1]
+  if (!last || !isAuto(last)) return { annual_value: annualValue, events: rest }
+  const restInForce = byDay(rest).filter((e) => String(e.effective_from).slice(0, 10) <= today)
+  const base = restInForce[restInForce.length - 1] ?? byDay(rest)[0]
+  return { annual_value: base ? base.annual_value : annualValue, events: rest }
+}
+
 /** Läs en lagrad bild (jsonb) defensivt. Ogiltig eller saknad bild -> null. */
 export function parseReviewSnapshot(raw: unknown): ReviewSnapshot | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null

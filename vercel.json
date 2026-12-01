@@ -107,6 +107,14 @@
     {
       "path": "/api/cron/google-ads-statistik",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/sync-scb-index",
+      "schedule": "30 7 * * *"
+    },
+    {
+      "path": "/api/cron/contract-index-notice",
+      "schedule": "0 8 * * *"
     }
   ],
   "rewrites": [

@@ -7,6 +7,7 @@
 import { resolvePremiumShares, allocateByShares } from './premiumShares'
 import type { EquipmentLine, PlannedPeriod, PremiumStep } from './contractPlanner'
 import { gapRowName, GAP_INVOICE_NOTE, isV2Row, v2AddonRowName } from './addonPlanV2'
+import { exactPreviousPeriodStart, premiumStepNotes, priceNoteBelongsToPeriod } from './contractIndexation'
 
 export interface ContractServiceItem {
   case_billing_item_id: string
@@ -53,6 +54,16 @@ export interface ContractRowSources {
   equipment: EquipmentLine[]
   /** Tilläggssteg i trappan med text: textrad på periodens premiefaktura */
   additionNotes: Array<{ effective_from: string; note: string }>
+  /**
+   * Prisjusteringar i trappan (indexering, korrigering) med text: textrad
+   * direkt under premieraden på första fakturan efter steget
+   * (src/shared/contractIndexation.ts, premiumStepNotes). Saknas = inga.
+   */
+  priceNotes?: Array<{ effective_from: string; text: string; event_type: string }>
+  /** Exakt avtalsdag: indexsteg högst 31 dagar in i perioden gäller från periodstart */
+  snapIndexSteps?: boolean
+  /** Exakt avtalsdag: avtalets startdag, för föregående periodstart (textradens period) */
+  exactStartDate?: string | null
   label: string | null
   diaryNumber: string | null
 }
@@ -95,7 +106,15 @@ export interface ContractSourceStepRow {
   annual_value: number | string
   event_type?: string | null
   note?: string | null
+  /** Prisjusteringens procent och källa (textraden på fakturan) */
+  percent?: number | string | null
+  source?: string | null
+  /** När steget skapades: manuella indexsteg ger text bara från INDEX_NOTE_SINCE */
+  created_at?: string | null
 }
+
+/** Kolumnerna på contract_premium_events som källorna läser */
+export const CONTRACT_SOURCE_STEP_COLUMNS = 'effective_from, annual_value, event_type, note, percent, source, created_at'
 
 export interface ContractSourceLedgerRow {
   station_id: string
@@ -110,6 +129,9 @@ export interface ContractSourceContract {
   contract_type?: string | null
   invoice_reference?: string | null
   diary_number?: string | null
+  /** Exakt avtalsdag ('start_day') styr när indexstegets textrad snäpper till periodstart */
+  billing_anchor_mode?: string | null
+  contract_start_date?: string | null
 }
 
 export interface ContractSourcesData extends ContractRowSources {
@@ -178,8 +200,11 @@ export function contractSourcesFromRows(
     additionNotes: steps
       .filter((s) => s.event_type === 'addition' && !!s.note)
       .map((s) => ({ effective_from: s.effective_from, note: s.note as string })),
+    priceNotes: premiumStepNotes(steps),
     premiumItems,
     equipment,
+    snapIndexSteps: contract?.billing_anchor_mode === 'start_day' && !!contract?.contract_start_date,
+    exactStartDate: contract?.billing_anchor_mode === 'start_day' && contract?.contract_start_date ? contract.contract_start_date.slice(0, 10) : null,
     label: contractRowLabel(contract),
     invoiceReference: contract?.invoice_reference ?? null,
     diaryNumber: contract?.diary_number ?? null,
@@ -336,6 +361,30 @@ export function buildContractInvoiceRows(contractId: string, sources: ContractRo
       vat_rate: 25,
       discount_percent: 0,
     })
+  }
+
+  // Prisjustering (indexering eller korrigering): textrad direkt under
+  // premieraden på första fakturan efter steget. Följer med till Fortnox som
+  // textrad (line_kind index_note). Indexsteg snäpper till periodstart i
+  // exakt läge (samma regel som planeraren, annualValueForExactPeriod).
+  if (planned.amount > 0 && (sources.priceNotes ?? []).length > 0) {
+    const previousPeriodStart = sources.exactStartDate
+      ? exactPreviousPeriodStart(sources.exactStartDate, planned.periodStart, planned.periodEnd)
+      : null
+    for (const n of sources.priceNotes ?? []) {
+      if (!priceNoteBelongsToPeriod(n.effective_from, planned, { snaps: n.event_type === 'indexation' && !!sources.snapIndexSteps, previousPeriodStart })) continue
+      rows.push({
+        contract_id: contractId,
+        line_kind: 'index_note',
+        article_code: null,
+        article_name: n.text,
+        quantity: 0,
+        unit_price: 0,
+        total_price: 0,
+        vat_rate: 25,
+        discount_percent: 0,
+      })
+    }
   }
 
   for (const eq of planned.equipmentRows) {

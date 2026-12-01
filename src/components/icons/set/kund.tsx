@@ -76,4 +76,11 @@ export const kundIcons = {
       <circle cx="17" cy="19.6" r=".5" fill="currentColor" stroke="none" />
     </>
   ),
+  // Prisjustering: kurva som stiger med pil. Skissen Avtalskartan prisjustering 2026-12-01.
+  'kund.prisjustering': (
+    <>
+      <path d="M3.5 17l5.5-5.5 3.5 3.5 7-7" />
+      <path d="M14.5 8h5v5" />
+    </>
+  ),
 } satisfies Record<`kund.${string}`, ReactNode>

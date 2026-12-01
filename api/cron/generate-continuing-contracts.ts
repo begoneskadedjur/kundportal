@@ -96,6 +96,7 @@ import {
   consolidatedInvoiceMarking,
   contractSourcesFromRows,
   CONTRACT_SOURCE_ITEM_COLUMNS,
+  CONTRACT_SOURCE_STEP_COLUMNS,
   invoiceTotals,
   premiumLabel,
   toInvoiceItemRows,
@@ -105,6 +106,16 @@ import {
   type ContractSourcesData,
   type InvoiceRowSpec,
 } from '../../src/shared/contractInvoiceRows'
+// Prisjustering (2026-12-01): årets indexsteg säkras före planeringen, med
+// samma beslut som Planera fakturor (src/shared/contractIndexation.ts)
+import {
+  ensureIndexStep,
+  INDEX_CONTRACT_COLUMNS,
+  loadIndexSettings,
+  loadIndexValues,
+  type IndexContractRow,
+} from '../../src/shared/contractIndexLoader'
+import { applyIndexedPremiumDraftRefresh, planIndexedPremiumDraftRefresh } from '../_lib/indexedPremiumDrafts'
 
 export const config = { maxDuration: 300 }
 
@@ -179,7 +190,28 @@ export type PlannedWrite = {
  * Körningens läge. dryRun: inget skrivs, posterna samlas i planned.
  * v2: nytt urval (alla levande avtal oavsett slutdatum och frekvens).
  */
-export type RunCtx = { dryRun: boolean; v2: boolean; planned: PlannedWrite[] }
+export type RunCtx = {
+  dryRun: boolean
+  v2: boolean
+  planned: PlannedWrite[]
+  /**
+   * Automatiska indexsteg som lagts in (eller i torrkörning skulle ha lagts in)
+   * i den här körningen, per avtal. Fylls av ensureIndexStepsForRun; loadSources
+   * räknar på steget och skiljer ut trappan före steget för omräkningen av utkast.
+   */
+  indexSteps?: Map<string, CronIndexStep>
+}
+
+/** Ett automatiskt indexsteg i körningen (samma fält som raden i contract_premium_events). */
+type CronIndexStep = {
+  effective_from: string
+  annual_value: number
+  event_type: 'indexation'
+  source: 'auto_index'
+  percent: number
+  index_reference: string
+  note: string
+}
 
 /**
  * Enda vägen till skrivningar i cronen (samma mönster som signeringens
@@ -201,6 +233,12 @@ type RowSpec = InvoiceRowSpec
 type Sources = ContractSourcesData & {
   /** Var § 6 per år-rader hamnar: premiefakturan eller egna fakturor */
   equipmentInvoiceMode: EquipmentInvoiceMode
+  /**
+   * Källorna utan körningens automatiska indexsteg. Finns bara när ett steg
+   * lades in i körningen: utkast som exakt motsvarar planen före steget räknas
+   * om (refreshIndexedPremiumDrafts).
+   */
+  preIndex?: ContractSourcesData
 }
 
 async function resolveOrgNr(customer: CustomerRow): Promise<string | null> {
@@ -235,7 +273,7 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
     }
   }
   const [{ data: steps }, { data: items }, { data: ledger }] = await Promise.all([
-    supabase.from('contract_premium_events').select('effective_from, annual_value, event_type, note').eq('contract_id', contract.id),
+    supabase.from('contract_premium_events').select(CONTRACT_SOURCE_STEP_COLUMNS).eq('contract_id', contract.id),
     supabase
       .from('case_billing_items')
       .select(CONTRACT_SOURCE_ITEM_COLUMNS)
@@ -245,18 +283,24 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
       .neq('status', 'cancelled'),
     supabase.rpc('contract_addon_ledger', { p_contract_id: contract.id }),
   ])
+  // Körningens automatiska indexsteg: i torrkörning finns det inte i
+  // databasen och läggs till i minnet; trappan före steget sparas för
+  // omräkningen av befintliga utkast.
+  const stepRows = (steps ?? []) as ContractSourceStepRow[]
+  const idx = ctx.indexSteps?.get(contract.id)
+  const isIdxStep = (s: ContractSourceStepRow) =>
+    !!idx && String(s.effective_from).slice(0, 10) === idx.effective_from && s.event_type === 'indexation' && s.source === 'auto_index'
+  const preSteps = idx ? stepRows.filter((s) => !isIdxStep(s)) : stepRows
+  const withSteps = idx ? [...preSteps, idx] : stepRows
+  const itemRows = (items ?? []) as unknown as ContractSourceItemRow[]
+  const ledgerRows = (ledger ?? []) as ContractSourceLedgerRow[]
   return {
-    ...contractSourcesFromRows(
-      contract.id,
-      contract,
-      (steps ?? []) as ContractSourceStepRow[],
-      (items ?? []) as unknown as ContractSourceItemRow[],
-      (ledger ?? []) as ContractSourceLedgerRow[]
-    ),
+    ...contractSourcesFromRows(contract.id, contract, withSteps, itemRows, ledgerRows),
     // Tillägg ligger bredvid avtalet och faktureras ALLTID på en egen faktura
     // i samband med årsfakturan (beslut 2026-09-30). customers.addon_invoice_mode
     // läses inte längre, kolumnen finns kvar som historik.
     equipmentInvoiceMode: 'separate',
+    ...(idx ? { preIndex: contractSourcesFromRows(contract.id, contract, preSteps, itemRows, ledgerRows) } : {}),
   }
 }
 
@@ -641,6 +685,11 @@ async function generateForCustomerContracts(ctx: RunCtx, customer: CustomerRow, 
     created += 0
     await refreshEditableEquipmentInvoices(ctx, customer, orgNr, pl)
   }
+  // Prisjustering: utkast som skapades före körningens indexsteg (Planera
+  // fakturor skapar hela bindningstiden direkt) får det nya priset och textraden
+  for (const pl of planned) {
+    if (pl.sources.preIndex && !pl.v2) await refreshIndexedPremiumDrafts(ctx, customer, pl, today)
+  }
 
   if (consolidatedMode) {
     // Grupp = alla avtal med samma frekvens och ankarmånad (exakt avtalsdag:
@@ -854,6 +903,117 @@ async function refreshEditableEquipmentInvoices(
 }
 
 /**
+ * Prisjustering (2026-12-01): ett indexsteg som lades in i körningen ändrar
+ * premien för perioder som redan har ett utkast (Planera fakturor skapar hela
+ * bindningstiden direkt). Redigerbara premieutkast per avtal, utan
+ * Fortnox-nummer, får nya rader och summor, men bara när utkastet exakt
+ * motsvarar planen FÖRE steget (annars är det ändrat för hand och lämnas).
+ * Samlade fakturor räknas om av Planera fakturor och före sändning.
+ */
+async function refreshIndexedPremiumDrafts(ctx: RunCtx, customer: CustomerRow, pl: Planned, today: string): Promise<number> {
+  const pre = pl.sources.preIndex
+  if (!pre) return 0
+  // Delad med aviseringsjobbet (api/_lib/indexedPremiumDrafts.ts), samma regel som förut
+  const refreshes = await planIndexedPremiumDraftRefresh(supabase, { contract: pl.contract, sources: pl.sources, preIndex: pre, today })
+  let updated = 0
+  for (const r of refreshes) {
+    const entry: PlannedWrite = {
+      customer_id: customer.id,
+      company_name: customer.company_name,
+      contract_id: pl.contract.id,
+      kind: 'premium',
+      periodStart: r.planned.periodStart,
+      periodEnd: r.planned.periodEnd,
+      subtotal: r.subtotal,
+      action: 'refresh',
+      rows: r.rows,
+    }
+    await write(ctx, entry, undefined, () => applyIndexedPremiumDraftRefresh(supabase, r))
+    updated++
+  }
+  return updated
+}
+
+/** Körningens sammanfattning av indexstegen (cron_runs). */
+type IndexRunSummary = {
+  contracts_aki: number
+  inserted: number
+  would_insert: number
+  waiting_for_index: number
+  locked: number
+  errors: Array<{ contract_id: string; message: string }>
+}
+
+/**
+ * Säkrar årets automatiska indexsteg för alla levande avtal som följer AKI,
+ * innan fakturorna planeras. Samma beslut som Planera fakturor
+ * (src/shared/contractIndexation.ts via contractIndexLoader). I torrkörning
+ * skrivs inget; steget läggs då i ctx.indexSteps så att planen räknar på det.
+ * Fel stoppar aldrig fakturakörningen.
+ */
+export async function ensureIndexStepsForRun(ctx: RunCtx, today: string): Promise<IndexRunSummary> {
+  const summary: IndexRunSummary = { contracts_aki: 0, inserted: 0, would_insert: 0, waiting_for_index: 0, locked: 0, errors: [] }
+  ctx.indexSteps = ctx.indexSteps ?? new Map()
+  type Row = IndexContractRow & { template_id: string | null; oneflow_contract_id: string | null; type?: string | null }
+  const contracts: Row[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await supabase
+      .from('contracts')
+      .select(`${INDEX_CONTRACT_COLUMNS}, template_id, oneflow_contract_id`)
+      .in('status', LIVE_STATUSES)
+      .eq('type', 'contract')
+      .order('id')
+      .range(from, from + 999)
+    if (error) throw new Error(`Kunde inte läsa avtalen för indexering: ${error.message}`)
+    contracts.push(...((data ?? []) as unknown as Row[]))
+    if (!data || data.length < 1000) break
+  }
+  const live = contracts.filter((c) => !isImported(c as unknown as ContractRow) && isLive(c as unknown as ContractRow, today))
+  const settings = await loadIndexSettings(supabase, live.map((c) => c.id))
+  const aki = live.filter((c) => settings.get(c.id)?.index_mode === 'aki')
+  summary.contracts_aki = aki.length
+  if (aki.length === 0) return summary
+  const series = [...new Set(aki.map((c) => settings.get(c.id)?.index_series ?? 'AKI_ARB_N'))]
+  const indexRows = await loadIndexValues(supabase, series)
+  for (const c of aki) {
+    try {
+      const r = await ensureIndexStep(supabase, {
+        contract: c,
+        indexRows,
+        today,
+        settings: settings.get(c.id),
+        createdBy: 'system',
+        dryRun: ctx.dryRun,
+      })
+      if (r.error) {
+        summary.errors.push({ contract_id: c.id, message: r.error })
+        continue
+      }
+      if (r.result?.state === 'waiting_for_index') summary.waiting_for_index++
+      if (r.locked) summary.locked++
+      if (r.shouldInsert && r.result && r.result.priceAfter != null && r.result.percent != null) {
+        if (r.inserted) summary.inserted++
+        else if (ctx.dryRun) summary.would_insert++
+        if (r.inserted || ctx.dryRun) {
+          ctx.indexSteps.set(c.id, {
+            effective_from: r.result.contractDay,
+            annual_value: r.result.priceAfter,
+            event_type: 'indexation',
+            source: 'auto_index',
+            percent: r.result.percent,
+            index_reference: r.result.indexReference ?? '',
+            note: r.result.invoiceText ?? '',
+          })
+        }
+      }
+    } catch (err) {
+      summary.errors.push({ contract_id: c.id, message: err instanceof Error ? err.message : String(err) })
+    }
+  }
+  return summary
+}
+
+/**
  * Kund utan avtalsrad: kundradens fält, samma bindningsregel som avtalen,
  * aldrig passerade perioder. Inom bindningstiden fylls bara kunder vars
  * slutdatum passerat (som förut); förlängningen skapas för alla.
@@ -924,6 +1084,16 @@ function logEntry(w: PlannedWrite): PlannedWrite {
 export async function runContinuingContracts(ctx: RunCtx) {
   const today = toLocalIsoDate(todayLocal())
   const horizon = rollingHorizonEnd()
+
+  // 0. Prisjustering: årets automatiska indexsteg före planeringen
+  let indexSummary: IndexRunSummary | { error: string }
+  try {
+    indexSummary = await ensureIndexStepsForRun(ctx, today)
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err)
+    console.error('Indexstegen kunde inte säkras:', message)
+    indexSummary = { error: message }
+  }
 
   // 1. Riktiga avtal som är levande och faktureras: slutdatum inom ett år
   //    (förlängningen kan bli säker) eller inget slutdatum (tills vidare).
@@ -1010,6 +1180,7 @@ export async function runContinuingContracts(ctx: RunCtx) {
       total_invoices_created: ctx.dryRun ? 0 : results.reduce((sum, r) => sum + r.created, 0),
       details: results,
       errors,
+      index_steps: indexSummary,
       ...(ctx.dryRun
         ? {
             would_create_count: wouldCreate.length,

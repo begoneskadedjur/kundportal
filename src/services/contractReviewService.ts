@@ -13,6 +13,7 @@ import {
   parseReviewSnapshot,
   reviewChecklist,
   reviewState,
+  withoutAutoIndexSteps,
   type ReviewSnapshot,
   type ReviewStateKind,
 } from '../shared/contractReview'
@@ -21,7 +22,7 @@ import {
 export const REVIEW_CONTRACT_SELECT =
   'id, customer_id, oneflow_contract_id, annual_value, billing_frequency, billing_anchor_month, billing_anchor_mode, addon_rules, contract_start_date, start_date, contract_length, contract_type, display_name, reviewed_at, reviewed_by_name, review_snapshot, ' +
   'customer:customers!contracts_customer_id_fkey(customer_number, organization_number), ' +
-  'premium_events:contract_premium_events(event_type, annual_value, effective_from)'
+  'premium_events:contract_premium_events(event_type, annual_value, effective_from, source)'
 
 export interface ReviewContractRow {
   id: string
@@ -41,7 +42,7 @@ export interface ReviewContractRow {
   reviewed_by_name?: string | null
   review_snapshot?: unknown
   customer: { customer_number: number | string | null; organization_number: string | null } | null
-  premium_events: { event_type: string; annual_value: number | string | null; effective_from: string }[] | null
+  premium_events: { event_type: string; annual_value: number | string | null; effective_from: string; source?: string | null }[] | null
 }
 
 export interface ContractReviewInfo {
@@ -77,9 +78,11 @@ const chunks = <T>(list: T[], size = CHUNK): T[][] => {
 
 /** Bilden av avtalet som det ser ut nu. Delas med skriptet markera18.ts. */
 export function snapshotFromRow(row: ReviewContractRow): ReviewSnapshot {
+  // Automatiska indexsteg (source 'auto_index') räknas inte som ändring
+  const { annual_value, events } = withoutAutoIndexSteps(row.annual_value, row.premium_events ?? [])
   return buildReviewSnapshot({
-    contract: row,
-    premiumEvents: row.premium_events ?? [],
+    contract: { ...row, annual_value },
+    premiumEvents: events,
     customer: row.customer,
   })
 }

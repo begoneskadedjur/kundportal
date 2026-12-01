@@ -64,6 +64,9 @@ import {
   type GapCandidate,
 } from '../shared/addonPlanV2'
 import { markingKey, markingKeyColumn } from '../shared/addonMarking'
+import { INDEX_CONTRACT_COLUMNS, INDEX_STEP_COLUMNS, type IndexContractRow } from '../shared/contractIndexLoader'
+import { withVirtualIndexStep, type IndexStepLike } from '../shared/contractIndexation'
+import { ContractIndexService } from './contractIndexService'
 import { loadAddonV2Inputs } from '../shared/addonV2Loader'
 import { blockedGroupSlots, blockedSlotKey, GROUP_BLOCKED_REASON, type AddonBillingGroup, type IndexSlot } from '../shared/addonBillingGroups'
 import {
@@ -229,6 +232,12 @@ export interface BillingPlan {
   contractLabel?: string | null
   /** Samlad plan för flera avtal (gemet) */
   consolidated?: boolean
+  /**
+   * Automatiska indexsteg som planen räknade på i minnet (de fanns inte i
+   * trappan när planen räknades). apply skriver dem först och avbryter om
+   * något av dem inte finns efteråt, så att inget indexerat pris skrivs utan steg.
+   */
+  virtualIndexSteps?: VirtualIndexStep[]
   entries: BillingPlanEntry[]
   summary: {
     create: number
@@ -265,6 +274,8 @@ export interface ApplyResult {
   fortnoxSkipped?: number
   /** Indexsteg som inte kunde läggas (kopplingen är ändå gjord) */
   indexErrors?: string[]
+  /** Automatiska indexsteg (prisjustering enligt AKI) som lades in före fakturorna */
+  autoIndexSteps?: number
 }
 
 /**
@@ -321,7 +332,16 @@ type ExistingInvoice = {
   rowSignature?: string
 }
 
+/** Ett automatiskt indexsteg som planen räknat på men som inte finns i trappan än. */
+export interface VirtualIndexStep {
+  contractId: string
+  effective_from: string
+  annual_value: number
+}
+
 type ContractSources = {
+  /** Det tänkta indexsteget (se loadContractSources), saknas när inget räknats in */
+  virtualIndexStep?: VirtualIndexStep
   steps: PremiumStep[]
   /** Tilläggssteg i trappan med text ("Tilläggsstationer adderade …"): textrad på periodens premiefaktura */
   additionNotes: Array<{ effective_from: string; note: string }>
@@ -491,6 +511,7 @@ export class ContractInvoiceGenerator {
       customerId,
       contractId: plans.length === 1 ? plans[0].contractId : null,
       consolidated: plans.some((p) => p.consolidated),
+      virtualIndexSteps: plans.flatMap((p) => p.virtualIndexSteps ?? []),
       entries,
       summary: summarize(entries),
     }
@@ -557,7 +578,14 @@ export class ContractInvoiceGenerator {
     )
     entries.sort((a, b) => (a.planned?.periodStart ?? '').localeCompare(b.planned?.periodStart ?? ''))
 
-    return { customerId, contractId: contract.id, contractLabel: sources.label, entries, summary: summarize(entries) }
+    return {
+      customerId,
+      contractId: contract.id,
+      contractLabel: sources.label,
+      ...(sources.virtualIndexStep ? { virtualIndexSteps: [sources.virtualIndexStep] } : {}),
+      entries,
+      summary: summarize(entries),
+    }
   }
 
   /**
@@ -881,7 +909,13 @@ export class ContractInvoiceGenerator {
     }
     if (!EDITABLE_STATUSES.has(inv.status ?? '')) return { changed: false, items: await loadItems() }
     try {
+      // Prisjustering: årets indexsteg skrivs innan raderna räknas om
+      const ensured = await ContractIndexService.ensureIndexSteps([inv.contract_id])
+      if (ensured.errors.length > 0) console.warn('[ContractInvoiceGenerator] Indexsteget kunde inte läggas in:', ensured.errors)
       const plan = await this.planForContract(inv.contract_id, { customerId: inv.customer_id ?? undefined })
+      // Planen räknar fortfarande på ett steg i minnet: steget kom inte in,
+      // fakturan skickas med raderna den har (inget indexerat pris utan steg)
+      await this.assertVirtualIndexStepsPersisted(plan.virtualIndexSteps ?? [], ensured.errors)
       // Nya tilläggsregler: tilläggsraderna delas till högst 50 tecken i Fortnox
       const splitAddonRows = plan.entries.some((e) => e.addonRulesV2) || undefined
       const entry = plan.entries.find((e) => e.existingId === invoiceId && e.action === 'update' && e.planned)
@@ -1048,6 +1082,7 @@ export class ContractInvoiceGenerator {
           .map((c) => (c as { label?: string | null }).label ?? c.contract_type ?? 'Avtal')
           .join(' + '),
         consolidated: true,
+        virtualIndexSteps: perContract.flatMap((pc) => (pc.sources.virtualIndexStep ? [pc.sources.virtualIndexStep] : [])),
         entries,
         summary: summarize(entries),
       })
@@ -1077,8 +1112,12 @@ export class ContractInvoiceGenerator {
       console.warn('[ContractInvoiceGenerator] Antalssynk av tilläggsstationer misslyckades:', err)
     }
     const [{ data: contract }, { data: steps }, { data: items }, { data: ledgerRows }] = await Promise.all([
-      supabase.from('contracts').select('label, contract_type, display_name, invoice_reference, diary_number, customer_id').eq('id', contractId).maybeSingle(),
-      supabase.from('contract_premium_events').select('effective_from, annual_value, event_type, note').eq('contract_id', contractId),
+      supabase
+        .from('contracts')
+        .select(`label, contract_type, display_name, invoice_reference, diary_number, ${INDEX_CONTRACT_COLUMNS}`)
+        .eq('id', contractId)
+        .maybeSingle(),
+      supabase.from('contract_premium_events').select(INDEX_STEP_COLUMNS).eq('contract_id', contractId),
       supabase
         .from('case_billing_items')
         .select(CONTRACT_SOURCE_ITEM_COLUMNS)
@@ -1088,11 +1127,28 @@ export class ContractInvoiceGenerator {
         .neq('status', 'cancelled'),
       supabase.rpc('contract_addon_ledger', { p_contract_id: contractId }),
     ])
+    // Prisjustering (2026-12-01): årets automatiska indexsteg räknas in i
+    // minnet om det ska läggas in men inte finns än. Förhandsvisningen visar
+    // då det nya priset och textraden; apply (och sändningen) skriver steget
+    // med ContractIndexService.ensureIndexSteps innan fakturorna skrivs.
+    let stepRows = ((steps ?? []) as IndexStepLike[]).map((s) => ({ ...s, effective_from: String(s.effective_from).slice(0, 10) }))
+    let virtualIndexStep: VirtualIndexStep | undefined
+    if (contract) {
+      try {
+        const resolved = await ContractIndexService.previewIndexStep(contract as unknown as IndexContractRow, stepRows)
+        if (resolved?.shouldInsert && resolved.result && resolved.result.priceAfter != null) {
+          stepRows = withVirtualIndexStep(stepRows, resolved.result)
+          virtualIndexStep = { contractId, effective_from: resolved.result.contractDay, annual_value: resolved.result.priceAfter }
+        }
+      } catch (err) {
+        console.warn('[ContractInvoiceGenerator] Indexsteget kunde inte räknas:', err)
+      }
+    }
     // Samma mappning som nattjobbet (src/shared/contractInvoiceRows.ts)
     const sources = contractSourcesFromRows(
       contractId,
       contract,
-      (steps ?? []) as ContractSourceStepRow[],
+      stepRows as ContractSourceStepRow[],
       (items ?? []) as unknown as ContractSourceItemRow[],
       (ledgerRows ?? []) as ContractSourceLedgerRow[]
     )
@@ -1102,6 +1158,7 @@ export class ContractInvoiceGenerator {
       // i samband med årsfakturan (beslut 2026-09-30). customers.addon_invoice_mode
       // ('with_contract') läses inte längre, kolumnen finns kvar som historik.
       equipmentInvoiceMode: 'separate',
+      ...(virtualIndexStep ? { virtualIndexStep } : {}),
     }
   }
 
@@ -1216,6 +1273,23 @@ export class ContractInvoiceGenerator {
 
     const result: ApplyResult = { createdIds: [], updatedIds: [], deletedIds: [], historicalIds: [], skippedLocked: 0, uncovered: 0 }
 
+    // Prisjustering: årets automatiska indexsteg skrivs före fakturorna
+    // (planen har redan räknat på det i minnet, se loadContractSources).
+    const writesInvoices = plan.entries.some((e) => e.action === 'create' || e.action === 'update')
+    if (writesInvoices) {
+      const ids = new Set<string>()
+      if (plan.contractId) ids.add(plan.contractId)
+      for (const e of plan.entries) {
+        if (e.contractId) ids.add(e.contractId)
+        for (const r of e.rows ?? []) if (r.contract_id) ids.add(r.contract_id)
+      }
+      const ensured = await ContractIndexService.ensureIndexSteps([...ids])
+      if (ensured.inserted > 0) result.autoIndexSteps = ensured.inserted
+      if (ensured.errors.length > 0) result.indexErrors = [...(result.indexErrors ?? []), ...ensured.errors]
+      // Planen räknade på steg i minnet: de måste finnas nu, annars skrivs inget
+      await this.assertVirtualIndexStepsPersisted(plan.virtualIndexSteps ?? [], ensured.errors)
+    }
+
     const entries = plan.consolidated
       ? this.refineWithRows(plan.entries, await this.loadExisting(plan.customerId, null, { consolidated: true }))
       : plan.entries
@@ -1298,6 +1372,128 @@ export class ContractInvoiceGenerator {
     }
 
     return result
+  }
+
+  /**
+   * Kontroll före skrivning: varje indexsteg som planen räknade på i minnet
+   * ska finnas i trappan (indexering samma dag och samma årspremie). Annars
+   * kastas ett fel och ingen faktura skrivs med indexerat pris.
+   */
+  private static async assertVirtualIndexStepsPersisted(steps: VirtualIndexStep[], errors: string[]): Promise<void> {
+    if (steps.length === 0) return
+    for (const v of steps) {
+      const { data, error } = await supabase
+        .from('contract_premium_events')
+        .select('id, annual_value')
+        .eq('contract_id', v.contractId)
+        .eq('effective_from', v.effective_from)
+        .eq('event_type', 'indexation')
+      if (error) throw new Error(`Indexsteget kunde inte läggas in, fakturorna är inte ändrade: ${error.message}`)
+      const ok = ((data ?? []) as Array<{ annual_value: number | string }>).some((r) => Math.round(Number(r.annual_value)) === Math.round(v.annual_value))
+      if (!ok) {
+        const why =
+          errors.length > 0
+            ? errors.join('; ')
+            : `steget ${v.effective_from} (${v.annual_value.toLocaleString('sv-SE')} kr/år) finns inte i premietrappan`
+        throw new Error(`Indexsteget kunde inte läggas in, fakturorna är inte ändrade: ${why}`)
+      }
+    }
+  }
+
+  /**
+   * Kundraden vars plan bär avtalets fakturor: avtalets kund, eller
+   * huvudkontoret när det fakturerar samlat (enhetsavtal på samlad faktura).
+   */
+  static async billingCustomerForContract(contractId: string): Promise<string | null> {
+    const { data: c } = await supabase.from('contracts').select('customer_id').eq('id', contractId).maybeSingle()
+    const customerId = (c as { customer_id?: string | null } | null)?.customer_id ?? null
+    if (!customerId) return null
+    const { data: cust } = await supabase.from('customers').select('parent_customer_id').eq('id', customerId).maybeSingle()
+    const parentId = (cust as { parent_customer_id?: string | null } | null)?.parent_customer_id ?? null
+    if (!parentId) return customerId
+    const { data: parent } = await supabase.from('customers').select('contract_invoice_mode').eq('id', parentId).maybeSingle()
+    return (parent as { contract_invoice_mode?: string | null } | null)?.contract_invoice_mode === 'consolidated' ? parentId : customerId
+  }
+
+  /**
+   * Utkasten för ett avtal som räknas om efter en prisändring: redigerbara
+   * avtalsfakturor (EDITABLE_STATUSES) utan Fortnox-nummer, vars period slutar
+   * på eller efter datumet. Per avtal och samlade.
+   */
+  static async draftsForContract(
+    contractId: string,
+    fromDate: string
+  ): Promise<Array<{ id: string; invoice_number: string | null; status: string | null; billing_period_start: string | null; billing_period_end: string | null; subtotal: number; is_consolidated: boolean }>> {
+    const cols = 'id, invoice_number, status, fortnox_document_number, billing_period_start, billing_period_end, subtotal, is_consolidated, contract_invoice_kind'
+    const [{ data: own }, { data: viaItems }] = await Promise.all([
+      supabase
+        .from('invoices')
+        .select(cols)
+        .eq('contract_id', contractId)
+        .eq('invoice_type', 'contract')
+        .in('status', [...EDITABLE_STATUSES])
+        .is('fortnox_document_number', null)
+        .gte('billing_period_end', fromDate),
+      supabase
+        .from('invoice_items')
+        .select(`invoice:invoices!inner(${cols})`)
+        .eq('contract_id', contractId)
+        .eq('invoice.invoice_type', 'contract')
+        .in('invoice.status', [...EDITABLE_STATUSES])
+        .is('invoice.fortnox_document_number', null)
+        .gte('invoice.billing_period_end', fromDate),
+    ])
+    type Row = { id: string; invoice_number: string | null; status: string | null; fortnox_document_number: string | null; billing_period_start: string | null; billing_period_end: string | null; subtotal: number | string | null; is_consolidated: boolean | null; contract_invoice_kind: string | null }
+    const byId = new Map<string, Row>()
+    for (const r of (own ?? []) as unknown as Row[]) byId.set(r.id, r)
+    for (const x of (viaItems ?? []) as unknown as Array<{ invoice: Row | Row[] | null }>) {
+      const r = Array.isArray(x.invoice) ? x.invoice[0] : x.invoice
+      if (r) byId.set(r.id, r)
+    }
+    return [...byId.values()]
+      .filter((r) => !(r.invoice_number ?? '').startsWith('F-') && (r.contract_invoice_kind ?? 'premium') === 'premium')
+      .sort((a, b) => (a.billing_period_start ?? '').localeCompare(b.billing_period_start ?? ''))
+      .map((r) => ({
+        id: r.id,
+        invoice_number: r.invoice_number,
+        status: r.status,
+        billing_period_start: r.billing_period_start,
+        billing_period_end: r.billing_period_end,
+        subtotal: Number(r.subtotal ?? 0),
+        is_consolidated: r.is_consolidated === true,
+      }))
+  }
+
+  /**
+   * Räkna om avtalets utkast efter en prisändring (Korrigera pris, prisändring
+   * på avtalsfakturan): samma omräkning som Planera fakturor, men bara
+   * uppdateringar av redigerbara premieutkast utan Fortnox-nummer som bär
+   * avtalet. Inget skapas och inget raderas.
+   */
+  static async recalculateDraftsForContract(contractId: string, fromDate: string): Promise<ApplyResult> {
+    const merged: ApplyResult = { createdIds: [], updatedIds: [], deletedIds: [], historicalIds: [], skippedLocked: 0, uncovered: 0 }
+    const customerId = await this.billingCustomerForContract(contractId)
+    if (!customerId) return merged
+    const allowed = new Set((await this.draftsForContract(contractId, fromDate)).map((d) => d.id))
+    if (allowed.size === 0) return merged
+    const plans = await this.planCombinedForCustomer(customerId)
+    for (const plan of plans) {
+      const entries = plan.entries.filter(
+        (e) =>
+          e.action === 'update' &&
+          !!e.existingId &&
+          allowed.has(e.existingId) &&
+          (e.kind ?? 'premium') === 'premium' &&
+          (e.contractId === contractId || plan.contractId === contractId || (e.rows ?? []).some((r) => r.contract_id === contractId))
+      )
+      if (entries.length === 0) continue
+      const r = await this.apply({ ...plan, entries, summary: summarize(entries) })
+      merged.updatedIds.push(...r.updatedIds)
+      merged.skippedLocked += r.skippedLocked
+      if (r.indexErrors) merged.indexErrors = [...(merged.indexErrors ?? []), ...r.indexErrors]
+      if (r.autoIndexSteps) merged.autoIndexSteps = (merged.autoIndexSteps ?? 0) + r.autoIndexSteps
+    }
+    return merged
   }
 
   /**

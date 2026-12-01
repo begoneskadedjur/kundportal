@@ -35,6 +35,7 @@ import type { FrameworkAgreement } from '../../../../services/contractScopeServi
 import { PANEL_INK, PANEL_INPUT_CLASS } from './paperInk'
 import { AgreementObjectText } from './PaperSignatures'
 import ContractPremiumSection, { premiumSummary, type PremiumPlanEntry } from './ContractPremiumSection'
+import { ContractIndexSettingsPanel, ContractPriceCorrection, indexStatusSignal, useContractIndexStatus } from './ContractIndexPanels'
 import ContractReferencesSection from './ContractReferencesSection'
 import ContractTermSection, { termWatch } from './ContractTermSection'
 import ContractPriceListSection from './ContractPriceListSection'
@@ -141,6 +142,8 @@ export interface ContractSettingsDrawerProps {
   onSavePremium?: (input: { annualValue: number | null; billingFrequency: string | null; billingAnchorMonth: number | null }) => Promise<void>
   onConfirmPremium?: () => Promise<void>
   onAddPremiumEvent?: (input: { eventType: 'step_up' | 'indexation' | 'adjustment'; effectiveFrom: string; annualValue: number; note: string | null }) => Promise<void>
+  /** Efter Korrigera pris: läs om kartan och fakturaplanen */
+  onPriceCorrected?: () => void | Promise<void>
   // Referenser
   coveredLocations: RecordCustomer[]
   onSaveInvoiceReference?: (input: { invoiceReference: string | null; diaryNumber: string | null }) => Promise<void>
@@ -261,6 +264,8 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
   const completeness = computeCompleteness({ ...p.completenessBase, breakdown: content.summary?.parts?.premium ?? content.summary?.breakdown ?? null })
   const { ledger } = useAddonLedger(contract, p.contentReloadKey)
   const fin = useContractFinancials(contract.id, p.contentReloadKey)
+  // Prisjusteringen i gruppen Fakturering (läses om efter sparning och omladdning)
+  const indexStatus = useContractIndexStatus(contract.id, indexStatusSignal(contract, p.premiumEvents))
 
   // Esc stänger panelen, som i portalens modaler
   useEffect(() => {
@@ -852,6 +857,22 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
         return (
           <div>
             <H5>Fakturering</H5>
+            {/* Korrigera pris (bara admin, med bekräftelse) när avtalet har en premietrappa.
+                Utan trappa sätts första startpriset i formuläret nedan, som förut. */}
+            {p.premiumEvents.length > 0 && (
+              <div className="pb-3.5 mb-3.5 border-b border-slate-700">
+                <ContractPriceCorrection
+                  contract={contract}
+                  premiumEvents={p.premiumEvents}
+                  annualInForce={p.annualInForce}
+                  archived={archived}
+                  onCorrected={p.onPriceCorrected}
+                />
+              </div>
+            )}
+            <div className="pb-3.5 mb-3.5 border-b border-slate-700">
+              <ContractIndexSettingsPanel contract={contract} status={indexStatus} archived={archived} />
+            </div>
             <ContractPremiumSection
               contract={contract}
               premiumEvents={p.premiumEvents}

@@ -8,6 +8,7 @@ import { marginTone, toneTextClass } from '../../../shared/marginEngine'
 import type { ReactNode } from 'react'
 import type { InvoiceWithItems } from '../../../types/invoice'
 import { formatInvoiceAmount } from '../../../types/invoice'
+import { formatKr } from '../../../shared/contractIndexation'
 import type { CaseBillingItem } from '../../../types/caseBilling'
 import type { CaseContext } from '../../../hooks/useCaseContext'
 import {
@@ -58,9 +59,28 @@ interface InvoicePulseRowProps {
   priceCheck?: PriceListCheck | null
   /** Fakturan har tilläggsrader (pro rata): ingen marginal i procent */
   hasAddonLines?: boolean
+  /** Osparat pris i fakturamodalen (CaseInvoicePriceEditor): beloppet visas med "ej sparat", marginalen räknas om vid sparning */
+  draftTotals?: { subtotal: number; total_amount: number } | null
+  /** Avtalsfaktura med prisjustering (ContractInvoicePriceEditor, indexPulseCell): cellen Indexering efter Premie. Utan värde visas ingen cell. */
+  indexCell?: { value: string; sub: string } | null
+  /** Osparat avtalspris: cellens undertext i stället, till exempel "ersätts av manuellt pris" */
+  indexCellDraftNote?: string | null
+  /** Osparat avtalspris: cellen Premie visar "ändras" och årspremien före och efter */
+  premiumDraft?: { from: number | null; to: number | null } | null
 }
 
-export default function InvoicePulseRow({ invoice, pulse, caseBillingItems, caseContext, priceCheck, hasAddonLines = false }: InvoicePulseRowProps) {
+export default function InvoicePulseRow({
+  invoice,
+  pulse,
+  caseBillingItems,
+  caseContext,
+  priceCheck,
+  hasAddonLines = false,
+  draftTotals = null,
+  indexCell = null,
+  indexCellDraftNote = null,
+  premiumDraft = null,
+}: InvoicePulseRowProps) {
   const invoiceType = invoice.invoice_type as string
   const isContract = invoiceType === 'contract'
   const todayKey = localDateKey()
@@ -137,17 +157,29 @@ export default function InvoicePulseRow({ invoice, pulse, caseBillingItems, case
       {/* a) Att fakturera */}
       <PulseCell label="Att fakturera">
         <div className="text-lg font-bold text-white tabular-nums leading-tight">
-          {formatInvoiceAmount(Number(invoice.total_amount || 0))}
+          {formatInvoiceAmount(draftTotals ? draftTotals.total_amount : Number(invoice.total_amount || 0))}
         </div>
         <div className="text-[11px] text-slate-500 tabular-nums truncate">
-          {formatInvoiceAmount(subtotal)} exkl. moms
+          {formatInvoiceAmount(draftTotals ? draftTotals.subtotal : subtotal)} exkl. moms
+          {draftTotals && <span className="text-amber-400"> · ej sparat</span>}
         </div>
       </PulseCell>
 
       {/* b) Ekonomisignal */}
       {isContract ? (
         <PulseCell label="Premie">
-          {pulse.loading || pulse.annualValue == null ? (
+          {premiumDraft ? (
+            <>
+              <div className="text-sm font-bold text-amber-400">ändras</div>
+              <div className="text-[11px] text-slate-500 tabular-nums truncate">
+                {premiumDraft.to == null
+                  ? 'räknas...'
+                  : premiumDraft.from != null
+                    ? `${formatKr(premiumDraft.from)} till ${formatKr(premiumDraft.to)}`
+                    : `blir ${formatKr(premiumDraft.to)}`}
+              </div>
+            </>
+          ) : pulse.loading || pulse.annualValue == null ? (
             <div className="text-sm font-bold text-slate-100 tabular-nums">–</div>
           ) : pulse.premiumMismatch ? (
             <>
@@ -197,7 +229,14 @@ export default function InvoicePulseRow({ invoice, pulse, caseBillingItems, case
         </PulseCell>
       ) : (
         <PulseCell label="Marginal">
-          {marginPercent == null ? (
+          {draftTotals && marginPercent != null ? (
+            <>
+              <div className="text-sm font-bold text-slate-100">räknas om</div>
+              <div className="text-[11px] text-slate-500 tabular-nums truncate">
+                kostnad {formatInvoiceAmount(articleCost)}
+              </div>
+            </>
+          ) : marginPercent == null ? (
             <div className="text-sm font-bold text-slate-100 tabular-nums">–</div>
           ) : (
             <>
@@ -209,6 +248,16 @@ export default function InvoicePulseRow({ invoice, pulse, caseBillingItems, case
               </div>
             </>
           )}
+        </PulseCell>
+      )}
+
+      {/* b2) Indexering: bara avtalsfakturor som bär en prisjustering */}
+      {isContract && indexCell && (
+        <PulseCell label="Indexering">
+          <div className="text-sm font-bold text-slate-100 tabular-nums truncate">{indexCell.value}</div>
+          <div className={`text-[11px] tabular-nums truncate ${indexCellDraftNote ? 'text-amber-400' : 'text-slate-500'}`}>
+            {indexCellDraftNote ?? indexCell.sub}
+          </div>
         </PulseCell>
       )}
 

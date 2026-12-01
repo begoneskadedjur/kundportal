@@ -45,6 +45,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.133.0',
+    date: '2026-12-01',
+    title: 'Prisjustering och index för avtal',
+    items: [
+      { kind: 'nyhet', text: 'Varje avtal kan nu få en inställning för prisjustering i avtalskartan, under Inställningar och Fakturering: "Justeras inte", "Manuellt" eller "Följer AKI". Avtal som följer AKI räknas upp en gång per år på avtalsdagen, när fakturan för det nya avtalsåret skapas. Det går att sätta lägsta och högsta procent per år. Alla befintliga avtal står som "Ej bestämt" tills någon väljer.' },
+      { kind: 'nyhet', text: 'Portalen hämtar Arbetskostnadsindex (AKI) från SCB varje dag, för arbetare och tjänstemän inom fastighetsservice och andra stödtjänster. Den nya sidan "Följ index" under Ekonomi & Fakturering visar indexet, vad indexeringen ger i kronor per år och vilka avtal som justeras de närmaste 90 dagarna.' },
+      { kind: 'nyhet', text: 'Prisjusteringen står alltid på fakturan, som en textrad under premien. Fakturan visar också en ruta "Prisjustering" med förra årets pris, index och nytt pris. I faktureringslistan syns varje avtals läge och procenten under beloppet.' },
+      { kind: 'nyhet', text: '"Korrigera pris" i avtalskartan: en administratör sätter rätt årspremie från ett datum och bekräftar ändringen. Utkast som inte har gått till Fortnox räknas om, och nästa indexering räknas på det nya priset. Årspremien ändras inte längre direkt i fältet för avtal som har en premietrappa.' },
+      { kind: 'nyhet', text: 'Priset kan ändras direkt på en faktura som inte har gått till Fortnox. På en avtalsfaktura ändrar en administratör premien med motivering och bekräftelse, och årspremien i avtalskartan följer med. På ett engångsärende går ändringen igenom till ärendets prisrader, fakturan, provisionsunderlaget och ekonomiöversikten.' },
+      { kind: 'nyhet', text: 'Mejl till kunden före prisjusteringen finns som val per avtal och är av som förval. Slås det på går mejlet 60 dagar före avtalsdagen.' },
+      { kind: 'andring', text: '"+ indexjustering" och "indexera alla" varnar när procenten hamnar utanför avtalets gränser.' },
+    ],
+  },
+  {
     version: '3.132.28',
     date: '2026-11-25',
     title: 'Öppnad av kund och mejl som inte kom fram',
