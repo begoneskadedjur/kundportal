@@ -263,7 +263,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   const { root, units, contracts, additions, billingItems, premiumEvents, contractSites, cases, contractEvents, inspections, schedules } =
     data
   const navigate = useNavigate()
-  const { profile } = useAuth()
+  const { profile, isAdmin } = useAuth()
   // Aktiv personal — säljaren väljs ur registret, aldrig som fritext.
   // Avtalen bar redan 21 unika namn mot 12 i personalregistret.
   const { technicians } = useTechnicians()
@@ -1784,13 +1784,13 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   }, [billingPlans, root.id])
 
   // Utkastens läge efter att kartan visats (2026-12-02): vilka som är ändrade
-  // för hand och skiljer sig från planen (torrkörning), handflaggorna för
-  // kartans fakturarader, och en omräkning i bakgrunden när planen hittar ett
-  // orört utkast som rutinen inte hunnit räkna om. Fel visas inte: då räknas
-  // uppdateringarna som väntande.
+  // för hand och skiljer sig från planen (torrkörning) och handflaggorna för
+  // kartans fakturarader. Bara läsning: att öppna kartan räknar aldrig om
+  // något (beslut 2026-12-02, ett godkänt utkast ska inte gå tillbaka till
+  // kräver godkännande för att någon tittar). Orörda utkast som planen vill
+  // uppdatera räknas om av nattjobbet och visas som en lugn rad.
   const [draftCheck, setDraftCheck] = useState<{ handEdited: DraftSyncItem[]; pendingUpdates: string[] } | null>(null)
   const [handEditedIds, setHandEditedIds] = useState<Set<string>>(() => new Set())
-  const autoSyncedFor = useRef<string | null>(null)
   const paperIdsKey = papers.map((c) => c.id).join(',')
   useEffect(() => {
     if (!planTotals.loaded) return
@@ -1813,38 +1813,28 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       if (cancelled) return
       const hand = new Set(handEdited.map((h) => h.invoiceId))
       const pending = planTotals.updateIds.filter((id) => !hand.has(id))
-      if (pending.length > 0 && autoSyncedFor.current !== root.id) {
-        // En gång per kund och visning: rutinen räknar om, sedan läses planen om
-        autoSyncedFor.current = root.id
-        const r = await ContractDraftSync.syncSafely(ids, { reason: 'Avtalskartan öppnad' })
-        if (cancelled) return
-        if (r.updatedIds.length > 0) {
-          setBillingPlansKey((k) => k + 1)
-          return
-        }
-      }
       setDraftCheck({ handEdited, pendingUpdates: pending })
     }
     void run()
     return () => {
       cancelled = true
     }
-  }, [planTotals, paperIdsKey, root.id])
+  }, [planTotals, paperIdsKey])
 
   /** Det som väntar på ett val, i rubrikraden ovanför pappren */
   const waiting = useMemo(() => {
     // En nyckel per utkast eller period, så att samma post aldrig räknas två gånger
     const keys = new Set<string>([...planTotals.deleteIds, ...planTotals.uncoveredKeys, ...fortnoxWaiting])
     for (const h of draftCheck?.handEdited ?? []) keys.add(h.invoiceId)
-    for (const id of draftCheck?.pendingUpdates ?? []) keys.add(id)
     const parts = [
       planTotals.deleteIds.length ? `${planTotals.deleteIds.length} utkast att ta bort` : '',
       draftCheck?.handEdited.length ? `${draftCheck.handEdited.length} ändrade för hand som skiljer sig från avtalet` : '',
-      draftCheck?.pendingUpdates.length ? `${draftCheck.pendingUpdates.length} som inte kunde räknas om` : '',
       planTotals.uncovered ? `${planTotals.uncovered} passerade perioder utan faktura` : '',
       fortnoxWaiting.length ? `${fortnoxWaiting.length} att koppla eller välja mot Fortnox` : '',
     ].filter(Boolean)
-    return { total: keys.size, detail: parts.join(', ') }
+    // Orörda utkast som planen vill uppdatera: nattjobbet räknar om dem, inget val behövs
+    const nightly = (draftCheck?.pendingUpdates ?? []).filter((id) => !keys.has(id)).length
+    return { total: keys.size, detail: parts.join(', '), nightly }
   }, [planTotals, draftCheck, fortnoxWaiting])
 
   const [nextInvoiceOpen, setNextInvoiceOpen] = useState(false)
@@ -2991,14 +2981,17 @@ export default function ContractMapSection({ data, onChanged }: Props) {
                   {invoiceMode === 'consolidated' ? 'dela upp' : 'slå ihop'}
                 </button>
               )}
-              <button
-                onClick={() => setIndexAllOpen(true)}
-                disabled={busy}
-                className="text-[12px] font-semibold text-slate-300 underline decoration-dotted hover:text-slate-100 disabled:opacity-50"
-                title="Indexera alla kundens avtal med samma procent och datum"
-              >
-                indexera alla
-              </button>
+              {/* Manuell indexering: bara admin (beslut 2026-12-02) */}
+              {isAdmin && (
+                <button
+                  onClick={() => setIndexAllOpen(true)}
+                  disabled={busy}
+                  className="text-[12px] font-semibold text-slate-300 underline decoration-dotted hover:text-slate-100 disabled:opacity-50"
+                  title="Indexera alla kundens avtal med samma procent och datum"
+                >
+                  indexera alla
+                </button>
+              )}
               {/* Beskedet (2026-12-02): utkasten följer avtalet av sig själva
                   (ContractDraftSync och nattjobbet). Bara det som kräver ett val
                   räknas: utkast att ta bort, handändrade som skiljer sig från
@@ -3035,6 +3028,11 @@ export default function ContractMapSection({ data, onChanged }: Props) {
                       >
                         kontrollera
                       </button>
+                    </span>
+                  )}
+                  {waiting.nightly > 0 && (
+                    <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                      {waiting.nightly === 1 ? '1 utkast räknas om automatiskt i natt.' : `${waiting.nightly} utkast räknas om automatiskt i natt.`}
                     </span>
                   )}
                   {planTotals.upcoming > 0 && (
@@ -3716,7 +3714,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       )}
 
       {/* Indexera alla avtal (gemet) */}
-      {indexAllOpen && (
+      {indexAllOpen && isAdmin && (
         <IndexAllModal
           count={papers.length}
           annualSum={annualSum}
@@ -4332,6 +4330,22 @@ function IndexAllModal({
   const pct = Number(percent.replace(',', '.'))
   const valid = Number.isFinite(pct) && pct !== 0 && (mode === 'period' ? datedStarts.length > 0 : !!effectiveFrom)
   const preview = valid ? Math.round(annualSum * (1 + pct / 100)) : null
+  // Bekräftelsen före skrivning (beslut 2026-12-02: manuell indexering kräver admin och bekräftelse)
+  const [confirming, setConfirming] = useState(false)
+  useEffect(() => {
+    setConfirming(false)
+  }, [mode, effectiveFrom, percent, note, includeEquipment])
+  const confirmCount = mode === 'period' ? datedStarts.length : count
+  const uniqueStarts = [...new Set(datedStarts.map((p) => p.date as string))].sort()
+  const confirmWhen =
+    mode === 'date'
+      ? `från ${effectiveFrom}`
+      : uniqueStarts.length === 1
+        ? `från ${uniqueStarts[0]}`
+        : 'från varje avtals nästa periodstart'
+  const confirmText = valid
+    ? `${confirmCount} avtal räknas upp med ${String(pct).replace('.', ',')} % ${confirmWhen}. Utkast som inte har gått till Fortnox räknas om.`
+    : ''
   // Sammanfattning av periodstarterna: "9 avtal 2027-04-01, 1 avtal 2027-02-01"
   const startSummary = Object.entries(
     datedStarts.reduce<Record<string, number>>((acc, p) => {
@@ -4459,18 +4473,45 @@ function IndexAllModal({
             <div className="text-[11px] text-slate-500">Du kan indexera ändå.</div>
           </div>
         )}
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
-          <button onClick={onClose} disabled={busy} className="text-xs text-slate-400 hover:text-slate-200">
-            Avbryt
-          </button>
-          <button
-            onClick={() => valid && onConfirm({ mode, effectiveFrom, percent: pct, note: note.trim() || null, includeEquipment })}
-            disabled={!valid || busy}
-            className="bg-[#20c58f] text-[#fff] text-sm font-semibold rounded-xl px-4 py-2 hover:brightness-110 disabled:opacity-50"
-          >
-            {outside.length > 0 ? 'Indexera ändå' : 'Indexera'}
-          </button>
-        </div>
+        {!confirming ? (
+          <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
+            <button onClick={onClose} disabled={busy} className="text-xs text-slate-400 hover:text-slate-200">
+              Avbryt
+            </button>
+            <button
+              onClick={() => valid && setConfirming(true)}
+              disabled={!valid || busy}
+              className="bg-[#20c58f] text-[#fff] text-sm font-semibold rounded-xl px-4 py-2 hover:brightness-110 disabled:opacity-50"
+            >
+              {outside.length > 0 ? 'Indexera ändå' : 'Indexera'}
+            </button>
+          </div>
+        ) : (
+          // Bekräftelsen, samma stil som Korrigera pris. Först "Bekräfta" skriver.
+          <div className="rounded-lg border border-slate-700 bg-slate-800/30 p-3 space-y-2.5">
+            <p className="text-[12px] text-slate-300 leading-relaxed">
+              <b className="text-white">Bekräfta indexeringen.</b> {confirmText}
+            </p>
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setConfirming(false)}
+                disabled={busy}
+                className="inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-md border border-slate-600 text-slate-200 hover:border-[#20c58f] disabled:opacity-50"
+              >
+                Avbryt
+              </button>
+              <button
+                type="button"
+                onClick={() => valid && onConfirm({ mode, effectiveFrom, percent: pct, note: note.trim() || null, includeEquipment })}
+                disabled={!valid || busy}
+                className="inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-md bg-[#20c58f] text-[#fff] font-semibold hover:brightness-110 disabled:opacity-50"
+              >
+                Bekräfta
+              </button>
+            </div>
+          </div>
+        )}
       </div>
     </Modal>
   )

@@ -18,8 +18,8 @@ const LIVE = process.env.LIVE_PRISJUSTERING === '1'
 const STEG = (process.env.STEG ?? '').split(',').map((s) => s.trim()).filter(Boolean)
 const BASE = process.env.LIVE_BASE ?? 'https://kundportal.vercel.app'
 const ADMIN_EMAIL = 'ovning.kontor@example.com'
-const CUSTOMER = '8e72048d-6152-4006-b032-baa729617e1e' // Demo AB
-const CONTRACT = '758f3ef0-7359-416e-8976-2222fa1ddb2d'
+const CUSTOMER = process.env.LIVE_CUSTOMER ?? '8e72048d-6152-4006-b032-baa729617e1e' // Demo AB
+const CONTRACT = process.env.LIVE_CONTRACT ?? '758f3ef0-7359-416e-8976-2222fa1ddb2d'
 const INVOICE = process.env.LIVE_INVOICE ?? '3e6ed777-a652-4ae8-9692-57e0f2bffbe3' // INV-202611-0165
 
 function envFile(path: string): Record<string, string> {
@@ -111,6 +111,49 @@ describe.skipIf(!LIVE)('prisjustering live mot Demo AB', () => {
         show('plan, sammanfattning', merged.summary)
         show('plan, rader', merged.entries.filter((e) => e.action !== 'keep').map((e) => ({ action: e.action, kind: e.kind, period: e.planned ? [(e.planned as unknown as Record<string, unknown>).periodStart, (e.planned as unknown as Record<string, unknown>).periodEnd, (e.planned as unknown as Record<string, unknown>).amount] : null, existing: e.existingId, existingSubtotal: e.existingSubtotal, reason: e.reason, rows: e.rows?.map((r) => [r.line_kind, r.article_name, r.total_price]) })))
         show('virtuella indexsteg', merged.virtualIndexSteps ?? null)
+      } else if (steg === 'plandetail') {
+        // Läsande: vad "kontrollera" skulle göra, med belopp, märkning och rader per faktura
+        const plans = await ContractInvoiceGenerator.planCombinedForCustomer(CUSTOMER)
+        const merged = ContractInvoiceGenerator.mergePlans(CUSTOMER, plans)
+        const out = merged.entries.filter((e) => e.action !== 'keep').map((e) => {
+          const p = (e.planned ?? {}) as unknown as Record<string, unknown>
+          const rows = e.rows ?? []
+          return {
+            action: e.action, kind: e.kind, period: [p.periodStart, p.periodEnd], marking: e.marking ?? null,
+            markingKey: (p.markingKey ?? p.marking_key ?? null) as unknown,
+            existing: e.existingId ?? null, existingSubtotal: e.existingSubtotal ?? null,
+            plannedSum: Math.round(rows.reduce((s, r) => s + Number(r.total_price ?? 0), 0) * 100) / 100,
+            reason: e.reason ?? null,
+            rows: rows.map((r) => `${r.line_kind} | ${String(r.article_name).slice(0, 90)} | ${r.quantity} st | ${r.total_price} kr`),
+          }
+        })
+        show('plan i detalj', out)
+      } else if (steg === 'gaps') {
+        // Läsande: stationer som systemet anser sakna faktura för dagar fram till nästa periodstart
+        const ids = (process.env.LIVE_CONTRACTS ?? '').split(',').filter(Boolean)
+        for (const id of ids) {
+          const r = await supabase.rpc('addon_gap_candidates' as never, { p_contract_id: id } as never)
+          const rows = ((r.data as unknown) as Array<Record<string, unknown>>) ?? []
+          const sum = rows.reduce((s, x) => s + (Number(x.annual ?? 0) * Number(x.days ?? 0)) / 365, 0)
+          show(`glapp ${id}: ${rows.length} stationer, cirka ${Math.round(sum)} kr${r.error ? ' FEL ' + r.error.message : ''}`,
+            rows.map((x) => `${x.unit_name} | ${x.type_name} | ${x.model} | ${x.annual} kr/år | från ${x.gap_from} till ${x.gap_to} | ${x.days} dagar | märkning ${x.marking_key ?? '-'} | på öppen glappfaktura: ${x.on_open_gap_invoice ? 'ja' : 'nej'}`))
+        }
+      } else if (steg === 'fnxlist') {
+        // Läsande: kundens fakturor i Fortnox med rader
+        const nr = process.env.LIVE_KUNDNR ?? ''
+        const list = (await FortnoxService.getInvoices(nr, { fromDate: process.env.LIVE_FNX_FROM ?? '2026-02-01', limit: 500 })) as unknown as Array<Record<string, unknown>>
+        const out: unknown[] = []
+        for (const inv of list) {
+          const d = (await FortnoxService.getInvoice(String(inv.DocumentNumber))) as unknown as Record<string, unknown>
+          const rows = ((d.InvoiceRows as Array<Record<string, unknown>>) ?? []).filter((r) => String(r.Description ?? '').trim())
+          out.push({
+            nr: d.DocumentNumber, datum: d.InvoiceDate, netto: d.Net, makulerad: d.Cancelled, kredit: d.Credit, bokford: d.Booked,
+            ref: d.YourReference ?? null, marke: d.YourOrderNumber ?? null, text: String(d.Remarks ?? '').slice(0, 120),
+            rader: rows.map((r) => `${String(r.Description).slice(0, 100)} | ${r.DeliveredQuantity} | ${r.Price} | ${r.Total}`),
+          })
+          await new Promise((res) => setTimeout(res, 250))
+        }
+        show(`Fortnox kund ${nr}: ${out.length} fakturor`, out)
       } else if (steg === 'apply') {
         show('apply', await ContractInvoiceGenerator.regenerateForCustomer(CUSTOMER))
       } else if (steg === 'check') {
@@ -127,6 +170,31 @@ describe.skipIf(!LIVE)('prisjustering live mot Demo AB', () => {
       } else if (steg === 'overview') {
         const o = await ContractIndexService.getOverview({})
         show('översikt', { counts: o.counts, countsText: o.countsText, years: o.years, premiumToday: o.premiumToday, latest: o.latest, lastFetched: o.lastFetched, upcoming: o.upcoming.slice(0, 8) })
+      } else if (steg === 'inspect' || steg === 'draftsync' || steg === 'handedit') {
+        const { ContractDraftSync } = await import('../../src/services/contractDraftSync')
+        const brief = (r: Awaited<ReturnType<typeof ContractDraftSync.inspectContracts>>) => ({
+          checked: r.checked, unchanged: r.unchanged, signed: (r as unknown as { signed?: number }).signed,
+          updated: r.updated.map((u) => [u.invoiceNumber, u.subtotalBefore, u.subtotalAfter, u.statusBefore, u.statusAfter]),
+          left: r.left.map((u) => [u.invoiceNumber, u.action, u.reason]),
+          handEdited: r.handEdited.map((u) => u.invoiceNumber), indexSteps: r.indexSteps, errors: r.errors,
+          nonAtomicWrites: (r as unknown as { nonAtomicWrites?: number }).nonAtomicWrites,
+        })
+        if (steg === 'inspect') {
+          show('torrkörning av omräkningen', brief(await ContractDraftSync.inspectContracts([CONTRACT])))
+        } else if (steg === 'draftsync') {
+          show('omräkning', brief(await ContractDraftSync.syncContractDrafts(CONTRACT, { reason: 'Liveprov' })))
+        } else {
+          // Ändra en rad för hand (som fakturamodalen), kör omräkningen, återställ
+          const { data: item } = await service.from('invoice_items').select('id, unit_price, total_price').eq('invoice_id', INVOICE).eq('line_kind', 'premium').limit(1).single()
+          const it = item as { id: string; unit_price: number; total_price: number }
+          await service.from('invoice_items').update({ unit_price: Number(it.unit_price) - 500, total_price: Number(it.total_price) - 500 }).eq('id', it.id)
+          show('flaggor efter handändring', Object.fromEntries(await ContractDraftSync.getHandEditedFlags([INVOICE])))
+          show('omräkning med handändrat utkast', brief(await ContractDraftSync.syncContractDrafts(CONTRACT, { reason: 'Liveprov handändring' })))
+          const { data: after } = await service.from('invoice_items').select('unit_price').eq('id', it.id).single()
+          show('raden efter omräkningen (ska vara orörd, 500 kr lägre)', after)
+          await service.from('invoice_items').update({ unit_price: it.unit_price, total_price: it.total_price }).eq('id', it.id)
+          show('flaggor efter återställning', Object.fromEntries(await ContractDraftSync.getHandEditedFlags([INVOICE])))
+        }
       } else if (steg === 'kundgrupp') {
         // Företag Privat lokalt, serien 3500 till 3999 (Christians val 2026-12-01)
         const { data, error } = await supabase

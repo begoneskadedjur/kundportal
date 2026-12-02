@@ -138,6 +138,24 @@ async function syncDraftsAfterPremiumChange(
   return ContractDraftSync.syncSafely(contractIds, { reason, baselineStepsByContract: before })
 }
 
+/** Felet när någon annan än admin indexerar för hand eller lägger steg i trappan. */
+export const PREMIUM_STEP_ADMIN_ONLY = 'Bara administratörer kan indexera eller lägga steg i premietrappan'
+
+/** Kastar PREMIUM_STEP_ADMIN_ONLY om inloggad användare inte är admin. */
+async function requirePremiumAdmin(): Promise<void> {
+  if (!(await currentPremiumRole()).admin) throw new Error(PREMIUM_STEP_ADMIN_ONLY)
+}
+
+/** Ett steg i premietrappan som en människa väljer (addPremiumEvent). */
+export interface ManualPremiumStepInput {
+  eventType: 'step_up' | 'indexation' | 'adjustment' | 'addition'
+  effectiveFrom: string
+  annualValue: number
+  note?: string | null
+  /** Indexjusteringens procent (textraden "Prisjustering p % från datum" på fakturan) */
+  percent?: number | null
+}
+
 export class ContractScopeService {
   /** Aktiva/framtida täckningsrader för ett avtal (active_to saknas eller framtida) */
   static async getActiveScope(contractId: string): Promise<ScopeRow[]> {
@@ -1494,23 +1512,85 @@ export class ContractScopeService {
   }
 
   /**
-   * Nytt steg i premietrappan (upptrappning, indexjustering, justering).
+   * Nytt steg i premietrappan valt av en människa: "+ lägg till steg"
+   * (step_up), "+ indexjustering" (indexation) och justering. Bara admin
+   * (beslut 2026-12-02; databasen spärrar också, 20261202_manuell_indexering_admin.sql).
    * Träder steget i kraft idag eller tidigare uppdateras avtalets årsvärde
    * direkt; framtida steg ligger kvar i trappan tills datumet passerar.
+   *
+   * Systemets egna steg går andra vägar och kräver bara kontorsroll:
+   * startsteget vid uppläggning (createFromCustomer, createFromImportedContract,
+   * setPremium på tom trappa), Fortnox-kopplingens indexsteg
+   * (addFortnoxIndexStep), automatiska indexsteg (apply_auto_index_step) och
+   * tillägg (premium_add_addition_step).
    */
   static async addPremiumEvent(
     contractId: string,
-    input: {
-      eventType: 'step_up' | 'indexation' | 'adjustment' | 'addition'
-      effectiveFrom: string
-      annualValue: number
-      note?: string | null
-      /** Indexjusteringens procent (textraden "Prisjustering p % från datum" på fakturan) */
-      percent?: number | null
-    },
-    /** skipDraftSync: anroparen räknar om utkasten själv (indexContracts gör det en gång för alla avtal) */
+    input: ManualPremiumStepInput,
+    /** skipDraftSync: anroparen räknar om utkasten själv */
     opts: { skipDraftSync?: boolean } = {}
   ): Promise<{ draftSync: DraftSyncResult | null }> {
+    await requirePremiumAdmin()
+    const r = await this.writePremiumStep(contractId, input, opts, (annual) => this.insertStepRow(contractId, input, annual))
+    return { draftSync: r.draftSync }
+  }
+
+  /**
+   * Indexsteg ur en indexerad Fortnox-faktura som kopplas i kontrollera
+   * (ContractInvoiceGenerator). Kontorsroll räcker: steget går via
+   * premium_add_fortnox_index_step, som kräver att fakturan med Fortnox-numret
+   * och periodstarten är kopplad till avtalet. Finns redan en indexering från
+   * datumet görs ingenting (inserted false). Saknas funktionen (migrationen
+   * inte körd) läggs steget direkt som tidigare.
+   */
+  static async addFortnoxIndexStep(
+    contractId: string,
+    input: { effectiveFrom: string; annualValue: number; fortnoxNumber: string; note: string },
+    opts: { skipDraftSync?: boolean } = {}
+  ): Promise<{ inserted: boolean; draftSync: DraftSyncResult | null }> {
+    const step: ManualPremiumStepInput = { eventType: 'indexation', effectiveFrom: input.effectiveFrom, annualValue: input.annualValue, note: input.note }
+    return this.writePremiumStep(contractId, step, opts, async (annual) => {
+      const { data, error } = await supabase.rpc('premium_add_fortnox_index_step', {
+        p_contract_id: contractId,
+        p_effective_from: input.effectiveFrom,
+        p_annual_value: annual,
+        p_fortnox_number: input.fortnoxNumber,
+        p_note: input.note,
+        p_created_by: null,
+      })
+      if (error && (error.code === 'PGRST202' || error.code === '42883')) {
+        return this.insertStepRow(contractId, step, annual)
+      }
+      if (error) throw new Error(`Kunde inte spara indexsteget: ${error.message}`)
+      return (data as { inserted?: boolean } | null)?.inserted === true
+    })
+  }
+
+  /** Direkt insert av ett steg (RLS avgör behörigheten). */
+  private static async insertStepRow(contractId: string, input: ManualPremiumStepInput, annual: number): Promise<boolean> {
+    const { error } = await supabase.from('contract_premium_events').insert({
+      contract_id: contractId,
+      effective_from: input.effectiveFrom,
+      annual_value: annual,
+      event_type: input.eventType,
+      source: input.eventType === 'indexation' ? 'index' : 'karta',
+      note: input.note ?? null,
+      ...(input.percent != null && Number.isFinite(input.percent) ? { percent: input.percent } : {}),
+    })
+    if (error) throw new Error(`Kunde inte spara steget: ${error.message}`)
+    return true
+  }
+
+  /**
+   * Gemensamt för stegen: läser avtalet, skriver steget med write, loggar,
+   * speglar kundraden och räknar om utkasten. Ingen behörighetskontroll här.
+   */
+  private static async writePremiumStep(
+    contractId: string,
+    input: ManualPremiumStepInput,
+    opts: { skipDraftSync?: boolean },
+    write: (annual: number) => Promise<boolean>
+  ): Promise<{ inserted: boolean; draftSync: DraftSyncResult | null }> {
     const annual = Math.round(input.annualValue)
     if (!(annual > 0)) throw new Error('Årspremien måste vara större än noll')
     const { data: current, error: readError } = await supabase
@@ -1522,16 +1602,8 @@ export class ContractScopeService {
     // Utkasten i fas: trappan före steget
     const before = opts.skipDraftSync ? new Map<string, IndexStepLike[]>() : await premiumStepsBefore([contractId])
 
-    const { error } = await supabase.from('contract_premium_events').insert({
-      contract_id: contractId,
-      effective_from: input.effectiveFrom,
-      annual_value: annual,
-      event_type: input.eventType,
-      source: input.eventType === 'indexation' ? 'index' : 'karta',
-      note: input.note ?? null,
-      ...(input.percent != null && Number.isFinite(input.percent) ? { percent: input.percent } : {}),
-    })
-    if (error) throw new Error(`Kunde inte spara steget: ${error.message}`)
+    const inserted = await write(annual)
+    if (!inserted) return { inserted: false, draftSync: null }
 
     // contracts.annual_value sätts av triggern på trappan
     const inForce = input.effectiveFrom <= todayKey()
@@ -1548,8 +1620,8 @@ export class ContractScopeService {
       detail: `${prev != null ? `${prev.toLocaleString('sv-SE')} → ` : ''}${annual.toLocaleString('sv-SE')} kr/år${input.note ? ` · ${input.note}` : ''}`,
     })
     if (inForce && current.customer_id) await this.mirrorSharedFields(current.customer_id)
-    if (opts.skipDraftSync) return { draftSync: null }
-    return { draftSync: await syncDraftsAfterPremiumChange([contractId], `${labels[input.eventType]} från ${input.effectiveFrom}`, before) }
+    if (opts.skipDraftSync) return { inserted: true, draftSync: null }
+    return { inserted: true, draftSync: await syncDraftsAfterPremiumChange([contractId], `${labels[input.eventType]} från ${input.effectiveFrom}`, before) }
   }
 
   /**
@@ -2226,6 +2298,8 @@ export class ContractScopeService {
     targets: Array<{ contractId: string; effectiveFrom: string }>,
     input: { percent: number; note?: string | null; includeEquipment?: boolean }
   ): Promise<{ indexed: number; skipped: Array<{ contractId: string; reason: string }>; draftSync: DraftSyncResult | null }> {
+    // Indexering för hand: bara admin (beslut 2026-12-02)
+    await requirePremiumAdmin()
     if (!Number.isFinite(input.percent) || input.percent === 0) throw new Error('Ange en procentsats')
     let indexed = 0
     const skipped: Array<{ contractId: string; reason: string }> = []
@@ -2263,13 +2337,15 @@ export class ContractScopeService {
         continue
       }
       const next = Math.round(current * (1 + input.percent / 100))
-      await this.addPremiumEvent(c.id, {
+      // Behörigheten är kontrollerad en gång ovan
+      const step: ManualPremiumStepInput = {
         eventType: 'indexation',
         effectiveFrom: t.effectiveFrom,
         annualValue: next,
         note: `${input.note?.trim() ? `${input.note.trim()} ` : ''}${input.percent.toLocaleString('sv-SE')} %`.trim(),
         percent: input.percent,
-      }, { skipDraftSync: true })
+      }
+      await this.writePremiumStep(c.id, step, { skipDraftSync: true }, (annual) => this.insertStepRow(c.id, step, annual))
       if (input.includeEquipment) {
         const { data: rows } = await supabase
           .from('case_billing_items')
@@ -2294,7 +2370,7 @@ export class ContractScopeService {
     return { indexed, skipped, draftSync }
   }
 
-  /** Bakåtkompatibelt: alla levande avtal på kundraden, samma datum */
+  /** Bakåtkompatibelt: alla levande avtal på kundraden, samma datum. Bara admin (via indexContracts). */
   static async indexAllContracts(
     customerId: string,
     input: { effectiveFrom: string; percent: number; note?: string | null; includeEquipment?: boolean }

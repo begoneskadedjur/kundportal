@@ -2152,14 +2152,15 @@ export class ContractInvoiceGenerator {
     const plain = Math.abs(planned.subtotal - planned.annualInForce) < 1
     const annual = plain || planned.subtotal <= 0 ? Math.round(net) : Math.round((planned.annualInForce * net) / planned.subtotal)
     if (!(annual > 0)) return false
-    await ContractScopeService.addPremiumEvent(contractId, {
-      eventType: 'indexation',
+    // Systemets steg (kontorsroll räcker), inte addPremiumEvent som bara admin får
+    const r = await ContractScopeService.addFortnoxIndexStep(contractId, {
       effectiveFrom: planned.periodStart,
       annualValue: annual,
+      fortnoxNumber,
       note: `Indexerat belopp enligt Fortnox ${fortnoxNumber}`,
       // Planera fakturor skriver själv utkasten i samma apply
     }, { skipDraftSync: true })
-    return true
+    return r.inserted
   }
 
   /**

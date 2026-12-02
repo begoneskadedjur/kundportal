@@ -34,8 +34,9 @@ import { todayKey } from '../../../../utils/contractLifecycle'
 import { isStartDayMode, nextPeriodStart } from '../../../../shared/contractPeriods'
 import { anchorDayText } from '../../../../shared/contractReview'
 import { PANEL_INPUT_CLASS, PAPER_GEAR_CLASS, PAPER_INPUT_CLASS, PAPER_LINK_CLASS, type PaperInk, type SectionMode } from './paperInk'
-import { changePercent, formatIndexPercent, manualIndexWarnings, monthText } from '../../../../shared/contractIndexation'
+import { changePercent, formatIndexPercent, formatKr as formatKrPlain, manualIndexWarnings, monthText } from '../../../../shared/contractIndexation'
 import { indexPaperText, indexStatusSignal, useContractIndexStatus } from './ContractIndexPanels'
+import { useAuth } from '../../../../contexts/AuthContext'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
 
@@ -311,7 +312,12 @@ export default function ContractPremiumSection({
   const { today, frequencyLabel, anchor, nextStart, paused, pausedUntil, uncovered, nextEntry, nextEquipment } = premiumSummary({ contract, annualInForce, planEntries })
   const sortedEvents = [...premiumEvents].sort((a, b) => a.effective_from.localeCompare(b.effective_from))
   // Pappret läser, panelen redigerar: stegknapparna finns bara i panelen
-  const canStep = settings && !archived && !!onAddPremiumEvent
+  // Manuell indexering och steg i trappan: bara admin, med bekräftelse (beslut 2026-12-02,
+  // samma regel som Korrigera pris). Andra ser låsraden.
+  const { isAdmin } = useAuth()
+  const canStep = settings && !archived && !!onAddPremiumEvent && isAdmin
+  const stepLocked = settings && !archived && !!onAddPremiumEvent && !isAdmin
+  const [stepConfirm, setStepConfirm] = useState(false)
   // Prisjusteringen (2026-12-01): läget på pappret, nästa indexering i trappan
   // och gränserna för varningen vid "+ indexjustering"
   const indexStatus = useContractIndexStatus(contract.id, indexStatusSignal(contract, premiumEvents))
@@ -341,18 +347,38 @@ export default function ContractPremiumSection({
     setStepValue('')
     setStepPercent(eventType === 'indexation' ? '' : '')
     setStepNote(eventType === 'indexation' ? 'AKI' : '')
+    setStepConfirm(false)
     setStepForm({ eventType })
   }
 
-  const saveStep = async () => {
-    if (!onAddPremiumEvent || !stepForm) return
+  /** Nya årspremien ur formuläret (belopp, eller procent på dagens premie), NaN om ogiltig */
+  const stepNewValue = (() => {
+    if (!stepForm) return NaN
     const base = annualInForce ?? 0
     let value = stepValue.trim() ? Number(stepValue.replace(/\s/g, '').replace(',', '.')) : NaN
     if (stepForm.eventType === 'indexation' && !stepValue.trim() && stepPercent.trim()) {
       const pct = Number(stepPercent.replace(',', '.'))
       if (Number.isFinite(pct)) value = Math.round(base * (1 + pct / 100))
     }
-    if (!Number.isFinite(value) || !(value > 0) || !stepDate) return
+    return value
+  })()
+  const stepValid = Number.isFinite(stepNewValue) && stepNewValue > 0 && /^\d{4}-\d{2}-\d{2}$/.test(stepDate)
+  // Premien som gäller före steget: senaste steget före datumet, annars dagens
+  const stepOldValue = (() => {
+    const before = sortedEvents.filter((e) => e.effective_from.slice(0, 10) < stepDate)
+    const last = before[before.length - 1]
+    return last ? Number(last.annual_value) : annualInForce
+  })()
+  const stepChangePct = stepValid ? changePercent(stepOldValue, Math.round(stepNewValue)) : null
+  const stepConfirmText = stepValid
+    ? `Årspremien ändras ${stepOldValue ? `från ${formatKrPlain(stepOldValue)} ` : ''}till ${formatKrPlain(stepNewValue)} från ${stepDate}${
+        stepChangePct != null ? ` (${stepChangePct > 0 ? '+' : ''}${formatIndexPercent(stepChangePct)} %)` : ''
+      }. Utkast som inte har gått till Fortnox räknas om.`
+    : ''
+
+  const saveStep = async () => {
+    if (!onAddPremiumEvent || !stepForm || !stepValid) return
+    const value = stepNewValue
     setSaving(true)
     try {
       await onAddPremiumEvent({
@@ -365,6 +391,9 @@ export default function ContractPremiumSection({
             : stepNote.trim() || null,
       })
       setStepForm(null)
+      setStepConfirm(false)
+    } catch {
+      // Felet visas av anroparen som toast, även tjänstens adminspärr
     } finally {
       setSaving(false)
     }
@@ -727,6 +756,12 @@ export default function ContractPremiumSection({
             )}
           </div>
         )}
+        {stepLocked && (
+          <div className="mt-1 flex items-center gap-1.5 font-sans text-[11.5px]" style={{ color: ink.muted }}>
+            <Icon name="allman.las" size={16} />
+            Bara administratörer kan indexera och lägga steg i premietrappan.
+          </div>
+        )}
         {canStep && !stepForm && (
           <div className="flex gap-4 pt-1 font-sans">
             <button onClick={() => openStep('step_up')} className={PAPER_LINK_CLASS} style={{ color: ink.muted }}>
@@ -807,7 +842,7 @@ export default function ContractPremiumSection({
             )}
           </div>
         )}
-        {stepForm && (
+        {stepForm && canStep && (
           <div className="font-sans mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-[12px]" style={{ color: ink.secondary }}>
             <span className="col-span-2 font-semibold" style={{ color: ink.primary }}>
               {stepForm.eventType === 'indexation' ? 'Indexjustering' : 'Nytt steg i premietrappan'}
@@ -854,19 +889,46 @@ export default function ContractPremiumSection({
                 ))}
               </div>
             )}
-            <div className="col-span-2 flex items-center gap-3 pt-1">
-              <button
-                onClick={() => void saveStep()}
-                disabled={saving}
-                className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#fff] bg-[#20c58f] rounded-lg px-3 py-1.5 hover:brightness-110 disabled:opacity-50"
-              >
-                {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-                {stepWarnings.length > 0 ? 'Spara ändå' : 'Spara steg'}
-              </button>
-              <button onClick={() => setStepForm(null)} disabled={saving} className={PAPER_LINK_CLASS} style={{ color: ink.muted }}>
-                Avbryt
-              </button>
-            </div>
+            {!stepConfirm ? (
+              <div className="col-span-2 flex items-center gap-3 pt-1">
+                <button
+                  onClick={() => stepValid && setStepConfirm(true)}
+                  disabled={saving || !stepValid}
+                  className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#fff] bg-[#20c58f] rounded-lg px-3 py-1.5 hover:brightness-110 disabled:opacity-50"
+                >
+                  {stepWarnings.length > 0 ? 'Spara ändå' : 'Spara steg'}
+                </button>
+                <button onClick={() => setStepForm(null)} disabled={saving} className={PAPER_LINK_CLASS} style={{ color: ink.muted }}>
+                  Avbryt
+                </button>
+              </div>
+            ) : (
+              <div className="col-span-2 rounded-lg border p-3 space-y-2.5" style={{ borderColor: ink.rule }}>
+                <p className="text-[12px] leading-relaxed" style={{ color: ink.secondary }}>
+                  <b style={{ color: ink.primary }}>Bekräfta ändringen.</b> {stepConfirmText}
+                </p>
+                <div className="flex justify-end gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setStepConfirm(false)}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-md border hover:border-[#20c58f] disabled:opacity-50"
+                    style={{ borderColor: ink.rule, color: ink.primary }}
+                  >
+                    Avbryt
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void saveStep()}
+                    disabled={saving}
+                    className="inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-md bg-[#20c58f] text-[#fff] font-semibold hover:brightness-110 disabled:opacity-50"
+                  >
+                    {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                    Bekräfta
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
         )}
       </div>

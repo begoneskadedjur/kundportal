@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.135.0',
+    date: '2026-12-02',
+    title: 'Indexering kräver administratör, nya avtal följer AKI',
+    items: [
+      { kind: 'andring', text: '"+ lägg till steg", "+ indexjustering" och "indexera alla" i avtalskartan kan nu bara göras av en administratör, och ändringen bekräftas innan den sparas. Övriga ser raden "Bara administratörer kan indexera och lägga steg i premietrappan."' },
+      { kind: 'andring', text: 'Nya avtal får "Följer AKI" som förval under Prisjustering. Befintliga avtal ändras inte och står kvar som "Ej bestämt" tills någon väljer.' },
+      { kind: 'andring', text: 'Avtalskartan räknar inte längre om utkast när den öppnas. Ett orört utkast som inte stämmer med avtalet visas som "räknas om automatiskt i natt", och ett godkänt utkast går inte tillbaka till "kräver godkännande" bara för att någon tittar på kundkortet.' },
+    ],
+  },
+  {
     version: '3.134.0',
     date: '2026-12-02',
     title: 'Fakturorna följer avtalet av sig själva',

@@ -2,7 +2,9 @@
 // inloggade övningskonton (RLS gäller). Skriver teststeg långt fram i tiden på
 // Demo AB och tar bort dem igen som admin. Körs bara med LIVE_ROLLER=1:
 //   LIVE_ROLLER=1 STEG=1 npx vitest run scripts/regression/premietrappa-roller-live.test.ts
-// STEG=1 efter migrationens steg 1, STEG=2 efter steg 2 (bara admin ändrar och tar bort).
+// STEG=1 efter migrationens steg 1, STEG=2 efter steg 2 (bara admin ändrar och tar bort),
+// STEG=3 efter 20261202_manuell_indexering_admin.sql (bara admin lägger andra steg än
+// startsteg direkt; Fortnox-kopplingens indexsteg via premium_add_fortnox_index_step).
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { createClient, type SupabaseClient } from '@supabase/supabase-js'
@@ -53,6 +55,8 @@ describe.skipIf(!LIVE)('premietrappans behörighet per roll', () => {
     }
     // Ändra och ta bort: steg 1 kontoret, steg 2 bara admin
     const mayWrite = (r: (typeof ROLES)[number]) => (STEG === 1 ? r.office : r.admin)
+    // Nya steg utom start: steg 1 och 2 kontoret, steg 3 bara admin
+    const mayAddStep = (r: (typeof ROLES)[number]) => (STEG >= 3 ? r.admin : r.office)
 
     try {
       // Ett teststeg som admin lägger, som de andra försöker ändra
@@ -72,7 +76,26 @@ describe.skipIf(!LIVE)('premietrappans behörighet per roll', () => {
         const d1 = `2035-${String(month++).padStart(2, '0')}-01`
         const ins = await c.from('contract_premium_events')
           .insert({ contract_id: CONTRACT, effective_from: d1, annual_value: 30100, event_type: 'indexation', source: 'rolltest', percent: 1, note: NOTE }).select('id')
-        check(r.key, 'ny indexering', ins.error ? `ERR ${ins.error.code}` : `OK ${ins.data?.length ?? 0}`, r.office ? 'OK 1' : 'ERR 42501')
+        check(r.key, 'ny indexering', ins.error ? `ERR ${ins.error.code}` : `OK ${ins.data?.length ?? 0}`, mayAddStep(r) ? 'OK 1' : 'ERR 42501')
+
+        const d3 = `2036-${String(month).padStart(2, '0')}-01`
+        const up = await c.from('contract_premium_events')
+          .insert({ contract_id: CONTRACT, effective_from: d3, annual_value: 30300, event_type: 'step_up', source: 'rolltest', note: NOTE }).select('id')
+        check(r.key, 'ny upptrappning', up.error ? `ERR ${up.error.code}` : `OK ${up.data?.length ?? 0}`, mayAddStep(r) ? 'OK 1' : 'ERR 42501')
+
+        const d4 = `2037-${String(month).padStart(2, '0')}-01`
+        const st = await c.from('contract_premium_events')
+          .insert({ contract_id: CONTRACT, effective_from: d4, annual_value: 30400, event_type: 'start', source: 'rolltest', note: NOTE }).select('id')
+        check(r.key, 'nytt startsteg', st.error ? `ERR ${st.error.code}` : `OK ${st.data?.length ?? 0}`, r.office ? 'OK 1' : 'ERR 42501')
+
+        if (STEG >= 3) {
+          // Fortnox-kopplingens väg: ett nummer som inte är kopplat ger 22023 för kontoret (släppt förbi behörigheten)
+          const fx = await c.rpc('premium_add_fortnox_index_step', {
+            p_contract_id: CONTRACT, p_effective_from: '2038-01-01', p_annual_value: 30500,
+            p_fortnox_number: 'rolltest-0', p_note: NOTE, p_created_by: null,
+          })
+          check(r.key, 'rpc fortnox-index', fx.error ? `ERR ${fx.error.code}` : 'OK', r.office ? 'ERR 22023' : 'ERR 42501')
+        }
 
         const d2 = `2035-${String(month++).padStart(2, '0')}-01`
         const adj = await c.from('contract_premium_events')
