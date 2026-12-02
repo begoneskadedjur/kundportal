@@ -14,7 +14,7 @@ import { runFortnoxBatch, type BatchInvoice, type BatchOutcome, type BatchStatus
 
 type Phase = 'confirm' | 'running' | 'done'
 
-const STATUS_TONE: Record<BatchStatus, Tone> = { created: 'green', failed: 'red', skipped: 'orange' }
+const STATUS_TONE: Record<BatchStatus, Tone> = { created: 'green', failed: 'red', skipped: 'orange', waiting_for_index: 'orange' }
 
 const utkast = (n: number) => `${n} utkast`
 
@@ -52,6 +52,7 @@ export default function FortnoxBatchDialog({
   const total = invoices.reduce((s, i) => s + i.amount, 0)
   const all = [...outcomes.values()]
   const count = (st: BatchStatus) => all.filter((o) => o.status === st).length
+  const waitingForIndex = invoices.filter((i) => outcomes.get(i.id)?.status === 'waiting_for_index')
 
   const start = async () => {
     setPhase('running')
@@ -122,6 +123,7 @@ export default function FortnoxBatchDialog({
                   <StatusText tone="green">{utkast(count('created'))} skapade</StatusText>
                   {count('failed') > 0 && <StatusText tone="red">{count('failed')} misslyckades</StatusText>}
                   {count('skipped') > 0 && <StatusText tone="orange">{count('skipped')} hoppades över</StatusText>}
+                  {count('waiting_for_index') > 0 && <StatusText tone="orange">{count('waiting_for_index')} väntar på index</StatusText>}
                 </span>
               )}
             </div>
@@ -176,7 +178,13 @@ export default function FortnoxBatchDialog({
             <span className="tabular-nums text-slate-300">{fmtKr(total)} {amountLabel}</span>
           </p>
         )}
-        {phase === 'done' && count('created') < n && (
+        {/* Väntar på index: egen grupp, inte fel. Skickas från fakturan med Skicka ändå eller när värdet kommit. */}
+        {phase === 'done' && waitingForIndex.length > 0 && (
+          <p className="text-xs text-orange-300">
+            {waitingForIndex.length === 1 ? '1 faktura väntar' : `${waitingForIndex.length} fakturor väntar`} på index och skickades inte: {waitingForIndex.map((i) => i.invoiceNumber ?? i.customerName).join(', ')}. {waitingForIndex.length === 1 ? 'Den räknas' : 'De räknas'} om när SCB har publicerat värdet.
+          </p>
+        )}
+        {phase === 'done' && count('created') + count('waiting_for_index') < n && (
           <p className="text-xs text-slate-500">
             Fakturor som misslyckades eller hoppades över ligger kvar i listan. Öppna dem för att se vad som saknas och skapa utkastet därifrån.
           </p>

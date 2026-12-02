@@ -17,7 +17,8 @@ import toast from 'react-hot-toast'
 import type { InvoiceItem, InvoiceWithItems } from '../types/invoice'
 import { formatPriceInput, parsePriceInput, roundOre } from '../shared/caseInvoicePriceEdit'
 import { EDITABLE_STATUSES } from '../shared/contractInvoiceMatch'
-import { formatIndexPercent, formatKr } from '../shared/contractIndexation'
+import { formatIndexPercent, formatKr, monthText } from '../shared/contractIndexation'
+import { ContractDraftSync } from '../services/contractDraftSync'
 import {
   ContractIndexService,
   type InvoicePriceAdjustmentInfo,
@@ -56,8 +57,29 @@ function adjustmentHow(info: InvoicePriceAdjustmentInfo): string {
   return 'manuellt'
 }
 
-/** Pulsradens cell Indexering, null när fakturan inte bär någon prisjustering. */
-export function indexPulseCell(infos: InvoicePriceAdjustmentInfo[]): { value: string; sub: string } | null {
+/**
+ * Raden när utkastet väntar på index: "Väntar på index: AKI för juli 2026 är
+ * inte publicerat än. Fakturan räknas om när värdet kommer." null annars.
+ */
+export function waitingForIndexText(info: InvoicePriceAdjustmentInfo): string | null {
+  if (!info.waitingForIndex) return null
+  const idx = info.index
+  const r = info.result
+  const from = idx?.fromMonth ?? r?.fromMonth ?? null
+  const to = idx?.toMonth ?? r?.toMonth ?? null
+  const fromMissing = (idx?.fromValue ?? r?.fromValue ?? null) == null
+  const toMissing = (idx?.toValue ?? r?.toValue ?? null) == null
+  const months = [fromMissing ? from : null, toMissing ? to : null].filter((m): m is string => !!m)
+  const list = months.length > 0 ? months : to ? [to] : []
+  const what = list.length > 0 ? `AKI för ${list.map(monthText).join(' och ')} är inte ${list.length > 1 ? 'publicerade' : 'publicerat'} än` : 'AKI är inte publicerat än'
+  return `Väntar på index: ${what}. Fakturan räknas om när värdet kommer.`
+}
+
+/** Pulsradens cell Indexering, null när fakturan inte bär någon prisjustering eller väntar på index. */
+export function indexPulseCell(infos: InvoicePriceAdjustmentInfo[]): { value: string; sub: string; warn?: boolean } | null {
+  if (infos.some(i => i.waitingForIndex)) {
+    return { value: 'väntar på index', sub: 'räknas om när värdet kommer', warn: true }
+  }
   const carrying = infos.filter(carriesAdjustment)
   if (carrying.length === 0) return null
   if (carrying.length > 1) return { value: `${carrying.length} avtal justeras`, sub: 'se Prisjustering' }
@@ -91,9 +113,12 @@ export function isPriceNoteRow(item: InvoiceItem, infos: InvoicePriceAdjustmentI
 export function useInvoicePriceAdjustment(invoice: InvoiceWithItems | null): {
   infos: InvoicePriceAdjustmentInfo[]
   loading: boolean
+  /** Utkastet är ändrat för hand och räknas inte om automatiskt (ContractDraftSync, 'hand_edited') */
+  handEdited: boolean
 } {
   const [infos, setInfos] = useState<InvoicePriceAdjustmentInfo[]>([])
   const [loading, setLoading] = useState(false)
+  const [handEdited, setHandEdited] = useState(false)
   const enabled = isPremiumContractInvoice(invoice)
   const invoiceId = invoice?.id ?? null
   // Nya rader eller nytt belopp (efter en sparning eller omräkning): läs om
@@ -116,7 +141,23 @@ export function useInvoicePriceAdjustment(invoice: InvoiceWithItems | null): {
     return () => { cancelled = true }
   }, [enabled, invoiceId, itemsKey])
 
-  return { infos, loading }
+  // Ändrat för hand: bara avtalsfakturor som kan redigeras. 'unknown' (utan signatur) visas inte.
+  const editable =
+    !!invoice &&
+    invoice.invoice_type === 'contract' &&
+    EDITABLE_STATUSES.has(invoice.status) &&
+    !invoice.fortnox_document_number
+  useEffect(() => {
+    setHandEdited(false)
+    if (!editable || !invoiceId) return
+    let cancelled = false
+    ContractDraftSync.getHandEditedFlags([invoiceId])
+      .then(m => { if (!cancelled) setHandEdited(m.get(invoiceId) === 'hand_edited') })
+      .catch(err => console.warn('[useInvoicePriceAdjustment] Kunde inte läsa om utkastet är ändrat för hand:', err))
+    return () => { cancelled = true }
+  }, [editable, invoiceId, itemsKey])
+
+  return { infos, loading, handEdited }
 }
 
 // ---------------------------------------------------------------------------

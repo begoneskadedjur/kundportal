@@ -16,7 +16,7 @@ import Portal from '../../ui/Portal'
 import type { InvoiceItem } from '../../../types/invoice'
 import { formatIndexPercent, formatIndexValue, formatKr } from '../../../shared/contractIndexation'
 import type { InvoicePriceAdjustmentInfo, InvoicePriceChangeContext } from '../../../services/contractIndexService'
-import { carriesAdjustment, type ContractInvoicePriceEdit } from '../../../hooks/useContractInvoicePriceEdit'
+import { carriesAdjustment, waitingForIndexText, type ContractInvoicePriceEdit } from '../../../hooks/useContractInvoicePriceEdit'
 
 const signedPercent = (n: number) => `${n > 0 ? '+' : ''}${formatIndexPercent(n)} %`
 
@@ -60,6 +60,14 @@ function AdjustmentPost({ info, showName }: { info: InvoicePriceAdjustmentInfo; 
   const r = info.result
   const idx = info.index
   const name = showName ? <div className="text-xs font-medium text-slate-300 mb-1">{info.contractLabel ?? 'Avtal'}</div> : null
+  // Utkastet väntar på index: tydlig rad i varningsfärg, ersätter läget som förklaring
+  const waitingText = waitingForIndexText(info)
+  const waitingLine = waitingText ? (
+    <div className="flex items-start gap-2 mt-2 text-[13px] text-amber-400">
+      <span className="mt-1.5 w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" aria-hidden />
+      <span>{waitingText}</span>
+    </div>
+  ) : null
 
   // Ej bestämt och ingen justering: en rad
   if (info.settings.index_mode == null && !carriesAdjustment(info)) {
@@ -79,12 +87,12 @@ function AdjustmentPost({ info, showName }: { info: InvoicePriceAdjustmentInfo; 
         <div className="grid grid-cols-[150px_1fr_auto] gap-x-3 text-[13px]">
           <Row label="Läge">{info.modeLabel}</Row>
         </div>
-        <div className="mt-2 text-xs text-slate-400">{info.stateLabel}</div>
+        {waitingLine ?? <div className="mt-2 text-xs text-slate-400">{info.stateLabel}</div>}
       </div>
     )
   }
 
-  const showReason = r.state === 'waiting_for_index' || r.state === 'no_increase' || r.state === 'manual_missing'
+  const showReason = (r.state === 'waiting_for_index' && !waitingLine) || r.state === 'no_increase' || r.state === 'manual_missing'
   return (
     <div>
       {name}
@@ -126,6 +134,7 @@ function AdjustmentPost({ info, showName }: { info: InvoicePriceAdjustmentInfo; 
           {info.newPrice.from ? `från ${info.newPrice.from}` : info.stateLabel}
         </Row>
       </div>
+      {waitingLine}
       <div className="flex flex-wrap gap-x-5 gap-y-1.5 mt-2 text-xs text-slate-400">
         <span className="inline-flex items-center gap-1.5">
           <span className={`w-1.5 h-1.5 rounded-full ${info.notify ? 'bg-[#20c58f]' : 'bg-slate-500'}`} aria-hidden />
@@ -188,6 +197,17 @@ export function ContractPriceAdjustmentBlock({
         ))}
       </div>
     </section>
+  )
+}
+
+/** Raden under fakturaraderna när utkastet är ändrat för hand (bara redigerbara avtalsfakturor). */
+export function HandEditedNote({ show }: { show: boolean }) {
+  if (!show) return null
+  return (
+    <div className="flex items-start gap-2 px-3 py-2 border-t border-slate-700 text-xs text-slate-400">
+      <span className="mt-1 w-1.5 h-1.5 rounded-full bg-amber-400 flex-shrink-0" aria-hidden />
+      <span>Ändrat för hand. Fakturan räknas inte om automatiskt.</span>
+    </div>
   )
 }
 

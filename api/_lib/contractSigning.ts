@@ -72,6 +72,8 @@ import {
 import { fortnoxCovers, isCovered, matchModeFor, monthKey, type ExistingRange } from '../../src/shared/contractInvoiceMatch'
 import { deriveDeliveryFromContract, type DerivedDelivery } from '../../src/shared/invoiceDelivery'
 import { tolkaIdNummer } from '../../src/shared/webLeadUppgifter'
+// Signaturen av det genererade utkastet (utkasten i fas, 2026-12-02)
+import { signatureFields } from '../../src/shared/contractDraftSyncRunner'
 import { jamforIdNummer, kundensIdNummer, valideraKundOchOmfattning, type KopplingsKund } from '../../src/shared/avtalsKundKoppling'
 
 export interface SigningOptions {
@@ -1158,6 +1160,8 @@ async function planInvoices(ctx: Ctx, contract: Row, customerId: string, contrac
           .limit(1)
           .maybeSingle()
         const invoiceNumber = nextInvoiceNumber(prefix, str((highest as Row | null)?.invoice_number))
+        const marking = str(contract.invoice_reference) ?? str(cust.billing_reference)
+        const signature = await signatureFields(db, rows, { invoice_marking: marking, notes })
         const { data: inv, error } = await db
           .from('invoices')
           .insert({
@@ -1183,9 +1187,10 @@ async function planInvoices(ctx: Ctx, contract: Row, customerId: string, contrac
             billing_period_end: p.periodEnd,
             due_date: p.dueDate,
             is_historical: false,
-            invoice_marking: str(contract.invoice_reference) ?? str(cust.billing_reference),
+            invoice_marking: marking,
             notes,
             created_at: parseLocalDate(p.invoiceDate).toISOString(),
+            ...signature,
           })
           .select('id')
           .single()

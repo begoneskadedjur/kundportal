@@ -1039,3 +1039,138 @@ export function countIndexModes(modes: ReadonlyArray<IndexMode | null | undefine
 export function indexModeCounterText(counts: Record<IndexModeKey, number>): string {
   return (['aki', 'manual', 'none', 'not_set'] as IndexModeKey[]).map((k) => `${INDEX_MODE_LABEL[k]} ${counts[k]}`).join(' · ')
 }
+
+// ---------------------------------------------------------------------------
+// Tilläggen följer indexet (2026-12-02)
+//
+// När ett automatiskt indexsteg läggs in räknar databasfunktionen
+// apply_auto_index_step upp avtalets tilläggsrader (§ 6, per år och per månad)
+// och tilläggsstationernas årspris med samma procent, i samma transaktion och
+// exakt en gång per steg. Funktionerna här gör samma sak i minnet
+// (förhandsvisningen och torrkörningen) och tar fram priset före uppräkningen
+// (planen före ändringen för utkast utan signatur).
+
+/** Nytt à-pris: samma avrundning som indexContracts (hela ören). */
+export function upliftedUnitPrice(old: number, percent: number): number {
+  return Math.round(old * (1 + percent / 100) * 100) / 100
+}
+
+/** En § 6-rad som kan räknas upp (case_billing_items i källorna). */
+export interface UpliftableItem {
+  id: string
+  unit_price: number | string
+  quantity: number | string
+  total_price: number | string
+  billing_model: string | null
+}
+
+const isAddonModel = (m: string | null | undefined) => m === 'per_year' || m === 'per_month'
+
+/**
+ * Tilläggsraderna (§ 6, per år och per månad) med uppräknat à-pris i minnet,
+ * samma regel som apply_auto_index_step: à-pris på hela ören, summa = à-pris ×
+ * antal på hela ören. Övriga rader oförändrade.
+ */
+export function upliftAddonItems<T extends UpliftableItem>(items: ReadonlyArray<T>, percent: number): T[] {
+  if (!(percent > 0)) return [...items]
+  return items.map((it) => {
+    const unit = Number(it.unit_price)
+    if (!isAddonModel(it.billing_model) || !(unit > 0)) return it
+    const next = upliftedUnitPrice(unit, percent)
+    return { ...it, unit_price: next, total_price: Math.round(next * Number(it.quantity ?? 0) * 100) / 100 }
+  })
+}
+
+/** En rad i contract_index_addon_uplifts. */
+export interface AddonUpliftRow {
+  effective_from: string
+  target_kind: string
+  target_id: string
+  old_price: number | string | null
+  new_price?: number | string | null
+}
+
+/**
+ * Tilläggsraderna med à-priset före alla automatiska uppräkningar (äldsta
+ * old_price per rad i loggen). Används för planen före ändringen.
+ */
+export function revertAddonItems<T extends UpliftableItem>(items: ReadonlyArray<T>, uplifts: ReadonlyArray<AddonUpliftRow>): T[] {
+  const oldest = new Map<string, AddonUpliftRow>()
+  for (const u of uplifts) {
+    if (u.target_kind !== 'line' || u.old_price == null) continue
+    const prev = oldest.get(u.target_id)
+    if (!prev || String(u.effective_from) < String(prev.effective_from)) oldest.set(u.target_id, u)
+  }
+  if (oldest.size === 0) return [...items]
+  return items.map((it) => {
+    const u = oldest.get(it.id)
+    if (!u) return it
+    const old = Number(u.old_price)
+    return { ...it, unit_price: old, total_price: Math.round(old * Number(it.quantity ?? 0) * 100) / 100 }
+  })
+}
+
+/** Avtalsdagarna där tilläggen räknats upp (för textraden på tilläggsfakturan). */
+export function addonUpliftDays(uplifts: ReadonlyArray<AddonUpliftRow>): string[] {
+  return [...new Set(uplifts.map((u) => String(u.effective_from).slice(0, 10)))].sort()
+}
+
+// ---------------------------------------------------------------------------
+// Väntar på index (2026-12-02)
+
+export interface WaitingForIndexResult {
+  waiting: boolean
+  /** Avtalsdagen som gäller för fakturans period (senaste avtalsdagen på eller före periodstart) */
+  contractDay: string | null
+  /** Fakturans period börjar på avtalsdagen (årsfakturan, första månadsfakturan) */
+  startsOnContractDay: boolean
+  result: IndexationResult | null
+}
+
+/**
+ * Väntar utkastet på index? Avtalet följer AKI, perioden hör till ett
+ * avtalsår vars avtalsdag saknar steg, och computeIndexation säger
+ * waiting_for_index. Gäller fakturan som börjar på avtalsdagen och, för
+ * månadsbetalare, månaderna efter i samma avtalsår (de får också det gamla
+ * priset tills steget finns). När värdet kommer läggs steget in och
+ * rutinen "utkasten i fas" räknar om utkastet.
+ */
+export function waitingForIndex(args: {
+  settings: Pick<ContractIndexSettings, 'index_mode' | 'index_series' | 'index_floor_percent' | 'index_cap_percent'> & Partial<ContractIndexSettings>
+  contract: IndexPeriodContract
+  steps: ReadonlyArray<IndexStepLike>
+  periodStart: string
+  indexRows: ReadonlyArray<IndexValueRow>
+  fallbackAnnual?: number | null
+}): WaitingForIndexResult {
+  const none: WaitingForIndexResult = { waiting: false, contractDay: null, startsOnContractDay: false, result: null }
+  if (args.settings.index_mode !== 'aki') return none
+  const day = previousContractDay(args.contract, args.periodStart.slice(0, 10))
+  if (!day) return none
+  const result = computeIndexation({
+    settings: { ...EMPTY_INDEX_SETTINGS, ...args.settings },
+    steps: args.steps,
+    contractDay: day,
+    indexRows: args.indexRows,
+    fallbackAnnual: args.fallbackAnnual ?? null,
+  })
+  return { waiting: result.state === 'waiting_for_index', contractDay: day, startsOnContractDay: day === args.periodStart.slice(0, 10), result }
+}
+
+/**
+ * Loggrader för ett automatiskt steg som bara finns i minnet (förhandsvisning,
+ * torrkörning): samma uppräkning som apply_auto_index_step skulle ge, så att
+ * perioder före avtalsdagen prissätts med det gamla priset.
+ */
+export function virtualUpliftRows<T extends UpliftableItem>(items: ReadonlyArray<T>, percent: number, day: string): AddonUpliftRow[] {
+  if (!(percent > 0)) return []
+  return items
+    .filter((it) => (it.billing_model === 'per_year' || it.billing_model === 'per_month') && Number(it.unit_price) > 0)
+    .map((it) => ({
+      effective_from: day,
+      target_kind: 'line',
+      target_id: it.id,
+      old_price: Number(it.unit_price),
+      new_price: upliftedUnitPrice(Number(it.unit_price), percent),
+    }))
+}

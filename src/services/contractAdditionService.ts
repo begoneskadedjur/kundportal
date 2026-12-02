@@ -17,6 +17,10 @@
 import toast from 'react-hot-toast'
 import { supabase } from '../lib/supabase'
 import { computePlannedInvoicesPure, ContractInvoiceGenerator, type CustomerForPlanning } from './contractInvoiceGenerator'
+import { currentPremiumRole } from './contractScopeService'
+import { loadPremiumSteps } from '../shared/contractIndexLoader'
+import type { IndexStepLike } from '../shared/contractIndexation'
+import type { DraftSyncResult } from './contractDraftSync'
 import { resolveContractForCustomer } from './contractResolver'
 import { LOCKED_STATUSES, matchModeFor, periodOverlapShare, SAME_PERIOD_SHARE } from '../shared/contractInvoiceMatch'
 import { addMonthsClampedIso, isStartDayMode, nextPeriodStart, periodStepMonths } from '../shared/contractPeriods'
@@ -291,11 +295,18 @@ export class ContractAdditionService {
     }
   }
 
-  static async applyAdditionsForCase(caseId: string, createdByName: string | null): Promise<{ applied: number; newAnnualValue: number | null; errors: string[] }> {
+  static async applyAdditionsForCase(
+    caseId: string,
+    createdByName: string | null
+  ): Promise<{ applied: number; newAnnualValue: number | null; errors: string[]; draftSync?: DraftSyncResult | null }> {
     const errors: string[] = []
     let applied = 0
     let newAnnualValue: number | null = null
     let billingCustomerId: string | null = null
+    // Utkasten i fas: bara kontoret läser premietrappan och räknar om utkasten
+    const office = (await currentPremiumRole()).office
+    const stepsBefore = new Map<string, IndexStepLike[]>()
+    const changedContractIds = new Set<string>()
 
     const { data: rows, error } = await supabase
       .from('case_billing_items')
@@ -334,6 +345,14 @@ export class ContractAdditionService {
         continue
       }
       billingCustomerId = quote.billingCustomerId
+      // Utkasten i fas: trappan före tillägget (läses en gång per avtal, bara av kontoret)
+      if (quote.contractId && !stepsBefore.has(quote.contractId) && office) {
+        try {
+          stepsBefore.set(quote.contractId, await loadPremiumSteps(supabase, quote.contractId))
+        } catch (err) {
+          console.warn('[ContractAdditionService] Premietrappan kunde inte läsas före tillägget:', err)
+        }
+      }
 
       const products = productsByServiceRow.get(row.id)
       const additionLabel = products && products.length > 0 ? products.join(', ') : row.service_name
@@ -361,6 +380,7 @@ export class ContractAdditionService {
       const result = data as { already_applied: boolean; new_annual_value: number }
       if (!result.already_applied) {
         applied++
+        if (quote.contractId) changedContractIds.add(quote.contractId)
         // Utrustningen bokförs på ärendet men intäkten höjs på avtalet, så
         // avtalets löpande marginal skulle stiga utan att fällan syns där.
         // Varaktiga artiklar kopieras därför till avtalets § 5 som intern kostnad.
@@ -369,8 +389,26 @@ export class ContractAdditionService {
       newAnnualValue = Number(result.new_annual_value)
     }
 
-    // Räkna om kommande avtalsfakturor enligt kundens faktureringsläge (låsta rörs aldrig)
-    if (applied > 0 && billingCustomerId) {
+    // Räkna om kommande avtalsfakturor enligt kundens faktureringsläge (låsta rörs aldrig).
+    // Bara kontorsroller läser premietrappan (20261202_premietrappa_behorighet):
+    // teknikerns ärendeavslut räknar inte om, kontoret och nattjobbet tar det.
+    let draftSync: DraftSyncResult | null = null
+    if (applied > 0 && billingCustomerId && !office) {
+      errors.push('Premien är höjd men fakturaplanen kunde inte räknas om direkt - den uppdateras när kontoret öppnar kundens fakturering.')
+    } else if (applied > 0 && billingCustomerId && changedContractIds.size > 0) {
+      // Bara priset ändras (inga nya perioder): avtalets orörda utkast räknas om
+      // (utkasten i fas, 3.134). Handändrade lämnas och står i draftSync.handEdited.
+      // Dynamisk import: contractDraftSync importerar generatorn och contractScopeService.
+      const { ContractDraftSync } = await import('./contractDraftSync')
+      draftSync = await ContractDraftSync.syncSafely([...changedContractIds], {
+        reason: 'Avtalstillägg från ärende',
+        baselineStepsByContract: stepsBefore,
+      })
+      if (draftSync.errors.length > 0) {
+        console.warn('[ContractAdditionService] Omräkningen av utkasten gav fel:', draftSync.errors)
+        errors.push('Premien är höjd men alla fakturautkast kunde inte räknas om direkt. De rättas av nattjobbet eller i Planera fakturor.')
+      }
+    } else if (applied > 0 && billingCustomerId) {
       try {
         await ContractInvoiceGenerator.regenerateForCustomer(billingCustomerId)
       } catch (regenError) {
@@ -387,6 +425,6 @@ export class ContractAdditionService {
       toast.error(`Avtalstillägg: ${message}`, { duration: 10000 })
     }
 
-    return { applied, newAnnualValue, errors }
+    return { applied, newAnnualValue, errors, draftSync }
   }
 }

@@ -64,6 +64,17 @@ describe('runFortnoxBatch', () => {
     expect(out[4].notes).toEqual(['Ny Fortnox-kund 10600'])
   })
 
+  it('fakturor som väntar på index får en egen grupp, inte fel eller hoppade över', async () => {
+    const send = vi.fn(async (): Promise<FortnoxSendResult> => ({
+      status: 'waiting_for_index',
+      message: 'Fakturan väntar på index för avtalsdagen 2026-12-01. Väntar på AKI för juli 2026',
+      contractDay: '2026-12-01',
+    }))
+    const out = await runFortnoxBatch([inv('1')], { send, pauseMs: 0 })
+    expect(out[0].status).toBe('waiting_for_index')
+    expect(out[0].message).toBe('Väntar på index för avtalsåret som börjar 2026-12-01, skickades inte')
+  })
+
   it('plainText byter tankstreck mot komma', () => {
     expect(plainText('A — B')).toBe('A, B')
   })

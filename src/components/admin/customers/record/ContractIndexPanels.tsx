@@ -24,6 +24,7 @@ import {
 } from '../../../../services/contractIndexService'
 import {
   comparisonMonths,
+  formatIndexPercent,
   formatKr,
   INDEX_MODE_LABEL,
   indexModeKey,
@@ -38,6 +39,7 @@ import { anchorDayText } from '../../../../shared/contractReview'
 import { todayKey } from '../../../../utils/contractLifecycle'
 import type { CustomerRecordData, RecordContract } from '../../../../hooks/useCustomerRecord'
 import { PANEL_INPUT_CLASS } from './paperInk'
+import { toastWithDraftSync } from './draftSyncFeedback'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
 
@@ -178,15 +180,13 @@ export function ContractPriceCorrection({
     setBusy('save')
     try {
       const r = await ContractIndexService.correctPrice({ contractId: contract.id, annualValue: value, effectiveFrom: date })
-      const n = r.recalculated.updatedIds.length
+      // Omräkningen (ContractDraftSync): antal omräknade, handändrade som lämnades, fel som egna rutor
       const parts = [
         `Årspremien är ${formatKr(confirmation.preview.newAnnual)}/år från ${date}.`,
-        n > 0 ? `${n} utkast räknades om.` : 'Inga utkast behövde räknas om.',
         r.replacedAutoIndex ? 'Indexeringen samma dag ersattes av korrigeringen.' : '',
         r.recalculated.skippedLocked > 0 ? `${r.recalculated.skippedLocked} låsta fakturor rördes inte.` : '',
       ].filter(Boolean)
-      toast.success(parts.join(' '), { duration: 7000 })
-      for (const msg of r.recalculated.indexErrors ?? []) toast.error(`Indexsteget kunde inte läggas: ${msg}`)
+      toastWithDraftSync(parts.join(' '), r.recalculated)
       setConfirmation(null)
       setPrice('')
       notifyIndexChanged(contract.id)
@@ -334,10 +334,13 @@ export function ContractIndexSettingsPanel({
   contract,
   status,
   archived,
+  onSaved,
 }: {
   contract: RecordContract
   status: ContractIndexStatus | null
   archived: boolean
+  /** Efter sparning när ett indexsteg lades in eller utkast räknades om: läs om kartan */
+  onSaved?: () => void | Promise<void>
 }) {
   const { isAdmin, isKoordinator } = useAuth()
   const canEdit = (isAdmin || isKoordinator) && !archived
@@ -396,13 +399,30 @@ export function ContractIndexSettingsPanel({
     if (errors.length > 0) return
     setSaving(true)
     try {
-      const after = await ContractIndexService.saveSettings(contract.id, {
+      const { settings: after, sync } = await ContractIndexService.saveSettingsWithSync(contract.id, {
         ...patch,
         // Serien skrivs bara när avtalet följer AKI och ingen är vald: förvalet blir synligt
         index_series: patch.index_mode === 'aki' ? (patch.index_series ?? series[0]?.key ?? null) : patch.index_series,
       })
-      toast.success(`Prisjusteringen sparad: ${indexPaperText(after)}.`)
+      // Indexsteget som lades in direkt (avtalsdagen i fönstret): procenten ur läget efteråt
+      const inserted = (sync?.indexSteps ?? []).filter((s) => s.inserted && s.contractId === contract.id && s.contractDay)
+      const stepTexts: string[] = []
+      if (inserted.length > 0) {
+        const fresh = await ContractIndexService.getIndexationStatus(contract.id).catch(() => null)
+        for (const s of inserted) {
+          const res = [fresh?.current, fresh?.next].find((r) => r?.contractDay === s.contractDay)
+          const pct = res?.percent
+          stepTexts.push(
+            pct != null
+              ? `Indexsteget för ${s.contractDay} lades in: ${pct > 0 ? '+' : ''}${formatIndexPercent(pct)} %.`
+              : `Indexsteget för ${s.contractDay} lades in.`
+          )
+        }
+      }
+      toastWithDraftSync([`Prisjusteringen sparad: ${indexPaperText(after)}.`, ...stepTexts].join(' '), sync)
       notifyIndexChanged(contract.id)
+      // Trappan och planen kan ha ändrats: läs om pappret
+      if (sync && (inserted.length > 0 || sync.updatedIds.length > 0)) await onSaved?.()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte spara prisjusteringen')
     } finally {

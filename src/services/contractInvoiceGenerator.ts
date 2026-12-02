@@ -65,7 +65,9 @@ import {
 } from '../shared/addonPlanV2'
 import { markingKey, markingKeyColumn } from '../shared/addonMarking'
 import { INDEX_CONTRACT_COLUMNS, INDEX_STEP_COLUMNS, type IndexContractRow } from '../shared/contractIndexLoader'
-import { withVirtualIndexStep, type IndexStepLike } from '../shared/contractIndexation'
+import { addonUpliftDays, upliftAddonItems, virtualUpliftRows, withVirtualIndexStep, type IndexStepLike } from '../shared/contractIndexation'
+import { draftSignatureReady, loadAddonUplifts, replaceContractDraftRows, runDraftSync, signatureFields } from '../shared/contractDraftSyncRunner'
+import { handEditedBySignature, type DraftSyncAction } from '../shared/contractDraftSync'
 import { ContractIndexService } from './contractIndexService'
 import { loadAddonV2Inputs } from '../shared/addonV2Loader'
 import { blockedGroupSlots, blockedSlotKey, GROUP_BLOCKED_REASON, type AddonBillingGroup, type IndexSlot } from '../shared/addonBillingGroups'
@@ -276,6 +278,28 @@ export interface ApplyResult {
   indexErrors?: string[]
   /** Automatiska indexsteg (prisjustering enligt AKI) som lades in före fakturorna */
   autoIndexSteps?: number
+  /**
+   * Utkast som lämnades för att de ändrats för hand (signaturen stämmer inte).
+   * Bara med apply(plan, { protectHandEdited: true }), som regenerateForCustomer använder.
+   */
+  handEditedIds?: string[]
+}
+
+/** Resultatet av omräkningen före sändning (refreshContractInvoiceBeforeSend). */
+export interface SendRefreshResult {
+  /** Raderna byttes */
+  changed: boolean
+  /** Fakturans rader efter omräkningen */
+  items: Array<Record<string, unknown>>
+  /** Nya tilläggsregler: tilläggsraderna delas till högst 50 tecken i Fortnox */
+  splitAddonRows?: boolean
+  /** Utkastet är ändrat för hand: skickas som det är, sändningen bör säga det */
+  handEdited?: boolean
+  /** Varför utkastet lämnades (hand_edited, no_plan, locked) */
+  action?: DraftSyncAction
+  leftReason?: string
+  /** Fel i omräkningen (fakturan skickas med raderna den har) */
+  errors?: string[]
 }
 
 /**
@@ -888,13 +912,14 @@ export class ContractInvoiceGenerator {
 
   /**
    * Planera om en enskild avtalsfaktura före sändning till Fortnox:
-   * debiteringstillfället är sändningen, så antalet tilläggsstationer och
-   * utrustningsraderna ska spegla läget just då. Rör bara redigerbara
-   * fakturor och bara den här fakturan. Returnerar de aktuella raderna.
+   * debiteringstillfället är sändningen, så antalet tilläggsstationer,
+   * utrustningsraderna och årets indexsteg ska spegla läget just då. Samma
+   * rutin som nattjobbet (runDraftSync): bara redigerbara utkast utan
+   * Fortnox-nummer, även samlade fakturor. Ett utkast som ändrats för hand
+   * räknas inte om: det skickas som det är och handEdited säger det, så att
+   * sändningen kan tala om det. Returnerar de aktuella raderna.
    */
-  static async refreshContractInvoiceBeforeSend(
-    invoiceId: string
-  ): Promise<{ changed: boolean; items: Array<Record<string, unknown>>; splitAddonRows?: boolean }> {
+  static async refreshContractInvoiceBeforeSend(invoiceId: string): Promise<SendRefreshResult> {
     const { data: inv } = await supabase
       .from('invoices')
       .select('id, invoice_type, contract_id, customer_id, status, is_consolidated')
@@ -904,25 +929,63 @@ export class ContractInvoiceGenerator {
       const { data } = await supabase.from('invoice_items').select('*').eq('invoice_id', invoiceId).order('created_at')
       return (data ?? []) as Array<Record<string, unknown>>
     }
-    if (!inv || inv.invoice_type !== 'contract' || !inv.contract_id || inv.is_consolidated) {
-      return { changed: false, items: await loadItems() }
-    }
+    if (!inv || inv.invoice_type !== 'contract') return { changed: false, items: await loadItems() }
     if (!EDITABLE_STATUSES.has(inv.status ?? '')) return { changed: false, items: await loadItems() }
     try {
-      // Prisjustering: årets indexsteg skrivs innan raderna räknas om
-      const ensured = await ContractIndexService.ensureIndexSteps([inv.contract_id])
+      let contractIds: string[] = inv.contract_id ? [inv.contract_id] : []
+      if (inv.is_consolidated) {
+        const { data: rows } = await supabase.from('invoice_items').select('contract_id').eq('invoice_id', invoiceId)
+        contractIds = [...new Set(((rows ?? []) as Array<{ contract_id: string | null }>).map((r) => r.contract_id).filter((x): x is string => !!x))]
+      }
+      if (contractIds.length === 0) return { changed: false, items: await loadItems() }
+      // Prisjustering: årets indexsteg skrivs innan raderna räknas om. Rutinen
+      // räknar bara på steg som finns i trappan, så ett steg som inte kom in
+      // ger aldrig indexerat pris.
+      const ensured = await ContractIndexService.ensureIndexSteps(contractIds)
       if (ensured.errors.length > 0) console.warn('[ContractInvoiceGenerator] Indexsteget kunde inte läggas in:', ensured.errors)
-      const plan = await this.planForContract(inv.contract_id, { customerId: inv.customer_id ?? undefined })
-      // Planen räknar fortfarande på ett steg i minnet: steget kom inte in,
-      // fakturan skickas med raderna den har (inget indexerat pris utan steg)
-      await this.assertVirtualIndexStepsPersisted(plan.virtualIndexSteps ?? [], ensured.errors)
-      // Nya tilläggsregler: tilläggsraderna delas till högst 50 tecken i Fortnox
-      const splitAddonRows = plan.entries.some((e) => e.addonRulesV2) || undefined
-      const entry = plan.entries.find((e) => e.existingId === invoiceId && e.action === 'update' && e.planned)
-      if (!entry) return { changed: false, items: await loadItems(), splitAddonRows }
-      const customer = await this.loadCustomer(plan.customerId)
-      await this.updateContractInvoice(invoiceId, customer, entry.planned!, entry.contractId ?? plan.contractId, entry)
-      return { changed: true, items: await loadItems(), splitAddonRows }
+      // Antal tilläggsstationer vid debiteringstillfället
+      for (const id of contractIds) {
+        try {
+          await supabase.rpc('sync_addon_period_lines', { p_customer_id: null, p_contract_id: id, p_annual_price: null })
+          await supabase.rpc('sync_addon_article_lines', { p_contract_id: id })
+        } catch (err) {
+          console.warn('[ContractInvoiceGenerator] Antalssynk av tilläggsstationer misslyckades:', err)
+        }
+      }
+      const { data: rules } = await supabase.from('contracts').select('addon_rules').in('id', contractIds)
+      const splitAddonRows = ((rules ?? []) as Array<{ addon_rules: string | null }>).some((r) => r.addon_rules === 'v2') || undefined
+      const report = await runDraftSync(supabase, {
+        contractIds,
+        invoiceIds: [invoiceId],
+        today: toLocalIsoDate(todayLocal()),
+        dryRun: false,
+        includeStarted: true,
+        // Som före 3.134: utkast per avtal utan signatur räknas om före sändning.
+        // Bara utkast med signatur som inte stämmer skickas som de är.
+        unsignedIsUntouched: true,
+      })
+      const updated = report.updated.find((u) => u.invoiceId === invoiceId && u.written)
+      const left = report.left.find((l) => l.invoiceId === invoiceId)
+      if (updated && !inv.is_consolidated && inv.contract_id) {
+        // Som före 3.134 för orörda utkast per avtal: kunduppgifter, period,
+        // fakturadatum, förfallodag, anteckning och märkning enligt planen
+        // (updateContractInvoice). Samma rader som rutinen just skrev.
+        const plan = await this.planForContract(inv.contract_id, { customerId: inv.customer_id ?? undefined })
+        const entry = plan.entries.find((e) => e.existingId === invoiceId && e.action === 'update' && e.planned)
+        // Planen får inte räkna på ett indexsteg som inte finns i trappan
+        const virtualOk = (plan.virtualIndexSteps ?? []).length === 0
+        if (entry && virtualOk) {
+          const customer = await this.loadCustomer(plan.customerId)
+          await this.updateContractInvoice(invoiceId, customer, entry.planned!, entry.contractId ?? plan.contractId, entry)
+        }
+      }
+      return {
+        changed: !!updated,
+        items: await loadItems(),
+        splitAddonRows,
+        ...(left ? { action: left.action, handEdited: left.action === 'hand_edited', leftReason: left.reason } : {}),
+        ...(report.errors.length > 0 ? { errors: report.errors.map((e) => e.message) } : {}),
+      }
     } catch (err) {
       console.warn('[ContractInvoiceGenerator] Omplanering före sändning misslyckades:', err)
       return { changed: false, items: await loadItems() }
@@ -1132,12 +1195,21 @@ export class ContractInvoiceGenerator {
     // då det nya priset och textraden; apply (och sändningen) skriver steget
     // med ContractIndexService.ensureIndexSteps innan fakturorna skrivs.
     let stepRows = ((steps ?? []) as IndexStepLike[]).map((s) => ({ ...s, effective_from: String(s.effective_from).slice(0, 10) }))
+    let itemRows = (items ?? []) as unknown as ContractSourceItemRow[]
     let virtualIndexStep: VirtualIndexStep | undefined
+    // Avtalsdagar där tilläggen räknats upp (textraden på tilläggsfakturan)
+    const addonUplifts = [...((await loadAddonUplifts(supabase, [contractId])).get(contractId) ?? [])]
+    const addonIndexDays = addonUpliftDays(addonUplifts)
     if (contract) {
       try {
         const resolved = await ContractIndexService.previewIndexStep(contract as unknown as IndexContractRow, stepRows)
-        if (resolved?.shouldInsert && resolved.result && resolved.result.priceAfter != null) {
+        if (resolved?.shouldInsert && resolved.result && resolved.result.priceAfter != null && resolved.result.percent != null) {
           stepRows = withVirtualIndexStep(stepRows, resolved.result)
+          // Tilläggen följer indexet: samma uppräkning i minnet som apply_auto_index_step gör
+          // Perioder före avtalsdagen behåller det gamla priset (price_history)
+          addonUplifts.push(...virtualUpliftRows(itemRows, resolved.result.percent, resolved.result.contractDay))
+          itemRows = upliftAddonItems(itemRows, resolved.result.percent)
+          addonIndexDays.push(resolved.result.contractDay)
           virtualIndexStep = { contractId, effective_from: resolved.result.contractDay, annual_value: resolved.result.priceAfter }
         }
       } catch (err) {
@@ -1149,8 +1221,9 @@ export class ContractInvoiceGenerator {
       contractId,
       contract,
       stepRows as ContractSourceStepRow[],
-      (items ?? []) as unknown as ContractSourceItemRow[],
-      (ledgerRows ?? []) as ContractSourceLedgerRow[]
+      itemRows,
+      (ledgerRows ?? []) as ContractSourceLedgerRow[],
+      { addonIndexDays, addonUplifts }
     )
     return {
       ...sources,
@@ -1268,7 +1341,7 @@ export class ContractInvoiceGenerator {
    * Applicera plan: skapa/uppdatera/radera invoices + invoice_items.
    * 'uncovered' och 'consolidated' rörs aldrig.
    */
-  static async apply(plan: BillingPlan): Promise<ApplyResult> {
+  static async apply(plan: BillingPlan, opts: { protectHandEdited?: boolean } = {}): Promise<ApplyResult> {
     const customer = await this.loadCustomer(plan.customerId)
 
     const result: ApplyResult = { createdIds: [], updatedIds: [], deletedIds: [], historicalIds: [], skippedLocked: 0, uncovered: 0 }
@@ -1366,8 +1439,16 @@ export class ContractInvoiceGenerator {
         continue
       }
       if (entry.action === 'update' && entry.existingId && entry.planned) {
-        await this.updateContractInvoice(entry.existingId, await customerFor(entry), entry.planned, contractId, entry)
-        result.updatedIds.push(entry.existingId)
+        // Automatisk omräkning (regenerateForCustomer): utkast som ändrats för
+        // hand efter att generatorn skrev dem lämnas. Planera fakturor (en
+        // människa som valt) skriver över.
+        if (opts.protectHandEdited && (await this.isHandEdited(entry.existingId))) {
+          result.handEditedIds = [...(result.handEditedIds ?? []), entry.existingId]
+          continue
+        }
+        const written = await this.updateContractInvoice(entry.existingId, await customerFor(entry), entry.planned, contractId, entry)
+        if (written) result.updatedIds.push(entry.existingId)
+        else result.skippedLocked++
       }
     }
 
@@ -1465,35 +1546,19 @@ export class ContractInvoiceGenerator {
   }
 
   /**
-   * Räkna om avtalets utkast efter en prisändring (Korrigera pris, prisändring
-   * på avtalsfakturan): samma omräkning som Planera fakturor, men bara
-   * uppdateringar av redigerbara premieutkast utan Fortnox-nummer som bär
-   * avtalet. Inget skapas och inget raderas.
+   * Är utkastet ändrat för hand sedan generatorn skrev det? Bara utkast med
+   * signatur kan avgöras; utan signatur (skrivna före 3.134) svarar den nej.
    */
-  static async recalculateDraftsForContract(contractId: string, fromDate: string): Promise<ApplyResult> {
-    const merged: ApplyResult = { createdIds: [], updatedIds: [], deletedIds: [], historicalIds: [], skippedLocked: 0, uncovered: 0 }
-    const customerId = await this.billingCustomerForContract(contractId)
-    if (!customerId) return merged
-    const allowed = new Set((await this.draftsForContract(contractId, fromDate)).map((d) => d.id))
-    if (allowed.size === 0) return merged
-    const plans = await this.planCombinedForCustomer(customerId)
-    for (const plan of plans) {
-      const entries = plan.entries.filter(
-        (e) =>
-          e.action === 'update' &&
-          !!e.existingId &&
-          allowed.has(e.existingId) &&
-          (e.kind ?? 'premium') === 'premium' &&
-          (e.contractId === contractId || plan.contractId === contractId || (e.rows ?? []).some((r) => r.contract_id === contractId))
-      )
-      if (entries.length === 0) continue
-      const r = await this.apply({ ...plan, entries, summary: summarize(entries) })
-      merged.updatedIds.push(...r.updatedIds)
-      merged.skippedLocked += r.skippedLocked
-      if (r.indexErrors) merged.indexErrors = [...(merged.indexErrors ?? []), ...r.indexErrors]
-      if (r.autoIndexSteps) merged.autoIndexSteps = (merged.autoIndexSteps ?? 0) + r.autoIndexSteps
-    }
-    return merged
+  static async isHandEdited(invoiceId: string): Promise<boolean> {
+    if (!(await draftSignatureReady(supabase))) return false
+    const { data } = await supabase
+      .from('invoices')
+      .select('generated_signature, invoice_marking, notes, invoice_items(contract_id, line_kind, article_code, article_name, quantity, unit_price, total_price, vat_rate, discount_percent)')
+      .eq('id', invoiceId)
+      .maybeSingle()
+    if (!data) return false
+    const d = data as unknown as { generated_signature: string | null; invoice_marking: string | null; notes: string | null; invoice_items: Array<Record<string, unknown>> | null }
+    return handEditedBySignature(d, (d.invoice_items ?? []) as never) === true
   }
 
   /**
@@ -1503,7 +1568,9 @@ export class ContractInvoiceGenerator {
     const plans = await this.planCombinedForCustomer(customerId)
     const merged: ApplyResult = { createdIds: [], updatedIds: [], deletedIds: [], historicalIds: [], skippedLocked: 0, uncovered: 0 }
     for (const plan of plans) {
-      const r = await this.apply(plan)
+      // Automatisk väg: handändrade utkast lämnas
+      const r = await this.apply(plan, { protectHandEdited: true })
+      if (r.handEditedIds) merged.handEditedIds = [...(merged.handEditedIds ?? []), ...r.handEditedIds]
       merged.createdIds.push(...r.createdIds)
       merged.updatedIds.push(...r.updatedIds)
       merged.deletedIds.push(...r.deletedIds)
@@ -1951,6 +2018,9 @@ export class ContractInvoiceGenerator {
     const createdAt = parseLocalDate(planned.invoiceDate).toISOString()
     const subtotal = Math.round(rows.reduce((s, r) => s + r.total_price, 0) * 100) / 100
     const vat = Math.round(rows.reduce((s, r) => s + (r.total_price * r.vat_rate) / 100, 0) * 100) / 100
+    const marking = entry?.marking ?? customer.billing_reference ?? null
+    // Signaturen av det som skrivs: ett utkast som senare inte stämmer med den är ändrat för hand
+    const signature = await signatureFields(supabase, rows, { invoice_marking: marking, notes })
 
     const { data: inv, error } = await supabase
       .from('invoices')
@@ -1979,9 +2049,10 @@ export class ContractInvoiceGenerator {
         billing_period_end: planned.periodEnd,
         due_date: planned.dueDate,
         is_historical: false,
-        invoice_marking: entry?.marking ?? customer.billing_reference ?? null,
+        invoice_marking: marking,
         notes,
         created_at: createdAt,
+        ...signature,
         // Nya tilläggsregler: märkningsnyckeln (en tilläggsfaktura per referenskod)
         ...(entry?.markingKey !== undefined ? { marking_key: entry.markingKey } : {}),
         // Faktureringsgrupp (undefined = kolumnen skrivs inte)
@@ -2086,7 +2157,8 @@ export class ContractInvoiceGenerator {
       effectiveFrom: planned.periodStart,
       annualValue: annual,
       note: `Indexerat belopp enligt Fortnox ${fortnoxNumber}`,
-    })
+      // Planera fakturor skriver själv utkasten i samma apply
+    }, { skipDraftSync: true })
     return true
   }
 
@@ -2261,17 +2333,31 @@ export class ContractInvoiceGenerator {
     if (itemErr) throw new Error(`Kunde inte uppdatera fakturarader: ${itemErr.message}`)
   }
 
+  /**
+   * Skriver om ett avtalsutkast enligt planen (Planera fakturor, regenerering).
+   * Bara redigerbara utkast utan Fortnox-nummer: villkoret gäller i själva
+   * skrivningen, inte bara i planen. Raderna, summorna och signaturen byts i
+   * en transaktion (contract_draft_replace_rows) när migrationen 20261202 är
+   * körd, annars som förut. Returnerar false när fakturan inte längre fick skrivas.
+   */
   private static async updateContractInvoice(
     invoiceId: string,
     customer: CustomerRow,
     planned: PlannedInvoice,
     contractId: string | null,
     entry?: BillingPlanEntry
-  ): Promise<void> {
+  ): Promise<boolean> {
     const rows = entry?.rows ?? (await this.buildLegacyRows(customer, planned))
     const notes = entry?.notes ?? this.buildLegacyNotes(planned)
-    const subtotal = Math.round(rows.reduce((s, r) => s + r.total_price, 0) * 100) / 100
-    const vat = Math.round(rows.reduce((s, r) => s + (r.total_price * r.vat_rate) / 100, 0) * 100) / 100
+    const { data: current, error: readErr } = await supabase
+      .from('invoices')
+      .select('id, status, fortnox_document_number, invoice_number, invoice_marking')
+      .eq('id', invoiceId)
+      .maybeSingle()
+    if (readErr) throw new Error(`Kunde inte läsa fakturan: ${readErr.message}`)
+    const cur = current as { status: string | null; fortnox_document_number: string | null; invoice_number: string | null; invoice_marking: string | null } | null
+    if (!cur || !EDITABLE_STATUSES.has(cur.status ?? '') || cur.fortnox_document_number || (cur.invoice_number ?? '').startsWith('F-')) return false
+    const marking = entry?.marking !== undefined ? entry.marking : cur.invoice_marking
 
     const updatePayload: Record<string, unknown> = {
       customer_name: customer.company_name,
@@ -2279,9 +2365,6 @@ export class ContractInvoiceGenerator {
       customer_phone: customer.contact_phone,
       customer_address: customer.billing_address ?? customer.contact_address,
       organization_number: customer.organization_number,
-      subtotal,
-      vat_amount: vat,
-      total_amount: Math.round((subtotal + vat) * 100) / 100,
       billing_period_start: planned.periodStart,
       billing_period_end: planned.periodEnd,
       due_date: planned.dueDate,
@@ -2296,17 +2379,28 @@ export class ContractInvoiceGenerator {
     if (entry?.caseId !== undefined) updatePayload.case_id = entry.caseId
     if (entry?.consolidated) updatePayload.is_consolidated = true
     if (planned.kind) updatePayload.contract_invoice_kind = planned.kind
-    // En redan godkänd faktura vars rader ändras ska granskas igen
-    if (entry?.existingStatus === 'ready') updatePayload.status = 'pending_approval'
 
-    // Makulerade fakturor ändras aldrig
-    const { data: hit, error } = await supabase.from('invoices').update(updatePayload).eq('id', invoiceId).neq('status', 'cancelled').select('id')
+    const { data: hit, error } = await supabase
+      .from('invoices')
+      .update(updatePayload)
+      .eq('id', invoiceId)
+      .in('status', [...EDITABLE_STATUSES])
+      .is('fortnox_document_number', null)
+      .select('id')
     if (error) throw new Error(`Kunde inte uppdatera faktura: ${error.message}`)
-    if (!hit || hit.length === 0) return
+    if (!hit || hit.length === 0) return false
 
-    await supabase.from('invoice_items').delete().eq('invoice_id', invoiceId)
-    const { error: itemErr } = await supabase.from('invoice_items').insert(this.toItemRows(invoiceId, rows))
-    if (itemErr) throw new Error(`Kunde inte skapa fakturarad: ${itemErr.message}`)
+    // Rader, summor och signatur: i en transaktion när contract_draft_replace_rows
+    // finns, annars från klienten med färsk kontroll. Planera fakturor är ett val
+    // av en människa: raderna skrivs över även om de ändrats för hand
+    // (expectedItems null), men aldrig på en faktura som fått Fortnox-nummer.
+    const w = await replaceContractDraftRows(supabase, { invoiceId, expectedItems: null, rows, marking, notes })
+    if (!w.ok) {
+      // Låst, borta eller räknas om av en annan körning: inget skrivet
+      if (w.reason === 'locked_fortnox' || w.reason === 'locked_status' || w.reason === 'not_found' || w.reason === 'concurrent') return false
+      throw new Error(`Kunde inte skriva fakturaraderna: ${w.reason}`)
+    }
+    return true
   }
 
   // Bara ett förslag med rätt prefix: databasens trigger trg_invoices_assign_free_number

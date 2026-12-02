@@ -234,7 +234,14 @@ export async function resolveIndexStep(
 export interface EnsureIndexStepResult extends ResolvedIndexStep {
   inserted: boolean
   error: string | null
+  /** Tilläggsrader och tilläggsstationer som räknades upp med steget (apply_auto_index_step) */
+  addonLines?: number
+  addonStations?: number
 }
+
+/** Databasfunktionen saknas (migrationen 20261202_invoice_generated_signature.sql inte körd). */
+const isMissingFunction = (error: { code?: string; message?: string } | null | undefined) =>
+  !!error && (error.code === 'PGRST202' || error.code === '42883' || /apply_auto_index_step/.test(error.message ?? ''))
 
 /**
  * Säkrar årets indexsteg: lägger in det automatiska steget när läget är apply
@@ -261,13 +268,39 @@ export async function ensureIndexStep(
   const row = autoIndexStepRow(args.contract.id, resolved.result, args.createdBy ?? 'system')
   if (!row) return { ...resolved, inserted: false, error: null }
   if (args.dryRun) return { ...resolved, inserted: false, error: null }
-  const { error } = await sb.from('contract_premium_events').insert(row)
+  // Steget och uppräkningen av tilläggen i en transaktion, exakt en gång
+  // (apply_auto_index_step, 20261202_invoice_generated_signature.sql)
+  const { data, error } = await sb.rpc('apply_auto_index_step', {
+    p_contract_id: row.contract_id,
+    p_effective_from: row.effective_from,
+    p_annual_value: row.annual_value,
+    p_percent: row.percent,
+    p_index_reference: row.index_reference,
+    p_note: row.note,
+    p_created_by: row.created_by,
+  })
   if (error) {
-    // Någon hann före (samma dag och typ): steget finns redan
-    if (error.code === '23505') return { ...resolved, inserted: false, error: null }
+    if (error.code === '23505') {
+      // Unikt fel från loggen över uppräknade tillägg: ett tidigare automatiskt
+      // steg togs bort men loggen ligger kvar. Får inte tolkas som "finns redan".
+      if (/contract_index_addon_uplifts/.test(`${error.message ?? ''} ${(error as { details?: string }).details ?? ''}`)) {
+        return {
+          ...resolved,
+          inserted: false,
+          error: `Tilläggen är redan uppräknade för avtalsdagen ${row.effective_from} men steget saknas i trappan`,
+        }
+      }
+      // Någon hann före (samma dag och typ): steget finns redan
+      return { ...resolved, inserted: false, error: null }
+    }
+    if (isMissingFunction(error)) {
+      return { ...resolved, inserted: false, error: 'Databasfunktionen apply_auto_index_step saknas (migrationen 20261202_invoice_generated_signature.sql)' }
+    }
     return { ...resolved, inserted: false, error: error.message }
   }
-  return { ...resolved, steps: [...resolved.steps, row], inserted: true, error: null }
+  const res = (data ?? {}) as { inserted?: boolean; lines?: number; stations?: number }
+  if (!res.inserted) return { ...resolved, inserted: false, error: null }
+  return { ...resolved, steps: [...resolved.steps, row], inserted: true, error: null, addonLines: res.lines ?? 0, addonStations: res.stations ?? 0 }
 }
 
 /** Läser avtalet med de fält säkringen behöver. */

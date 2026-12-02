@@ -73,6 +73,10 @@ for (const v2 of [false, true]) {
     // Hela listan (summeringen i cron_runs kapas vid 500 och saknar rader)
     would_create: ctx.planned.filter((w) => w.action === 'create'),
     would_refresh: ctx.planned.filter((w) => w.action === 'refresh'),
+    // Sedan 3.134 (utkasten i fas): omräkningens summering med lämnade utkast och
+    // indexstegen. Saknas i körningar av äldre kod.
+    ...(s.draft_sync ? { draft_sync: s.draft_sync } : {}),
+    ...(s.index_steps ? { index_steps: s.index_steps } : {}),
   }
 }
 out.blocked = blocked

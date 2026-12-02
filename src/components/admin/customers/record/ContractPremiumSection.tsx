@@ -139,6 +139,8 @@ export interface PremiumPlanEntry {
   invoiceDate: string
   dueDate: string
   existingStatus?: string | null
+  /** Utkastet som perioden har i portalen (för märkningen "ändrat för hand") */
+  existingId?: string | null
   consolidated?: boolean
   reason?: string
   /** Perioden har börjat och fakturan finns i Fortnox, men utkastet är inte kopplat (Fortnox-kontrollen) */
@@ -158,6 +160,8 @@ interface Props {
   invoiceMode?: 'per_contract' | 'consolidated'
   /** Fakturaplanens rader för avtalet, i periodordning */
   planEntries?: PremiumPlanEntry[]
+  /** Utkast som är ändrade för hand (ContractDraftSync.getHandEditedFlags) */
+  handEditedIds?: ReadonlySet<string>
   /** Koppla en Fortnox-faktura till en passerad period utan faktura */
   onLinkFortnox?: (period: { periodStart: string; periodEnd: string; expectedSubtotal: number | null; kind?: string }) => void
   onSavePremium?: (input: { annualValue: number | null; billingFrequency: string | null; billingAnchorMonth: number | null }) => Promise<void>
@@ -248,6 +252,7 @@ export default function ContractPremiumSection({
   onAddPremiumEvent,
   invoiceMode,
   planEntries,
+  handEditedIds,
   onLinkFortnox,
   mode = 'paper',
   onOpenSettings,
@@ -387,6 +392,9 @@ export default function ContractPremiumSection({
       ? nextIndex
       : null
   const stairCount = sortedEvents.length + (virtualStep ? 1 : 0)
+
+  // Nästa fakturas utkast ändrat för hand: räknas inte om automatiskt
+  const nextHandEdited = !!nextEntry?.existingId && !!handEditedIds?.has(nextEntry.existingId)
 
   const rowStyle = { borderColor: ink.rule }
   const numStyle = { color: ink.muted }
@@ -541,6 +549,13 @@ export default function ContractPremiumSection({
                 {formatDateSv(nextEntry.invoiceDate)} · <b style={{ color: ink.primary }}>{formatKr(nextEntry.subtotal)}</b>
                 {nextEntry.rows && nextEntry.rows.length > 0 ? ` · ${nextEntry.rows.length} rad${nextEntry.rows.length === 1 ? '' : 'er'}` : ''}
                 {nextEntry.existingStatus ? ` · ${nextEntry.existingStatus === 'draft' ? 'utkast finns' : nextEntry.existingStatus}` : ''}
+                {nextHandEdited && (
+                  <>
+                    {' · '}
+                    <span className="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style={{ background: ink.warn }} aria-hidden />
+                    <span style={{ color: ink.warn }}>ändrat för hand</span>
+                  </>
+                )}
                 {onOpenSettings && !archived && (
                   <>
                     {' · '}
@@ -753,6 +768,12 @@ export default function ContractPremiumSection({
           <div className="mt-3">
             <div className="font-sans text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ color: ink.muted }}>
               Nästa faktura · {formatDateSv(nextEntry.invoiceDate)} · {formatDateSv(nextEntry.periodStart)} t.o.m. {formatDateSv(nextEntry.periodEnd)}
+              {nextHandEdited && (
+                <span className="ml-2 normal-case tracking-normal font-normal text-[11px]" style={{ color: ink.warn }}>
+                  <span className="inline-block w-1.5 h-1.5 rounded-full mr-1 align-middle" style={{ background: ink.warn }} aria-hidden />
+                  ändrat för hand
+                </span>
+              )}
             </div>
             {nextEntry.rows && nextEntry.rows.length > 0 ? (
               <div className="mt-1.5 rounded-md font-sans text-[11.5px]" style={{ border: `1px solid ${ink.rule}` }}>

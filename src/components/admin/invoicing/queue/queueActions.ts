@@ -60,7 +60,8 @@ export interface BatchInvoice {
   amount: number
 }
 
-export type BatchStatus = 'created' | 'failed' | 'skipped'
+/** waiting_for_index: avtalsfakturan väntar på index och skickades inte. Redovisas för sig, inte som fel. */
+export type BatchStatus = 'created' | 'failed' | 'skipped' | 'waiting_for_index'
 
 export interface BatchOutcome {
   id: string
@@ -83,6 +84,14 @@ export function outcomeOf(id: string, result: FortnoxSendResult, notes: string[]
   const extra = notes.filter((n) => n !== resultMessage && !n.startsWith('Utkast skapat i Fortnox')).map(plainText)
   if (result.status === 'created') {
     return { id, status: 'created', message: `Fortnox nr ${result.documentNumber}`, documentNumber: result.documentNumber, notes: extra }
+  }
+  if (result.status === 'waiting_for_index') {
+    return {
+      id,
+      status: 'waiting_for_index',
+      message: `Väntar på index${result.contractDay ? ` för avtalsåret som börjar ${result.contractDay}` : ''}, skickades inte`,
+      notes: extra,
+    }
   }
   if (result.status === 'failed') return { id, status: 'failed', message: plainText(result.message), notes: extra }
   if (result.status === 'candidates') {

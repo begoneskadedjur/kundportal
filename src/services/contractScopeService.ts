@@ -14,6 +14,10 @@ import { describePlanChange, type PlanChangePreview, type PreviewExistingInvoice
 import { materializedBillingFrequency } from '../shared/billingFrequencyDefault'
 import { buildCustomerMirrorPatch } from '../shared/customerMirrorPatch'
 import type { ContractWithBilling } from '../types/database'
+import { loadPremiumSteps } from '../shared/contractIndexLoader'
+import { addMonthsClampedIso } from '../shared/contractPeriods'
+import type { IndexStepLike } from '../shared/contractIndexation'
+import type { DraftSyncResult } from './contractDraftSync'
 
 export interface ScopeRow {
   id: string
@@ -76,6 +80,62 @@ async function currentUserName(): Promise<string | null> {
   } catch {
     return null
   }
+}
+
+/**
+ * Inloggad användares behörighet mot premietrappan, samma regel som
+ * databasens premium_events_is_office/premium_events_is_admin
+ * (20261202_premietrappa_behorighet.sql): kontor = is_admin, is_koordinator
+ * eller roll admin/koordinator/säljare; admin = is_admin eller roll admin.
+ */
+export async function currentPremiumRole(): Promise<{ office: boolean; admin: boolean }> {
+  try {
+    const { data: auth } = await supabase.auth.getUser()
+    if (!auth?.user) return { office: false, admin: false }
+    const { data } = await supabase
+      .from('profiles')
+      .select('role, is_admin, is_koordinator')
+      .eq('user_id', auth.user.id)
+      .maybeSingle()
+    const p = data as { role?: string | null; is_admin?: boolean | null; is_koordinator?: boolean | null } | null
+    const admin = p?.is_admin === true || p?.role === 'admin'
+    const office = admin || p?.is_koordinator === true || p?.role === 'koordinator' || p?.role === 'säljare'
+    return { office, admin }
+  } catch {
+    return { office: false, admin: false }
+  }
+}
+
+/**
+ * Utkasten i fas (3.134): premietrappan som den ligger före en ändring, per
+ * avtal. Underlaget för "planen före ändringen" när utkasten räknas om.
+ * Fel ger en tom karta (utkast utan signatur lämnas då hellre än skrivs över).
+ */
+async function premiumStepsBefore(contractIds: ReadonlyArray<string>): Promise<Map<string, IndexStepLike[]>> {
+  const out = new Map<string, IndexStepLike[]>()
+  for (const id of [...new Set(contractIds.filter(Boolean))]) {
+    try {
+      out.set(id, await loadPremiumSteps(supabase, id))
+    } catch (err) {
+      console.warn('[ContractScopeService] Premietrappan kunde inte läsas före ändringen:', err)
+    }
+  }
+  return out
+}
+
+/**
+ * Räknar om avtalens orörda utkast efter en sparad prisändring
+ * (ContractDraftSync.syncSafely). Kastar aldrig: fel följer med i resultatet.
+ * Dynamisk import: contractDraftSync importerar contractIndexService och
+ * contractInvoiceGenerator, som i sin tur importerar den här filen.
+ */
+async function syncDraftsAfterPremiumChange(
+  contractIds: ReadonlyArray<string>,
+  reason: string,
+  before: ReadonlyMap<string, IndexStepLike[]>
+): Promise<DraftSyncResult> {
+  const { ContractDraftSync } = await import('./contractDraftSync')
+  return ContractDraftSync.syncSafely(contractIds, { reason, baselineStepsByContract: before })
 }
 
 export class ContractScopeService {
@@ -612,7 +672,13 @@ export class ContractScopeService {
 
     await move('contract_billing_items', 'contract_id')
     await move('cases', 'contract_id')
-    await move('contract_premium_events', 'contract_id')
+    // Premietrappan flyttas i databasen (bara admin får ändra steg direkt)
+    const { data: movedSteps, error: moveErr } = await supabase.rpc('premium_events_move', {
+      p_from: fromContractId,
+      p_to: toContractId,
+    })
+    if (moveErr) console.error('Kunde inte flytta contract_premium_events:', moveErr.message)
+    else moved += Number(movedSteps ?? 0)
     await move('contract_sites', 'contract_id')
     await move('station_inspection_sessions', 'contract_id')
     await move('recurring_schedules', 'contract_id')
@@ -665,10 +731,10 @@ export class ContractScopeService {
       throw new Error('Avtalet har kontrollbesök och kan inte raderas — säg upp det i stället.')
     }
 
-    // Städa beroenden i ordning (inga kaskader på dessa)
+    // Städa beroenden i ordning (inga kaskader på dessa; premietrappan har kaskad)
     await supabase.from('case_billing_items').delete().eq('case_id', contractId).eq('case_type', 'contract')
     await supabase.from('contract_sites').delete().eq('contract_id', contractId)
-    await supabase.from('contract_premium_events').delete().eq('contract_id', contractId)
+    // Premietrappan följer med raden (ON DELETE CASCADE på contract_id)
     await supabase.from('recurring_schedules').update({ contract_id: null }).eq('contract_id', contractId)
 
     const { data, error } = await supabase.from('contracts').delete().eq('id', contractId).select('id, customer_id')
@@ -1319,13 +1385,14 @@ export class ContractScopeService {
 
   /**
    * § 6 Premie och fakturering: årspremie, frekvens och ankarmånad.
-   * Premietrappan får en startpunkt om den saknas (annars uppdateras det
-   * enda steget); har trappan flera steg lämnas den åt användaren.
+   * Premietrappan får en startpunkt om den saknas. Finns steg uppdateras
+   * steget som gäller i dag, men bara av admin och bara när årspremien
+   * ändras; för övriga lämnas trappan orörd.
    */
   static async setPremium(
     contractId: string,
     input: { annualValue: number | null; billingFrequency: string | null; billingAnchorMonth: number | null }
-  ): Promise<void> {
+  ): Promise<{ draftSync: DraftSyncResult | null }> {
     const { data: current, error: readError } = await supabase
       .from('contracts')
       .select('customer_id, annual_value, billing_frequency, billing_anchor_month, contract_start_date')
@@ -1351,11 +1418,26 @@ export class ContractScopeService {
 
     const { data: events } = await supabase
       .from('contract_premium_events')
-      .select('id, event_type, effective_from')
+      .select('id, event_type, effective_from, annual_value')
       .eq('contract_id', contractId)
       .order('effective_from', { ascending: true })
-    const list = (events ?? []) as { id: string; event_type: string; effective_from: string }[]
-    if (!annual) {
+    const list = (events ?? []) as { id: string; event_type: string; effective_from: string; annual_value: number | string }[]
+    const prevAnnual = current.annual_value == null ? null : Number(current.annual_value)
+    // Tom trappa: som tidigare (startsteg, även koordinator). Finns steg rörs
+    // trappan bara när årspremien faktiskt ändras, och då bara av admin: det
+    // är en prisändring i efterhand (databasen spärrar övriga från
+    // 20261202_premietrappa_behorighet_steg2.sql). För övriga lämnas trappan
+    // orörd och resten (frekvens, ankarmånad) sparas som vanligt.
+    const premiumChanged = annual !== (prevAnnual == null ? null : Math.round(prevAnnual))
+    const touchSteps = list.length === 0 || (premiumChanged && (await currentPremiumRole()).admin)
+    // Det som faktiskt gäller efter sparningen, för loggen
+    const loggedAnnual = touchSteps ? annual : prevAnnual
+    // Utkasten i fas: trappan före ändringen, bara när den faktiskt ändras
+    const stepsChange = touchSteps && loggedAnnual !== prevAnnual
+    const before = stepsChange ? await premiumStepsBefore([contractId]) : new Map<string, IndexStepLike[]>()
+    if (!touchSteps) {
+      // Trappan lämnas orörd
+    } else if (!annual) {
       // Premien tas bort: trappan töms, triggern nollar kolumnen
       if (list.length > 0) {
         const { error: delErr } = await supabase.from('contract_premium_events').delete().eq('contract_id', contractId)
@@ -1380,13 +1462,12 @@ export class ContractScopeService {
       if (updErr) throw new Error(`Kunde inte spara premien: ${updErr.message}`)
     }
 
-    const prevAnnual = current.annual_value == null ? null : Number(current.annual_value)
     await this.logEvent(contractId, {
       event_type: 'billing',
       title: 'Premie och fakturering ändrad',
       detail: [
-        annual !== prevAnnual
-          ? `Årspremie ${prevAnnual != null ? `${prevAnnual.toLocaleString('sv-SE')} → ` : ''}${annual != null ? `${annual.toLocaleString('sv-SE')} kr` : 'borttagen'}`
+        loggedAnnual !== prevAnnual
+          ? `Årspremie ${prevAnnual != null ? `${prevAnnual.toLocaleString('sv-SE')} → ` : ''}${loggedAnnual != null ? `${loggedAnnual.toLocaleString('sv-SE')} kr` : 'borttagen'}`
           : null,
         input.billingFrequency && input.billingFrequency !== current.billing_frequency
           ? `Frekvens ${input.billingFrequency}`
@@ -1400,13 +1481,16 @@ export class ContractScopeService {
       // Strukturerad historik: {field, from, to} per ändrat fält, läsbart för ekonomisidan
       metadata: {
         changes: [
-          annual !== prevAnnual ? { field: 'annual_value', from: prevAnnual, to: annual } : null,
+          loggedAnnual !== prevAnnual ? { field: 'annual_value', from: prevAnnual, to: loggedAnnual } : null,
           input.billingFrequency !== (current.billing_frequency ?? null) ? { field: 'billing_frequency', from: current.billing_frequency ?? null, to: input.billingFrequency ?? null } : null,
           input.billingAnchorMonth !== (current.billing_anchor_month ?? null) ? { field: 'billing_anchor_month', from: current.billing_anchor_month ?? null, to: input.billingAnchorMonth ?? null } : null,
         ].filter(Boolean),
       },
     })
     if (current.customer_id) await this.mirrorSharedFields(current.customer_id)
+    // Orörda utkast får det nya priset; handändrade lämnas och står i draftSync.handEdited
+    const draftSync = stepsChange ? await syncDraftsAfterPremiumChange([contractId], 'Årspremien ändrad', before) : null
+    return { draftSync }
   }
 
   /**
@@ -1423,8 +1507,10 @@ export class ContractScopeService {
       note?: string | null
       /** Indexjusteringens procent (textraden "Prisjustering p % från datum" på fakturan) */
       percent?: number | null
-    }
-  ): Promise<void> {
+    },
+    /** skipDraftSync: anroparen räknar om utkasten själv (indexContracts gör det en gång för alla avtal) */
+    opts: { skipDraftSync?: boolean } = {}
+  ): Promise<{ draftSync: DraftSyncResult | null }> {
     const annual = Math.round(input.annualValue)
     if (!(annual > 0)) throw new Error('Årspremien måste vara större än noll')
     const { data: current, error: readError } = await supabase
@@ -1433,6 +1519,8 @@ export class ContractScopeService {
       .eq('id', contractId)
       .single()
     if (readError || !current) throw new Error(`Kunde inte läsa avtalet: ${readError?.message ?? 'okänt fel'}`)
+    // Utkasten i fas: trappan före steget
+    const before = opts.skipDraftSync ? new Map<string, IndexStepLike[]>() : await premiumStepsBefore([contractId])
 
     const { error } = await supabase.from('contract_premium_events').insert({
       contract_id: contractId,
@@ -1460,6 +1548,8 @@ export class ContractScopeService {
       detail: `${prev != null ? `${prev.toLocaleString('sv-SE')} → ` : ''}${annual.toLocaleString('sv-SE')} kr/år${input.note ? ` · ${input.note}` : ''}`,
     })
     if (inForce && current.customer_id) await this.mirrorSharedFields(current.customer_id)
+    if (opts.skipDraftSync) return { draftSync: null }
+    return { draftSync: await syncDraftsAfterPremiumChange([contractId], `${labels[input.eventType]} från ${input.effectiveFrom}`, before) }
   }
 
   /**
@@ -1473,55 +1563,19 @@ export class ContractScopeService {
     note: string,
     effectiveFrom: string
   ): Promise<{ newAnnual: number; customerId: string | null }> {
-    const { data: contract, error: cErr } = await supabase
-      .from('contracts')
-      .select('customer_id, annual_value')
-      .eq('id', contractId)
-      .single()
-    if (cErr || !contract) throw new Error(`Kunde inte läsa avtalet: ${cErr?.message ?? 'okänt fel'}`)
-    const { data: steps } = await supabase
-      .from('contract_premium_events')
-      .select('id, effective_from, annual_value, event_type, note')
-      .eq('contract_id', contractId)
-    type Step = { id: string; effective_from: string; annual_value: number | string; event_type: string; note: string | null }
-    const all = ((steps ?? []) as Step[]).sort((a, b) => a.effective_from.localeCompare(b.effective_from))
-    // Årsvärdet som gäller vid datumet (trappan, annars avtalets annual_value)
-    const applicable = all.filter((s) => s.effective_from <= effectiveFrom)
-    const inForce = applicable.length > 0
-      ? Number(applicable[applicable.length - 1].annual_value)
-      : all.length > 0
-        ? Number(all[0].annual_value)
-        : Number(contract.annual_value ?? 0)
-
-    const same = all.find((s) => s.effective_from === effectiveFrom && s.event_type === 'addition')
-    let newAnnual: number
-    if (same) {
-      newAnnual = Math.round((Number(same.annual_value) + add) * 100) / 100
-      const { error } = await supabase
-        .from('contract_premium_events')
-        .update({ annual_value: newAnnual, note: `${same.note ?? ''}${same.note ? ' · ' : ''}${note}` })
-        .eq('id', same.id)
-      if (error) throw new Error(`Kunde inte uppdatera steget: ${error.message}`)
-    } else {
-      newAnnual = Math.round((inForce + add) * 100) / 100
-      const { error } = await supabase.from('contract_premium_events').insert({
-        contract_id: contractId,
-        effective_from: effectiveFrom,
-        annual_value: newAnnual,
-        event_type: 'addition',
-        source: 'tillagg',
-        note,
-      })
-      if (error) throw new Error(`Kunde inte spara steget: ${error.message}`)
-    }
-    // Senare steg i trappan bär vidare höjningen
-    for (const later of all.filter((s) => s.effective_from > effectiveFrom)) {
-      await supabase
-        .from('contract_premium_events')
-        .update({ annual_value: Math.round((Number(later.annual_value) + add) * 100) / 100 })
-        .eq('id', later.id)
-    }
-    return { newAnnual, customerId: contract.customer_id ?? null }
+    // Hela steget i databasen (SECURITY DEFINER, kontrollerar kontorsroll):
+    // samma dags tilläggssteg summeras, annars nytt steg, och senare steg bär
+    // vidare höjningen. Migration 20261202_premietrappa_behorighet.sql.
+    const { data, error } = await supabase.rpc('premium_add_addition_step', {
+      p_contract_id: contractId,
+      p_add: add,
+      p_note: note,
+      p_effective_from: effectiveFrom,
+    })
+    if (error) throw new Error(`Kunde inte spara steget: ${error.message}`)
+    const result = data as { new_annual: number | string; customer_id: string | null } | null
+    if (!result) throw new Error('Kunde inte spara steget: inget svar från databasen')
+    return { newAnnual: Number(result.new_annual), customerId: result.customer_id ?? null }
   }
 
   /**
@@ -1544,10 +1598,12 @@ export class ContractScopeService {
       unitPriceAnnual: number
       effectiveFrom: string
     }
-  ): Promise<{ newAnnual: number; note: string }> {
+  ): Promise<{ newAnnual: number; note: string; draftSync: DraftSyncResult }> {
     const add = Math.round(input.unitPriceAnnual * input.count * 100) / 100
     if (!(add > 0)) throw new Error('Årspriset måste vara större än noll')
     const note = `Tilläggsstationer adderade till avtalet, ${input.count} st ${input.stationTypeName} på ${input.unitName}, ${input.effectiveFrom}`
+    // Utkasten i fas: trappan före tillägget (bara priset ändras, inga nya perioder)
+    const before = await premiumStepsBefore([contractId])
     const { newAnnual, customerId } = await this.addAdditionStep(contractId, add, note, input.effectiveFrom)
     // contracts.annual_value sätts av triggern på trappan
 
@@ -1577,7 +1633,8 @@ export class ContractScopeService {
       detail: `${note} · +${add.toLocaleString('sv-SE')} kr/år → ${newAnnual.toLocaleString('sv-SE')} kr/år`,
     })
     if (customerId) await this.mirrorSharedFields(customerId)
-    return { newAnnual, note }
+    const draftSync = await syncDraftsAfterPremiumChange([contractId], 'Tilläggsstationer i premien', before)
+    return { newAnnual, note, draftSync }
   }
 
   /**
@@ -1680,7 +1737,9 @@ export class ContractScopeService {
   static async decideAddonLabour(
     contractId: string,
     input: { unitId: string; unitName: string; hours: number; mode: 'separate' | 'included'; effectiveFrom?: string | null }
-  ): Promise<{ annualTotal: number; annualAdd: number; newAnnual?: number }> {
+  ): Promise<{ annualTotal: number; annualAdd: number; newAnnual?: number; draftSync?: DraftSyncResult }> {
+    // Utkasten i fas: trappan före beslutet (premien höjs bara i läget included)
+    const before = input.mode === 'included' ? await premiumStepsBefore([contractId]) : new Map<string, IndexStepLike[]>()
     const { data, error } = await supabase.rpc('decide_addon_labour', {
       p_contract_id: contractId,
       p_unit_id: input.unitId,
@@ -1699,6 +1758,7 @@ export class ContractScopeService {
     const annualAdd = Number(d.annual_add ?? 0)
     const annualTotal = Number(d.annual_total ?? 0)
     let newAnnual: number | undefined
+    let draftSync: DraftSyncResult | undefined
     if (input.mode === 'included' && annualAdd > 0) {
       const from = input.effectiveFrom ?? todayKey()
       const addedHours = Number(d.added_hours ?? 0).toLocaleString('sv-SE')
@@ -1711,6 +1771,7 @@ export class ContractScopeService {
         detail: `${note} · +${annualAdd.toLocaleString('sv-SE')} kr/år → ${newAnnual.toLocaleString('sv-SE')} kr/år`,
       })
       if (step.customerId) await this.mirrorSharedFields(step.customerId)
+      draftSync = await syncDraftsAfterPremiumChange([contractId], 'Arbetstid för tilläggen i premien', before)
     } else if (input.mode === 'separate') {
       await this.logEvent(contractId, {
         event_type: 'billing',
@@ -1718,7 +1779,7 @@ export class ContractScopeService {
         detail: `${annualTotal.toLocaleString('sv-SE')} kr/år · kundens timpris · egen faktura i samband med årsfakturan`,
       })
     }
-    return { annualTotal, annualAdd, newAnnual }
+    return { annualTotal, annualAdd, newAnnual, ...(draftSync ? { draftSync } : {}) }
   }
 
   /**
@@ -2164,24 +2225,35 @@ export class ContractScopeService {
   static async indexContracts(
     targets: Array<{ contractId: string; effectiveFrom: string }>,
     input: { percent: number; note?: string | null; includeEquipment?: boolean }
-  ): Promise<{ indexed: number; skipped: Array<{ contractId: string; reason: string }> }> {
+  ): Promise<{ indexed: number; skipped: Array<{ contractId: string; reason: string }>; draftSync: DraftSyncResult | null }> {
     if (!Number.isFinite(input.percent) || input.percent === 0) throw new Error('Ange en procentsats')
     let indexed = 0
     const skipped: Array<{ contractId: string; reason: string }> = []
+    // Utkasten i fas: trapporna före indexeringen, en omräkning för alla avtal efteråt
+    const before = await premiumStepsBefore(targets.map((t) => t.contractId))
+    const indexedIds: string[] = []
     for (const t of targets) {
       const c = { id: t.contractId }
       const [{ data: row }, { data: events }] = await Promise.all([
         supabase.from('contracts').select('annual_value').eq('id', c.id).maybeSingle(),
         supabase
           .from('contract_premium_events')
-          .select('effective_from, annual_value, event_type, created_at')
+          .select('effective_from, annual_value, event_type, source, created_at')
           .eq('contract_id', c.id)
           .order('effective_from', { ascending: false })
           .order('created_at', { ascending: false }),
       ])
-      const evs = (events ?? []) as Array<{ effective_from: string; annual_value: number; event_type: string; created_at: string }>
+      const evs = (events ?? []) as Array<{ effective_from: string; annual_value: number; event_type: string; source?: string | null; created_at: string }>
       if (evs.some((e) => e.event_type === 'indexation' && e.effective_from >= t.effectiveFrom)) {
         skipped.push({ contractId: c.id, reason: 'redan indexerat' })
+        continue
+      }
+      // Ett automatiskt indexsteg under avtalsåret (avtalsdagen minus ett år,
+      // avtalsdagen], samma regel som blockingIndexStep: premien och
+      // tilläggsraderna är redan uppräknade och räknas inte upp en gång till
+      const yearBefore = addMonthsClampedIso(t.effectiveFrom, -12)
+      if (evs.some((e) => e.event_type === 'indexation' && e.source === 'auto_index' && e.effective_from > yearBefore && e.effective_from <= t.effectiveFrom)) {
+        skipped.push({ contractId: c.id, reason: 'redan indexerat automatiskt' })
         continue
       }
       const base = evs.find((e) => e.effective_from <= t.effectiveFrom)
@@ -2197,7 +2269,7 @@ export class ContractScopeService {
         annualValue: next,
         note: `${input.note?.trim() ? `${input.note.trim()} ` : ''}${input.percent.toLocaleString('sv-SE')} %`.trim(),
         percent: input.percent,
-      })
+      }, { skipDraftSync: true })
       if (input.includeEquipment) {
         const { data: rows } = await supabase
           .from('case_billing_items')
@@ -2216,21 +2288,23 @@ export class ContractScopeService {
         }
       }
       indexed += 1
+      indexedIds.push(c.id)
     }
-    return { indexed, skipped }
+    const draftSync = indexedIds.length > 0 ? await syncDraftsAfterPremiumChange(indexedIds, 'Indexering', before) : null
+    return { indexed, skipped, draftSync }
   }
 
   /** Bakåtkompatibelt: alla levande avtal på kundraden, samma datum */
   static async indexAllContracts(
     customerId: string,
     input: { effectiveFrom: string; percent: number; note?: string | null; includeEquipment?: boolean }
-  ): Promise<{ indexed: number; skipped: number }> {
+  ): Promise<{ indexed: number; skipped: number; draftSync: DraftSyncResult | null }> {
     const live = await this.liveContractsOnCustomer(customerId)
     const r = await this.indexContracts(
       live.map((c) => ({ contractId: c.id, effectiveFrom: input.effectiveFrom })),
       input
     )
-    return { indexed: r.indexed, skipped: r.skipped.length }
+    return { indexed: r.indexed, skipped: r.skipped.length, draftSync: r.draftSync }
   }
 
   /**

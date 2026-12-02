@@ -436,6 +436,16 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
                 ))}
               </span>
             )}
+            {indexMark?.waitingForIndex && (
+              <StatusText tone="orange" className="mt-0.5">
+                <span title="Skickas fakturan nu blir det ingen indexering för avtalsåret">Väntar på index</span>
+              </StatusText>
+            )}
+            {indexMark?.handEdited && (
+              <StatusText tone="grey" className="mt-0.5">
+                <span title="Fakturan räknas inte om automatiskt">Ändrat för hand</span>
+              </StatusText>
+            )}
           </span>
           <Icon name="allman.chevron" size={16} className="text-slate-500" />
         </button>

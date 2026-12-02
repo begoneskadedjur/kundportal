@@ -39,6 +39,11 @@ interface Props {
   onCancel: () => void
   /** Registrera en passerad period som fakturerad utanför portalen. Saknas den visas ingen knapp. */
   onMarkOutside?: (entry: BillingPlanEntry, input: MarkOutsideInput) => Promise<void>
+  /**
+   * Utkast som är ändrade för hand (ContractDraftSync.getHandEditedFlags).
+   * De räknas inte om automatiskt; att tillämpa planen skriver över dem.
+   */
+  handEditedIds?: ReadonlySet<string>
 }
 
 const formatAmount = (n: number | undefined) =>
@@ -115,7 +120,7 @@ function candidateLine(c: FortnoxCandidate): string {
 const INPUT_CLASS =
   'bg-slate-800 border border-slate-600 rounded-lg px-3 py-1.5 text-sm text-slate-100 focus:outline-none focus:ring-2 focus:ring-[#20c58f] focus:border-transparent'
 
-export default function BillingPlanPreviewModal({ isOpen, plan: basePlan, loading, onConfirm, onCancel, onMarkOutside }: Props) {
+export default function BillingPlanPreviewModal({ isOpen, plan: basePlan, loading, onConfirm, onCancel, onMarkOutside, handEditedIds }: Props) {
   const [openIdx, setOpenIdx] = useState<number | null>(null)
   const [amount, setAmount] = useState('')
   const [invoicedAt, setInvoicedAt] = useState('')
@@ -181,6 +186,8 @@ export default function BillingPlanPreviewModal({ isOpen, plan: basePlan, loadin
   const visibleEntries = (plan?.entries ?? [])
     .map((entry, planIdx) => ({ entry, planIdx }))
     .filter(({ entry: e }) => !HIDDEN_ACTIONS.has(e.action) && e.action !== 'keep')
+  const isHandEdited = (e: BillingPlanEntry) => !!e.existingId && !!handEditedIds?.has(e.existingId)
+  const handEditedVisible = visibleEntries.filter(({ entry }) => isHandEdited(entry)).length
 
   const choose = (planIdx: number, documentNumber: string | null) => {
     if (!plan) return
@@ -282,6 +289,14 @@ export default function BillingPlanPreviewModal({ isOpen, plan: basePlan, loadin
               {hasHistorical && (
                 <div className="text-xs text-slate-500">
                   {plan.summary.historical} historiska perioder registreras som betalda (visas ej i fakturering).
+                </div>
+              )}
+              {handEditedVisible > 0 && (
+                <div className="flex items-center gap-1.5 text-xs text-amber-300">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                  {handEditedVisible === 1
+                    ? '1 utkast är ändrat för hand och räknas inte om automatiskt. Applicera plan skriver över ändringen.'
+                    : `${handEditedVisible} utkast är ändrade för hand och räknas inte om automatiskt. Applicera plan skriver över ändringarna.`}
                 </div>
               )}
               <div className="text-xs text-slate-500">
@@ -411,6 +426,12 @@ export default function BillingPlanPreviewModal({ isOpen, plan: basePlan, loadin
                         </span>
                         {entry.existingStatus && (
                           <span className="text-slate-500 ml-auto">status: {entry.existingStatus}</span>
+                        )}
+                        {isHandEdited(entry) && (
+                          <span className="flex items-center gap-1.5 text-amber-300 whitespace-nowrap" title="Applicera plan skriver över ändringen">
+                            <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                            Ändrat för hand, räknas inte om automatiskt
+                          </span>
                         )}
                         {entry.reason && !canMark && <span className="text-slate-500 ml-auto">{entry.reason}</span>}
                         {canMark && (

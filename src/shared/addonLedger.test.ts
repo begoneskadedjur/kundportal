@@ -127,3 +127,45 @@ describe('computeAddonLedger, arbetstid för att hantera tilläggen', () => {
     expect(l.labour[0].costToDate).toBeCloseTo(2032, 0)
   })
 })
+
+describe('uppräkning av stationens årspris (automatiskt indexsteg)', () => {
+  const start = Date.parse('2026-01-01T00:00:00Z')
+  const day = Date.parse('2027-01-01')
+  const today = Date.parse('2027-07-01T00:00:00Z')
+  const change = { target_id: 's1', effective_from: '2027-01-01', old_price: 2000, new_price: 2072 }
+
+  it('intäkten före avtalsdagen räknas på priset som gällde då', () => {
+    const before = computeAddonLedger([station({ start_at: '2026-01-01T00:00:00Z', unit_price_annual: 2000 })], {
+      today: day,
+      contractEnd: null,
+      optionEnd: null,
+    })
+    // Stationens pris har räknats upp till 2072 efter avtalsdagen
+    const after = computeAddonLedger([station({ start_at: '2026-01-01T00:00:00Z', unit_price_annual: 2072 })], {
+      today: day,
+      contractEnd: null,
+      optionEnd: null,
+      priceChanges: [change],
+    })
+    // Fram till avtalsdagen: samma intäkt som före uppräkningen
+    expect(after.stations[0].revenueToDate).toBeCloseTo(before.stations[0].revenueToDate, 6)
+    expect(after.stations[0].annualPrice).toBe(2072)
+  })
+
+  it('efter avtalsdagen gäller det nya priset', () => {
+    const l = computeAddonLedger([station({ start_at: '2026-01-01T00:00:00Z', unit_price_annual: 2072, unit_cost: 0 })], {
+      today,
+      contractEnd: null,
+      optionEnd: null,
+      priceChanges: [change],
+    })
+    const expected = (2000 * (day - start)) / YEAR + (2072 * (today - day)) / YEAR
+    expect(l.stations[0].revenueToDate).toBeCloseTo(expected, 6)
+  })
+
+  it('utan uppräkningar: oförändrat', () => {
+    const a = computeAddonLedger([station()], { today, contractEnd: null, optionEnd: null })
+    const b = computeAddonLedger([station()], { today, contractEnd: null, optionEnd: null, priceChanges: [] })
+    expect(b).toEqual(a)
+  })
+})

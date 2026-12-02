@@ -121,3 +121,16 @@ sh scripts/regression/cron-vs-plan.sh scripts/regression/out/jamfor 2026-12-23 2
 ## Avtalsstatus: logg och spärr (3.118.0)
 
 `avtalsstatus-vakt.test.sql` provar triggarna `contracts_status_guard` och `contracts_status_log` och RPC:erna `contract_mark_replaced` och `contract_set_status_manual` (migration `20261103_avtalsstatus_vakt.sql`) i ett block som alltid rullas tillbaka: otillåtna övergångar från signed/active till ended/trashed/declined stoppas, Säg upp, expire-contracts, ersatt av nytt avtal och administratörens rättelse går igenom, och varje statusändring loggas i `contract_events`. Reglerna för nattsynken och webhooken ligger i `src/shared/contractStatusGuard.ts` med vitest bredvid.
+
+## Utkasten i fas (3.134)
+
+Nattjobbet räknar sedan 3.134 om redigerbara utkast för alla levande avtal (`syncAllDrafts`, rutinen i `src/shared/contractDraftSyncRunner.ts`). `cron-dry.mts` skriver därför också `draft_sync` (antal prövade, oförändrade, skulle räknas om, lämnade som handändrade och övriga, med listor) och `index_steps`. Utkasten som skulle räknas om ligger som förut i `would_refresh`.
+
+Kör före och efter en ändring som rör planen eller fakturaraderna:
+
+```bash
+npx tsx --env-file=.env scripts/regression/cron-dry.mts --today=2026-12-03 --out=fore.json   # med CRON_MOD=<gammal kopia>
+npx tsx --env-file=.env scripts/regression/cron-dry.mts --today=2026-12-03 --out=efter.json
+```
+
+`draft_sync.left` listar utkast som lämnas med orsak (`hand_edited`: skiljer sig från planen och är ändrat för hand eller saknar signatur; `no_plan`: planen saknar perioden). För avtal där inget ändrats ska `would_refresh` vara oförändrad. Beslutsreglerna har vitest-tester i `src/shared/contractDraftSync.test.ts`.

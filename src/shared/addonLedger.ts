@@ -61,6 +61,13 @@ export interface LedgerStation {
   breakEvenAt: number | null
   removed: boolean
   priceMissing: boolean
+  /**
+   * Prisets historik när ett automatiskt indexsteg räknat upp stationen
+   * (contract_index_addon_uplifts): priset som gällde från varje tidpunkt.
+   * Saknas = samma pris hela tiden. Intäkten före avtalsdagen räknas på
+   * priset som gällde då.
+   */
+  priceSegments?: Array<{ from: number; price: number }>
 }
 
 /** Arbetstid för att hantera tilläggen på en enhet: löpande intäkt och löpande kostnad */
@@ -146,6 +153,36 @@ function revenueBetween(annual: number, from: number, to: number): number {
   return (annual * (to - from)) / DAY / YEAR_DAYS
 }
 
+/** En uppräkning av stationens årspris (contract_index_addon_uplifts). */
+export interface LedgerPriceChange {
+  target_id: string
+  /** Avtalsdagen, ÅÅÅÅ-MM-DD */
+  effective_from: string
+  old_price: number | string | null
+  new_price: number | string | null
+}
+
+/** Prisets segment: gamla priset före första uppräkningen, sedan varje nytt pris, sist dagens pris. */
+export function priceSegmentsFor(current: number, changes: ReadonlyArray<LedgerPriceChange>): Array<{ from: number; price: number }> | undefined {
+  const list = [...changes].filter((c) => c.old_price != null).sort((a, b) => String(a.effective_from).localeCompare(String(b.effective_from)))
+  if (list.length === 0) return undefined
+  const segs: Array<{ from: number; price: number }> = [{ from: -Infinity, price: num(list[0].old_price) }]
+  list.forEach((c, i) => segs.push({ from: Date.parse(String(c.effective_from).slice(0, 10)), price: i === list.length - 1 ? current : num(c.new_price) }))
+  return segs
+}
+
+/** Intäkt mellan två tidpunkter med prisets historik (eller ett pris). */
+function revenueWithSegments(annual: number, segs: Array<{ from: number; price: number }> | undefined, from: number, to: number): number {
+  if (!segs) return revenueBetween(annual, from, to)
+  let sum = 0
+  for (let i = 0; i < segs.length; i++) {
+    const a = Math.max(from, segs[i].from)
+    const b = Math.min(to, i + 1 < segs.length ? segs[i + 1].from : Infinity)
+    if (b > a) sum += revenueBetween(segs[i].price, a, b)
+  }
+  return sum
+}
+
 function sumLabour(list: LedgerLabour[], horizon: AddonLedger['horizon']): LedgerLabourTotals | null {
   if (list.length === 0) return null
   const sum = (f: (x: LedgerLabour) => number) => list.reduce((s, x) => s + f(x), 0)
@@ -185,7 +222,7 @@ function sumTotals(list: LedgerStation[], horizon: AddonLedger['horizon'], labou
     const limit = start + 15 * YEAR_DAYS * DAY
     for (let t = start; t <= limit; t += step) {
       const rev =
-        active.reduce((s, x) => s + revenueBetween(x.annualPrice as number, x.startAt, Math.min(t, x.removedAt ?? t)), 0) +
+        active.reduce((s, x) => s + revenueWithSegments(x.annualPrice as number, x.priceSegments, x.startAt, Math.min(t, x.removedAt ?? t)), 0) +
         labourActive.reduce((s, x) => s + revenueBetween(x.annualNet, x.startAt, t), 0)
       if (rev >= cost) {
         breakEvenAt = t
@@ -211,8 +248,16 @@ function sumTotals(list: LedgerStation[], horizon: AddonLedger['horizon'], labou
 
 export function computeAddonLedger(
   rows: LedgerStationInput[],
-  opts: { today?: number; contractEnd: string | null; optionEnd: string | null }
+  opts: {
+    today?: number
+    contractEnd: string | null
+    optionEnd: string | null
+    /** Uppräkningar av stationernas årspris (automatiska indexsteg), per station */
+    priceChanges?: ReadonlyArray<LedgerPriceChange>
+  }
 ): AddonLedger {
+  const changesBy = new Map<string, LedgerPriceChange[]>()
+  for (const c of opts.priceChanges ?? []) changesBy.set(c.target_id, [...(changesBy.get(c.target_id) ?? []), c])
   const today = opts.today ?? Date.now()
   const contractEnd = opts.contractEnd ? Date.parse(opts.contractEnd) + DAY : null
   const optionEnd = opts.optionEnd ? Date.parse(opts.optionEnd) + DAY : null
@@ -280,11 +325,25 @@ export function computeAddonLedger(
       const stopToDate = Math.min(today, removedAt ?? today)
       const stopToEnd = Math.min(endHorizon, removedAt ?? endHorizon)
       const stopToOption = optionEnd != null ? Math.min(optionEnd, removedAt ?? optionEnd) : null
-      const revenueToDate = annual ? revenueBetween(annual, startAt, stopToDate) : 0
-      const revenueToEnd = annual ? revenueBetween(annual, startAt, Math.max(stopToEnd, stopToDate)) : 0
-      const revenueToOption = annual && stopToOption != null ? revenueBetween(annual, startAt, Math.max(stopToOption, stopToDate)) : null
+      const segs = annual ? priceSegmentsFor(annual, changesBy.get(r.station_id) ?? []) : undefined
+      const revenueToDate = annual ? revenueWithSegments(annual, segs, startAt, stopToDate) : 0
+      const revenueToEnd = annual ? revenueWithSegments(annual, segs, startAt, Math.max(stopToEnd, stopToDate)) : 0
+      const revenueToOption = annual && stopToOption != null ? revenueWithSegments(annual, segs, startAt, Math.max(stopToOption, stopToDate)) : null
       let breakEvenAt: number | null = null
-      if (annual && cost > 0) {
+      if (annual && cost > 0 && segs) {
+        // Med prisets historik: segment för segment tills intäkten passerar inköpet
+        let acc = 0
+        let t: number | null = null
+        for (let i = 0; i < segs.length && t == null; i++) {
+          const a = Math.max(startAt, segs[i].from)
+          const b = i + 1 < segs.length ? segs[i + 1].from : Infinity
+          if (b <= a || !(segs[i].price > 0)) continue
+          const need = ((cost - acc) / segs[i].price) * YEAR_DAYS * DAY
+          if (a + need <= b) t = a + need
+          else acc += revenueBetween(segs[i].price, a, b)
+        }
+        breakEvenAt = t != null && !(removedAt != null && t > removedAt) ? t : null
+      } else if (annual && cost > 0) {
         const t = startAt + (cost / annual) * YEAR_DAYS * DAY
         breakEvenAt = removedAt != null && t > removedAt ? null : t
       } else if (annual && cost === 0) {
@@ -310,6 +369,7 @@ export function computeAddonLedger(
         breakEvenAt,
         removed: removedAt != null,
         priceMissing: annual == null,
+        ...(segs ? { priceSegments: segs } : {}),
       }
     })
 

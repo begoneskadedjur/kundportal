@@ -62,7 +62,7 @@ interface InvoicePulseRowProps {
   /** Osparat pris i fakturamodalen (CaseInvoicePriceEditor): beloppet visas med "ej sparat", marginalen räknas om vid sparning */
   draftTotals?: { subtotal: number; total_amount: number } | null
   /** Avtalsfaktura med prisjustering (ContractInvoicePriceEditor, indexPulseCell): cellen Indexering efter Premie. Utan värde visas ingen cell. */
-  indexCell?: { value: string; sub: string } | null
+  indexCell?: { value: string; sub: string; /** Varningsfärg, till exempel "väntar på index" */ warn?: boolean } | null
   /** Osparat avtalspris: cellens undertext i stället, till exempel "ersätts av manuellt pris" */
   indexCellDraftNote?: string | null
   /** Osparat avtalspris: cellen Premie visar "ändras" och årspremien före och efter */
@@ -254,7 +254,7 @@ export default function InvoicePulseRow({
       {/* b2) Indexering: bara avtalsfakturor som bär en prisjustering */}
       {isContract && indexCell && (
         <PulseCell label="Indexering">
-          <div className="text-sm font-bold text-slate-100 tabular-nums truncate">{indexCell.value}</div>
+          <div className={`text-sm font-bold tabular-nums truncate ${indexCell.warn ? 'text-amber-400' : 'text-slate-100'}`}>{indexCell.value}</div>
           <div className={`text-[11px] tabular-nums truncate ${indexCellDraftNote ? 'text-amber-400' : 'text-slate-500'}`}>
             {indexCellDraftNote ?? indexCell.sub}
           </div>

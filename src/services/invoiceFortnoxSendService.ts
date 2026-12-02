@@ -25,6 +25,7 @@ import { PremiumReviewService } from './premiumReviewService'
 import { PREMIUM_REVIEW_BLOCK_MESSAGE } from '../shared/premiumReview'
 import { FortnoxService, isPersonnummer } from './fortnoxService'
 import { ContractInvoiceGenerator } from './contractInvoiceGenerator'
+import { ContractIndexService } from './contractIndexService'
 import { resolveFortnoxCustomerNumber } from '../utils/fortnoxCustomerResolver'
 import { FortnoxMirrorService } from './fortnoxMirrorService'
 import { CaseCustomerService } from './caseCustomerService'
@@ -75,6 +76,11 @@ export interface FortnoxSendOptions {
   /** Kundnumret är klart efter allocate-customer: kandidatlistan stängs */
   onCandidatesCleared?: () => void
   /**
+   * Skicka även när avtalsfakturan väntar på index (användaren har valt det i
+   * dialogen). Utan den returneras status waiting_for_index och inget skickas.
+   */
+  allowWaitingForIndex?: boolean
+  /**
    * Det modalen redan har läst. Saknas ett fält läses det här, på samma sätt
    * som modalens hookar gör (useInvoiceVisit, useInvoiceAddons och
    * kundkortets kundansvarige).
@@ -93,6 +99,8 @@ export type FortnoxSendResult =
   | { status: 'blocked'; message: string }
   /** Flera eller bara inaktiva Fortnox-kunder: någon måste välja i fakturamodalen */
   | { status: 'candidates'; kind: 'multiple' | 'inactive-only'; candidates: FortnoxMirrorHit[]; message: string }
+  /** Avtalsfakturan väntar på index: inget skickat. Skicka igen med allowWaitingForIndex: true för att skicka ändå. */
+  | { status: 'waiting_for_index'; message: string; contractDay: string | null }
   | { status: 'failed'; message: string }
 
 const SILENT: FortnoxSendNotify = { success: () => {}, error: () => {}, info: () => {} }
@@ -165,6 +173,21 @@ export async function sendInvoiceToFortnox(invoiceId: string, opts: FortnoxSendO
       }
     } catch (err) {
       return fail(`Kunde inte kontrollera avtalets premie: ${err instanceof Error ? err.message : String(err)}`)
+    }
+    // Väntar avtalsfakturan på index (avtalet följer AKI och indexvärdet för
+    // avtalsdagen saknas)? Då skickas inget, inte heller till Fortnox-kortet,
+    // om inte anroparen uttryckligen valt att skicka ändå. Går kontrollen
+    // inte att göra skickas fakturan som förut.
+    if (!opts.allowWaitingForIndex) {
+      try {
+        const waiting = await ContractIndexService.isInvoiceWaitingForIndex(invoice.id)
+        if (waiting.waiting) {
+          const message = `Fakturan väntar på index${waiting.contractDay ? ` för avtalsdagen ${waiting.contractDay}` : ''}. ${waiting.reason ?? ''}`.trim()
+          return { status: 'waiting_for_index', message, contractDay: waiting.contractDay }
+        }
+      } catch (err) {
+        console.warn('[sendInvoiceToFortnox] Kunde inte kontrollera om fakturan väntar på index:', err)
+      }
     }
   }
 
@@ -417,6 +440,10 @@ export async function sendInvoiceToFortnox(invoiceId: string, opts: FortnoxSendO
       if (refreshed.changed) {
         itemsForSend = refreshed.items as unknown as typeof invoice.items
         notify.info('Fakturan uppdaterades med dagens antal tilläggsstationer innan sändning', { icon: 'ℹ️' })
+      }
+      // Handändrat utkast räknas inte om: det skickas som det är
+      if (refreshed.handEdited) {
+        notify.info('Fakturan är ändrad för hand och skickas som den är.', { icon: 'ℹ️' })
       }
     }
 

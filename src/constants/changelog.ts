@@ -45,6 +45,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.134.0',
+    date: '2026-12-02',
+    title: 'Fakturorna följer avtalet av sig själva',
+    items: [
+      { kind: 'andring', text: 'Avtalskartan visar nu "Fakturorna följer avtalet" eller "N utkast väntar på ditt val" i stället för knappen "Planera fakturor". Utkasten räknas om direkt när premien, ett steg i trappan, prisjusteringen eller ett tillägg ändras, och nattjobbet rättar det som inte stämmer. Länken "kontrollera" öppnar samma ruta som förut och behövs när något kräver ett val: koppling mot en Fortnox-faktura, en passerad period utan faktura eller utkast som ska tas bort efter ändrad frekvens, avtalsdag eller samlad faktura.' },
+      { kind: 'nyhet', text: 'Utkast som någon har ändrat för hand räknas inte om automatiskt. De märks "Ändrat för hand" i avtalskartan, i faktureringslistan och i fakturan. Ett godkänt utkast som får nytt belopp går tillbaka till "kräver godkännande".' },
+      { kind: 'nyhet', text: 'Tilläggsstationer som faktureras vid sidan av premien följer nu avtalets index. När indexsteget läggs in räknas tilläggsraderna upp med samma procent, och tilläggsfakturan får samma textrad som premiefakturan. Dagar före avtalsdagen faktureras på det gamla priset.' },
+      { kind: 'nyhet', text: 'Utkast som väntar på ett indexvärde från SCB märks "Väntar på index". Portalen frågar innan en sådan faktura skickas till Fortnox, och när listan skickar flera fakturor hoppas den över och redovisas för sig.' },
+      { kind: 'andring', text: 'Årspremien på ett avtal som redan har en premietrappa ändras bara av en administratör, med "Korrigera pris". Kundkonton och tekniker kan inte längre läsa eller ändra premietrappan direkt i databasen.' },
+      { kind: 'buggfix', text: 'Nattjobbet kunde byta tilläggsrader på en faktura som redan låg som utkast i Fortnox, så att portalen och Fortnox inte längre stämde. Fakturor med Fortnox-nummer rörs inte längre.' },
+    ],
+  },
+  {
     version: '3.133.0',
     date: '2026-12-01',
     title: 'Prisjustering och index för avtal',

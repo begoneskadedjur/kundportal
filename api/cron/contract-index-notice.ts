@@ -15,9 +15,10 @@
 //      dagars framförhållning), så att procenten låses och blir densamma på
 //      fakturan. Saknas indexvärdet: försök igen nästa dag. Ingen höjning:
 //      inget mejl, index_notified_for sätts så att avtalet inte prövas om.
-//      Premieutkast som redan finns för perioden räknas om till det nya
-//      priset innan mejlet går, med fakturajobbets omräkning
-//      (api/_lib/indexedPremiumDrafts.ts). Samlade fakturor räknas inte om.
+//      Utkast som redan finns räknas om till det nya priset innan mejlet går,
+//      med samma rutin som fakturajobbet och webben
+//      (src/shared/contractDraftSyncRunner.ts): orörda utkast, även samlade
+//      fakturor och avtal med tilläggsregler v2. Handändrade utkast lämnas.
 //   4. Manuellt: mejlet går bara när ett steg finns på avtalsdagen.
 //   5. Efter skickat mejl: index_notified_for = avtalsdagen och en händelse i
 //      avtalets historik (contract_events, event_type 'indexation').
@@ -67,16 +68,8 @@ import {
   type NoticeSkip,
 } from '../../src/shared/contractIndexNotice'
 import type { IndexSeriesKey, IndexValueRow } from '../../src/shared/indexSeries'
-import {
-  contractSourcesFromRows,
-  CONTRACT_SOURCE_ITEM_COLUMNS,
-  CONTRACT_SOURCE_STEP_COLUMNS,
-  type ContractSourceItemRow,
-  type ContractSourceLedgerRow,
-  type ContractSourceStepRow,
-} from '../../src/shared/contractInvoiceRows'
-import { isAddonRulesV2 } from '../../src/shared/addonPlanV2'
-import { applyIndexedPremiumDraftRefresh, planIndexedPremiumDraftRefresh } from '../_lib/indexedPremiumDrafts'
+// Utkasten i fas (2026-12-02): samma rutin som fakturajobbet och webben
+import { runDraftSync } from '../../src/shared/contractDraftSyncRunner'
 
 export const config = { maxDuration: 300 }
 
@@ -196,56 +189,29 @@ async function markNotified(contractId: string, day: string): Promise<void> {
 }
 
 /**
- * Premieutkast som redan finns för perioden får det nya priset, med samma
- * omräkning som fakturajobbet gör efter ett indexsteg
- * (api/_lib/indexedPremiumDrafts.ts): bara redigerbara utkast per avtal som
- * exakt motsvarar planen före steget. Körs för varje AKI-avtal med ett
- * automatiskt steg på avtalsdagen (inlagt nu eller tidigare), så att en
- * omräkning som misslyckades en dag görs nästa; ett redan omräknat eller
- * handändrat utkast motsvarar inte planen före steget och lämnas. Avtal med
- * tilläggsregler v2 räknas inte om här, samma som i fakturajobbet.
+ * Utkast som redan finns för avtalet får det nya priset innan kunden får
+ * beskedet, med samma rutin som fakturajobbet och webben
+ * (runDraftSync, src/shared/contractDraftSyncRunner.ts): redigerbara utkast
+ * utan Fortnox-nummer som är orörda, även samlade fakturor och avtal med
+ * tilläggsregler v2. Handändrade utkast lämnas. Körs för varje AKI-avtal i
+ * urvalet, så att en omräkning som misslyckades en dag görs nästa.
  * virtualStep: stegets rad i torrkörning (finns inte i databasen).
- * Torrkörning räknar men skriver inte.
+ * Torrkörning räknar men skriver inte. Returnerar antalet omräknade utkast.
  */
 async function refreshDraftsForIndexStep(
   c: Row,
   day: string,
   today: string,
   live: boolean,
-  virtualStep: ContractSourceStepRow | null
+  virtualStep: { annual_value: number; percent: number | null; note: string } | null
 ): Promise<number> {
-  if (isAddonRulesV2(c as { addon_rules?: string | null })) return 0
-  const [{ data: stepData, error: stepErr }, { data: items, error: itemErr }, { data: ledger, error: ledgerErr }] = await Promise.all([
-    supabase.from('contract_premium_events').select(CONTRACT_SOURCE_STEP_COLUMNS).eq('contract_id', c.id),
-    supabase
-      .from('case_billing_items')
-      .select(CONTRACT_SOURCE_ITEM_COLUMNS)
-      .eq('case_id', c.id)
-      .eq('case_type', 'contract')
-      .eq('item_type', 'service')
-      .neq('status', 'cancelled'),
-    supabase.rpc('contract_addon_ledger', { p_contract_id: c.id }),
-  ])
-  if (stepErr) throw new Error(`Kunde inte läsa premietrappan: ${stepErr.message}`)
-  if (itemErr) throw new Error(`Kunde inte läsa avtalsraderna: ${itemErr.message}`)
-  if (ledgerErr) throw new Error(`Kunde inte läsa tilläggsstationerna: ${ledgerErr.message}`)
-  const stepRows = (stepData ?? []) as ContractSourceStepRow[]
-  const isIdxStep = (s: ContractSourceStepRow) =>
-    String(s.effective_from).slice(0, 10) === day && s.event_type === 'indexation' && s.source === 'auto_index'
-  const inDb = stepRows.some(isIdxStep)
-  if (!inDb && !virtualStep) return 0
-  const preSteps = stepRows.filter((s) => !isIdxStep(s))
-  const withSteps = inDb ? stepRows : [...preSteps, virtualStep as ContractSourceStepRow]
-  const itemRows = (items ?? []) as unknown as ContractSourceItemRow[]
-  const ledgerRows = (ledger ?? []) as ContractSourceLedgerRow[]
-  const refreshes = await planIndexedPremiumDraftRefresh(supabase, {
-    contract: c,
-    sources: { ...contractSourcesFromRows(c.id, c, withSteps, itemRows, ledgerRows), equipmentInvoiceMode: 'separate' },
-    preIndex: contractSourcesFromRows(c.id, c, preSteps, itemRows, ledgerRows),
-    today,
-  })
-  if (live) for (const r of refreshes) await applyIndexedPremiumDraftRefresh(supabase, r)
-  return refreshes.length
+  const virtualSteps =
+    virtualStep && virtualStep.percent != null
+      ? new Map([[c.id, { effective_from: day, annual_value: virtualStep.annual_value, percent: virtualStep.percent, note: virtualStep.note }]])
+      : undefined
+  const r = await runDraftSync(supabase, { contractIds: [c.id], today, dryRun: !live, virtualSteps })
+  if (r.errors.length > 0) throw new Error(`Utkasten kunde inte räknas om: ${r.errors.map((e) => e.message).join('; ')}`)
+  return r.updated.length
 }
 
 const hasPriceStepOn = (steps: ReadonlyArray<IndexStepLike>, day: string) =>
@@ -390,14 +356,7 @@ async function run(opts: { live: boolean; preview: string | null; modeText: stri
           // Utkast som redan finns för perioden får det nya priset innan kunden får beskedet
           const virtualStep =
             detail.index_step === 'would_insert' && r.result?.priceAfter != null
-              ? {
-                  effective_from: day,
-                  annual_value: r.result.priceAfter,
-                  event_type: 'indexation',
-                  source: 'auto_index',
-                  percent: r.result.percent,
-                  note: r.result.invoiceText ?? '',
-                }
+              ? { annual_value: r.result.priceAfter, percent: r.result.percent, note: r.result.invoiceText ?? '' }
               : null
           detail.drafts_refreshed = await refreshDraftsForIndexStep(c, day, today, opts.live, virtualStep)
           counts[opts.live ? 'drafts_refreshed' : 'would_refresh_drafts'] += detail.drafts_refreshed

@@ -11,12 +11,15 @@
 //
 // Korrigera pris och prisändring på avtalsfaktura kräver admin
 // (profiles.role = 'admin' eller is_admin, samma regel som AuthContext).
-// Databasen spärrar inte: contract_premium_events får skrivas av alla inloggade.
+// Databasen spärrar också (20261202_premietrappa_behorighet.sql och _steg2):
+// contract_premium_events läses och skrivs bara av kontorsroller, steg av typen
+// 'adjustment' och ändring eller borttagning av befintliga steg bara av admin.
 
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { apiFetch } from '../lib/api'
-import { ContractInvoiceGenerator, type ApplyResult } from './contractInvoiceGenerator'
+import { ContractInvoiceGenerator } from './contractInvoiceGenerator'
+import { ContractDraftSync, type DraftSyncResult } from './contractDraftSync'
 import { ContractScopeService } from './contractScopeService'
 import { annualValueInForce, toLocalIsoDate, todayLocal, addDaysIso } from '../shared/contractPlanner'
 import { INDEX_SERIES, type IndexSeriesKey, type IndexValueRow } from '../shared/indexSeries'
@@ -48,6 +51,7 @@ import {
   priceNoteBelongsToPeriod,
   exactPreviousPeriodStart,
   validateIndexSettings,
+  waitingForIndex,
   type ContractIndexSettings,
   type CorrectionPreview,
   type IndexationResult,
@@ -107,7 +111,30 @@ export interface PriceChangeResult {
   replacedExisting: boolean
   /** Ett automatiskt indexsteg samma dag ersattes */
   replacedAutoIndex: boolean
-  recalculated: ApplyResult
+  /**
+   * Omräkningen av avtalets utkast (ContractDraftSync, sedan 3.134):
+   * updatedIds = omräknade, handEdited = lämnade för att de ändrats för hand.
+   */
+  recalculated: DraftSyncResult
+}
+
+/** Sparade indexinställningar och omräkningen av utkasten efter dem. */
+export interface SaveSettingsResult {
+  settings: ContractIndexSettings
+  /** null när inget som påverkar priset ändrades (bara aviseringen) */
+  sync: DraftSyncResult | null
+}
+
+/** Väntar fakturan på index? (faktureringslistan, fakturamodalen, sändningen) */
+export interface InvoiceWaitingForIndex {
+  invoiceId: string
+  waiting: boolean
+  /** Avtalen på fakturan som väntar */
+  contractIds: string[]
+  /** Avtalsdagen som väntar (första avtalet som väntar) */
+  contractDay: string | null
+  /** "Väntar på AKI för juli 2027" */
+  reason: string | null
 }
 
 export interface ContractIndexStatus {
@@ -172,6 +199,8 @@ export interface InvoicePriceAdjustmentInfo {
   invoiceTextOnInvoice: boolean
   result: IndexationResult | null
   stateLabel: string
+  /** Utkastet väntar på index: avtalet följer AKI och indexvärdet för avtalsdagen saknas */
+  waitingForIndex: boolean
 }
 
 export interface InvoicePriceChangeContext {
@@ -288,6 +317,19 @@ export class ContractIndexService {
     contractId: string,
     patch: Partial<Pick<ContractIndexSettings, 'index_mode' | 'index_series' | 'index_floor_percent' | 'index_cap_percent' | 'index_notify'>>
   ): Promise<ContractIndexSettings> {
+    return (await this.saveSettingsWithSync(contractId, patch)).settings
+  }
+
+  /**
+   * Som saveSettings, och därefter (när läge, serie eller gränser ändrats):
+   * säkra årets indexsteg om avtalsdagen ligger i fönstret och räkna om
+   * avtalets orörda utkast (ContractDraftSync). Handändrade utkast lämnas och
+   * finns i sync.handEdited.
+   */
+  static async saveSettingsWithSync(
+    contractId: string,
+    patch: Partial<Pick<ContractIndexSettings, 'index_mode' | 'index_series' | 'index_floor_percent' | 'index_cap_percent' | 'index_notify'>>
+  ): Promise<SaveSettingsResult> {
     const before = await this.getSettings(contractId)
     const next = { ...before, ...patch }
     const errors = validateIndexSettings(next)
@@ -296,7 +338,7 @@ export class ContractIndexService {
     for (const k of ['index_mode', 'index_series', 'index_floor_percent', 'index_cap_percent', 'index_notify'] as const) {
       if (k in patch) update[k] = patch[k] ?? (k === 'index_notify' ? false : null)
     }
-    if (Object.keys(update).length === 0) return before
+    if (Object.keys(update).length === 0) return { settings: before, sync: null }
     const { data, error } = await supabase.from('contracts').update(update).eq('id', contractId).select(`id, ${INDEX_SETTINGS_COLUMNS}`)
     if (error) {
       if (isMissingColumn(error)) throw new Error('Indexinställningarna finns inte i databasen än (migrationen 20261201_contract_index_settings.sql).')
@@ -320,7 +362,13 @@ export class ContractIndexService {
         metadata: { before, after: saved },
       })
     }
-    return saved
+    const affectsPrice =
+      before.index_mode !== saved.index_mode ||
+      before.index_series !== saved.index_series ||
+      before.index_floor_percent !== saved.index_floor_percent ||
+      before.index_cap_percent !== saved.index_cap_percent
+    const sync = affectsPrice ? await ContractDraftSync.syncContractDrafts(contractId, { reason: 'Prisjusteringen ändrad' }) : null
+    return { settings: saved, sync }
   }
 
   // ------- Indexvärden -------
@@ -521,7 +569,8 @@ export class ContractIndexService {
       detail: `${before > 0 ? `${before.toLocaleString('sv-SE')} → ` : ''}${annual.toLocaleString('sv-SE')} kr/år${input.note?.trim() ? ` · ${input.note.trim()}` : ''}`,
       metadata: { source: 'price_correction', from: before > 0 ? before : null, to: annual, effective_from: input.effectiveFrom },
     })
-    const recalculated = await ContractInvoiceGenerator.recalculateDraftsForContract(input.contractId, input.effectiveFrom)
+    // Utkasten i fas: trappan före korrigeringen är planen före ändringen
+    const recalculated = await ContractDraftSync.syncContractDrafts(input.contractId, { reason: 'Pris korrigerat', baselineSteps: steps })
     return { ...written, recalculated }
   }
 
@@ -710,7 +759,8 @@ export class ContractIndexService {
         over_cap: context.preview.overCap,
       },
     })
-    const recalculated = await ContractInvoiceGenerator.recalculateDraftsForContract(context.contractId, from)
+    // Utkasten i fas, fakturan själv inräknad: trappan före ändringen är planen före ändringen
+    const recalculated = await ContractDraftSync.syncContractDrafts(context.contractId, { reason: 'Pris ändrat på avtalsfakturan', baselineSteps: steps })
     return { ...written, recalculated, context }
   }
 
@@ -794,9 +844,112 @@ export class ContractIndexService {
         invoiceTextOnInvoice: noteOnInvoice,
         result,
         stateLabel,
+        waitingForIndex:
+          settings.index_mode === 'aki' &&
+          waitingForIndex({ settings, contract, steps, periodStart: period.periodStart, indexRows, fallbackAnnual }).waiting,
       })
     }
     return out
+  }
+
+  // ------- Väntar på index -------
+
+  /**
+   * Väntar fakturorna på index? I klump för faktureringslistan: fakturorna,
+   * radernas avtal (samlade fakturor), avtalen, inställningarna och trapporna
+   * läses i block om 100, aldrig en fråga per rad. En faktura väntar när något
+   * av dess avtal följer AKI, perioden hör till ett avtalsår vars avtalsdag
+   * saknar steg och indexvärdet saknas (waitingForIndex i contractIndexation).
+   * Bara redigerbara avtalsfakturor av typen premie prövas.
+   */
+  static async getWaitingForIndex(invoiceIds: ReadonlyArray<string>): Promise<Map<string, InvoiceWaitingForIndex>> {
+    const out = new Map<string, InvoiceWaitingForIndex>()
+    const ids = [...new Set(invoiceIds.filter(Boolean))]
+    if (ids.length === 0) return out
+    type Inv = { id: string; contract_id: string | null; invoice_type: string | null; status: string | null; contract_invoice_kind: string | null; billing_period_start: string | null }
+    const invoices: Inv[] = []
+    const itemContracts = new Map<string, Set<string>>()
+    for (let i = 0; i < ids.length; i += 100) {
+      const part = ids.slice(i, i + 100)
+      const { data, error } = await supabase
+        .from('invoices')
+        .select('id, contract_id, invoice_type, status, contract_invoice_kind, billing_period_start')
+        .in('id', part)
+      if (error) throw new Error(`Kunde inte läsa fakturorna: ${error.message}`)
+      invoices.push(...((data ?? []) as Inv[]))
+      const rows = await fetchAllRows<{ invoice_id: string; contract_id: string | null }>((from, to) =>
+        supabase
+          .from('invoice_items')
+          .select('id, invoice_id, contract_id')
+          .in('invoice_id', part)
+          .eq('line_kind', 'premium')
+          .not('contract_id', 'is', null)
+          .order('id')
+          .range(from, to) as unknown as PromiseLike<{ data: Array<{ invoice_id: string; contract_id: string | null }> | null; error: unknown }>
+      )
+      for (const r of rows) {
+        if (!r.contract_id) continue
+        itemContracts.set(r.invoice_id, (itemContracts.get(r.invoice_id) ?? new Set()).add(r.contract_id))
+      }
+    }
+    const candidates = invoices.filter(
+      (inv) => inv.invoice_type === 'contract' && (inv.contract_invoice_kind ?? 'premium') === 'premium' && !!inv.billing_period_start && EDITABLE_STATUSES.has(inv.status ?? '')
+    )
+    const contractsOf = (inv: Inv) => [...new Set([...(inv.contract_id ? [inv.contract_id] : []), ...(itemContracts.get(inv.id) ?? [])])]
+    const allContractIds = [...new Set(candidates.flatMap(contractsOf))]
+    const settings = await loadIndexSettings(supabase, allContractIds)
+    const akiIds = allContractIds.filter((id) => settings.get(id)?.index_mode === 'aki')
+    const contracts = new Map<string, IndexContractRow>()
+    const stepsBy = new Map<string, IndexStepLike[]>()
+    for (let i = 0; i < akiIds.length; i += 100) {
+      const part = akiIds.slice(i, i + 100)
+      const { data, error } = await supabase.from('contracts').select(INDEX_CONTRACT_COLUMNS).in('id', part)
+      if (error) throw new Error(`Kunde inte läsa avtalen: ${error.message}`)
+      for (const c of (data ?? []) as unknown as IndexContractRow[]) contracts.set(c.id, c)
+      const steps = await fetchAllRows<IndexStepLike & { contract_id: string }>((from, to) =>
+        supabase
+          .from('contract_premium_events')
+          .select(`contract_id, ${INDEX_STEP_COLUMNS}`)
+          .in('contract_id', part)
+          .order('id')
+          .range(from, to) as unknown as PromiseLike<{ data: Array<IndexStepLike & { contract_id: string }> | null; error: unknown }>
+      )
+      for (const st of steps) stepsBy.set(st.contract_id, [...(stepsBy.get(st.contract_id) ?? []), { ...st, effective_from: String(st.effective_from).slice(0, 10) }])
+    }
+    const indexRows = akiIds.length > 0 ? await this.getIndexValues() : []
+    for (const id of ids) out.set(id, { invoiceId: id, waiting: false, contractIds: [], contractDay: null, reason: null })
+    for (const inv of candidates) {
+      const entry = out.get(inv.id)!
+      for (const cid of contractsOf(inv)) {
+        const c = contracts.get(cid)
+        const st = settings.get(cid)
+        if (!c || !st) continue
+        const w = waitingForIndex({
+          settings: st,
+          contract: c,
+          steps: stepsBy.get(cid) ?? [],
+          periodStart: inv.billing_period_start as string,
+          indexRows,
+          fallbackAnnual: c.annual_value == null ? null : Number(c.annual_value),
+        })
+        if (!w.waiting) continue
+        entry.waiting = true
+        entry.contractIds.push(cid)
+        if (!entry.contractDay) {
+          entry.contractDay = w.contractDay
+          entry.reason = w.result?.reason ?? 'Väntar på index'
+        }
+      }
+    }
+    return out
+  }
+
+  /**
+   * Väntar fakturan på index? Till sändningen (sendInvoiceToFortnox), som kan
+   * fråga innan den skickar. Bygger ingen dialog.
+   */
+  static async isInvoiceWaitingForIndex(invoiceId: string): Promise<InvoiceWaitingForIndex> {
+    return (await this.getWaitingForIndex([invoiceId])).get(invoiceId) ?? { invoiceId, waiting: false, contractIds: [], contractDay: null, reason: null }
   }
 
   // ------- Indexsidan -------

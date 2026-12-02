@@ -91,6 +91,30 @@ export interface EquipmentLine {
   marking?: string | null
   /** Faktureringsgrupp (case_billing_items.addon_billing_group_id), bara satt när raden har en */
   billing_group_id?: string | null
+  /**
+   * Prisets historik när ett automatiskt indexsteg räknat upp raden
+   * (contract_index_addon_uplifts): en period som börjar FÖRE before får
+   * priset som gällde då. Saknas = samma pris för alla perioder.
+   */
+  price_history?: EquipmentPriceHistory[]
+}
+
+/** Priset före en uppräkning: gäller perioder som börjar före before (avtalsdagen). */
+export interface EquipmentPriceHistory {
+  before: string
+  unit_price_annual: number
+  unit_price_month: number
+}
+
+/**
+ * Radens pris för en period som börjar periodStartIso: priset före den
+ * första uppräkningen efter periodstart, annars dagens pris. Utan historik
+ * alltid dagens pris.
+ */
+export function linePriceAt(e: Pick<EquipmentLine, 'unit_price_annual' | 'unit_price_month' | 'price_history'>, periodStartIso: string): { annual: number; month: number | undefined } {
+  if (!e.price_history || e.price_history.length === 0) return { annual: e.unit_price_annual, month: e.unit_price_month }
+  const h = e.price_history.filter((x) => periodStartIso < x.before).sort((a, b) => a.before.localeCompare(b.before))[0]
+  return h ? { annual: h.unit_price_annual, month: h.unit_price_month } : { annual: e.unit_price_annual, month: e.unit_price_month }
 }
 
 /** En utrustningsrad skalad till fakturaperioden. */
@@ -640,13 +664,13 @@ export function computePlannedPeriods(contract: PlanningContract, opts: PlanOpti
       .filter(
         (e) =>
           e.quantity > 0 &&
-          e.unit_price_annual > 0 &&
+          linePriceAt(e, periodStartIso).annual > 0 &&
           (!e.billing_start_date ||
             e.billing_start_date <= periodStartIso ||
             (exactMode && snapsToPeriodStart(e.billing_start_date, periodStartIso, periodEndIso)))
       )
       .map((e) => {
-        const unit = Math.round((e.unit_price_annual * 100) / divisor) / 100
+        const unit = Math.round((linePriceAt(e, periodStartIso).annual * 100) / divisor) / 100
         const row: PlannedEquipmentRow = {
           source_id: e.id,
           contract_id: e.contract_id ?? null,
@@ -790,7 +814,7 @@ export function computePlannedMonthlyEquipmentPeriods(contract: PlanningContract
     const rows: PlannedEquipmentRow[] = monthly
       .filter((e) => !e.billing_start_date || e.billing_start_date <= periodStartIso)
       .map((e) => {
-        const unit = Math.round((e.unit_price_month ?? 0) * 100) / 100
+        const unit = Math.round((linePriceAt(e, periodStartIso).month ?? 0) * 100) / 100
         return {
           source_id: e.id,
           contract_id: e.contract_id ?? null,

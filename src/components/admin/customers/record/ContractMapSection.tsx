@@ -54,6 +54,8 @@ import { ContractScopeService, FrameworkAgreementService } from '../../../../ser
 import { PremiumReviewService } from '../../../../services/premiumReviewService'
 import { ContractIndexService } from '../../../../services/contractIndexService'
 import { manualIndexWarnings, type ContractIndexSettings } from '../../../../shared/contractIndexation'
+import { ContractDraftSync, type DraftSyncItem, type DraftSyncResult } from '../../../../services/contractDraftSync'
+import { mergeDraftSyncs, toastWithDraftSync } from './draftSyncFeedback'
 import { ContractReviewService, type ContractReviewInfo } from '../../../../services/contractReviewService'
 import { useAuth } from '../../../../contexts/AuthContext'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
@@ -111,6 +113,9 @@ import { supabase } from '../../../../lib/supabase'
 const ACCENTS = ['#20c58f', '#38bdf8', '#f59e0b', '#a78bfa', '#f472b6', '#34d399']
 
 const todayKey = () => new Date().toISOString().slice(0, 10)
+
+/** Nyckel för en planpost utan utkast (passerad period, Fortnox-koppling) */
+const planEntryKey = (e: BillingPlanEntry) => `p|${e.contractId ?? ''}|${e.kind ?? 'premium'}|${e.planned?.periodStart ?? ''}`
 
 /**
  * Fakturaplanen är gjord när nästa period redan finns som faktura (utkast
@@ -1197,20 +1202,27 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       input = { ...input, annualValue: Number(target.annual_value) }
     }
     try {
-      await ContractScopeService.setPremium(contract.id, input)
+      const { draftSync } = await ContractScopeService.setPremium(contract.id, input)
       // Premie att bekräfta: att ändra premien i kartan är en bekräftelse
       const prevAnnual = contract.annual_value == null ? null : Number(contract.annual_value)
       if (!lockedPrice && contract.premium_needs_review && input.annualValue != null && input.annualValue > 0 && Math.round(input.annualValue) !== prevAnnual) {
         await PremiumReviewService.confirmPremium(contract.id, profile?.id ?? null, confirmerName())
       }
-      toast.success(
-        lockedPrice
+      // Ny frekvens eller ankarmånad kan kräva att utkast tas bort: det gör ingen rutin själv
+      const rhythmChanged =
+        (input.billingFrequency ?? null) !== (contract.billing_frequency ?? null) ||
+        (input.billingAnchorMonth ?? null) !== (contract.billing_anchor_month ?? null)
+      toastWithDraftSync(
+        (lockedPrice
           ? `Faktureringen sparad för ${contractDisplayName(contract)}.`
           : input.annualValue
             ? `Årspremie ${formatKr(input.annualValue)} sparad för ${contractDisplayName(contract)}.`
-            : `Premien borttagen från ${contractDisplayName(contract)}.`
+            : `Premien borttagen från ${contractDisplayName(contract)}.`) +
+          (rhythmChanged ? ' Kontrollera fakturorna, utkast med gammal rytm kan behöva tas bort.' : ''),
+        draftSync
       )
       await onChanged()
+      setBillingPlansKey((k) => k + 1)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte spara premien')
       throw err
@@ -1222,11 +1234,13 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     input: { eventType: 'step_up' | 'indexation' | 'adjustment'; effectiveFrom: string; annualValue: number; note: string | null }
   ) => {
     try {
-      await ContractScopeService.addPremiumEvent(contract.id, input)
-      toast.success(
-        `${input.eventType === 'indexation' ? 'Indexjustering' : 'Nytt steg'} från ${formatDateSv(input.effectiveFrom)}: ${formatKr(input.annualValue)}/år.`
+      const { draftSync } = await ContractScopeService.addPremiumEvent(contract.id, input)
+      toastWithDraftSync(
+        `${input.eventType === 'indexation' ? 'Indexjustering' : 'Nytt steg'} från ${formatDateSv(input.effectiveFrom)}: ${formatKr(input.annualValue)}/år.`,
+        draftSync
       )
       await onChanged()
+      setBillingPlansKey((k) => k + 1)
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte spara steget')
       throw err
@@ -1402,16 +1416,27 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     fortnoxCheckCache.current = new Map()
   }, [billingPlansKey, root.id])
   const [fortnoxUnlinked, setFortnoxUnlinked] = useState<Set<string>>(() => new Set())
+  /** Poster som kräver ett val mot Fortnox (koppla, välja faktura, skicka), nyckel per utkast eller period */
+  const [fortnoxWaiting, setFortnoxWaiting] = useState<string[]>([])
   useEffect(() => {
     let cancelled = false
     const merged = billingPlans.length ? ContractInvoiceGenerator.mergePlans(root.id, billingPlans) : null
     if (!merged || !hasFortnoxCheckCandidates(merged)) {
       setFortnoxUnlinked(new Set())
+      setFortnoxWaiting([])
       return
     }
     checkPlanAgainstFortnox(merged, fortnoxCheckCache.current)
       .then((r) => {
         if (cancelled) return
+        setFortnoxWaiting(
+          r.plan.entries
+            .filter(
+              (e) =>
+                e.action === 'link-fortnox' || e.action === 'link-fortnox-indexed' || e.action === 'overdue-send' || e.fortnox?.status === 'choose'
+            )
+            .map((e) => e.existingId ?? planEntryKey(e))
+        )
         const keys = new Set<string>()
         for (const e of r.plan.entries) {
           if (!e.planned || (e.action !== 'link-fortnox' && e.action !== 'link-fortnox-indexed')) continue
@@ -1424,7 +1449,10 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       })
       .catch((err) => {
         console.warn('Fortnox-kontrollen för avtalskartan misslyckades:', err)
-        if (!cancelled) setFortnoxUnlinked(new Set())
+        if (!cancelled) {
+          setFortnoxUnlinked(new Set())
+          setFortnoxWaiting([])
+        }
       })
     return () => {
       cancelled = true
@@ -1437,6 +1465,8 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   const [addonBricksByCustomer, setAddonBricksByCustomer] = useState<Map<string, AddonBrick[]>>(new Map())
   const [stationsKey, setStationsKey] = useState(0)
   const [addonPrompt, setAddonPrompt] = useState<{ x: number; y: number; contract: RecordContract; state: AddonDropPromptState } | null>(null)
+  /** Utkastens omräkning per beslut i tilläggsdialogen, visas samlat när dialogen är klar */
+  const addonSyncs = useRef<Array<DraftSyncResult | null | undefined>>([])
   useEffect(() => {
     let cancelled = false
     const ids = [root.id, ...units.map((u) => u.id)]
@@ -1590,7 +1620,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     const { contract } = addonPrompt
     const b = item.brick
     if (input.mode === 'included') {
-      await ContractScopeService.addAddonStationsToPremium(contract.id, {
+      const r = await ContractScopeService.addAddonStationsToPremium(contract.id, {
         unitId: b.unitId,
         unitName: item.unitName,
         stationTypeId: b.stationTypeId,
@@ -1602,6 +1632,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         unitPriceAnnual: input.unitPriceAnnual,
         effectiveFrom: input.effectiveFrom,
       })
+      addonSyncs.current.push(r.draftSync)
     } else {
       await ContractScopeService.addAddonStationsSeparate(contract.id, {
         unitId: b.unitId,
@@ -1631,13 +1662,14 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     input: { hours: number; mode: AddonDecisionMode; effectiveFrom: string }
   ) => {
     if (!addonPrompt) return
-    await ContractScopeService.decideAddonLabour(addonPrompt.contract.id, {
+    const r = await ContractScopeService.decideAddonLabour(addonPrompt.contract.id, {
       unitId: unit.unitId,
       unitName: unit.unitName,
       hours: input.hours,
       mode: input.mode,
       effectiveFrom: input.effectiveFrom,
     })
+    addonSyncs.current.push(r.draftSync)
   }
 
   /** Allt i beslutsdialogen klart: en toast, en omladdning */
@@ -1645,10 +1677,13 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     if (!addonPrompt) return
     const { contract } = addonPrompt
     const name = contractDisplayName(contract)
+    // Omräkningarna från besluten i dialogen (tillägg i premien, arbetstid som ingår)
+    const sync = mergeDraftSyncs(addonSyncs.current)
+    addonSyncs.current = []
     if (summary.mode === 'included') {
-      toast.success(`${summary.stations} st tilläggsstationer tillagda i ${name}: årspremien höjs med ${formatKr(summary.annualKr)} per år.`)
+      toastWithDraftSync(`${summary.stations} st tilläggsstationer tillagda i ${name}: årspremien höjs med ${formatKr(summary.annualKr)} per år.`, sync)
     } else {
-      toast.success(`${summary.stations} st tilläggsstationer ligger nu som tillägg utöver ${name}, ${formatKr(summary.annualKr)} per år på egen faktura.`)
+      toastWithDraftSync(`${summary.stations} st tilläggsstationer ligger nu som tillägg utöver ${name}, ${formatKr(summary.annualKr)} per år på egen faktura.`, sync)
     }
     setBusy(true)
     try {
@@ -1705,6 +1740,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
           invoiceDate: e.planned.invoiceDate,
           dueDate: e.planned.dueDate,
           existingStatus: e.existingStatus ?? null,
+          existingId: e.existingId ?? null,
           consolidated: e.consolidated ?? plan.consolidated ?? false,
           reason: e.reason,
           rows: e.rows?.map((r) => ({ name: r.article_name, quantity: r.quantity, unit_price: r.unit_price, total_price: r.total_price, contract_id: r.contract_id ?? null })),
@@ -1725,17 +1761,91 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     const next = merged?.entries
       .filter((e) => e.planned && e.planned.periodStart > today && e.action !== 'uncovered' && e.action !== 'delete')
       .sort((a, b) => a.planned!.periodStart.localeCompare(b.planned!.periodStart))[0]
-    const changes = merged ? merged.summary.create + merged.summary.update + merged.summary.delete : 0
-    const uncovered = merged?.summary.uncovered ?? 0
+    const entries = merged?.entries ?? []
+    // Kräver en människa: utkast som planen vill ta bort och passerade perioder utan faktura
+    const deleteIds = entries.filter((e) => e.action === 'delete').map((e) => e.existingId ?? planEntryKey(e))
+    const uncoveredKeys = entries.filter((e) => e.action === 'uncovered').map((e) => e.existingId ?? planEntryKey(e))
+    const uncovered = uncoveredKeys.length
+    // Uppdateringar sköter rutinen (ContractDraftSync); handändrade avgörs av kontrollen nedan
+    const updateIds = entries.filter((e) => e.action === 'update' && e.existingId).map((e) => e.existingId as string)
+    // Skapas av nattjobbet på fakturadatum, räknas inte som väntande
+    const upcoming = entries.filter((e) => e.action === 'create').length
+    const existingIds = [...new Set(entries.map((e) => e.existingId).filter((id): id is string => !!id))]
     return {
-      changes,
+      deleteIds,
+      uncoveredKeys,
       uncovered,
+      updateIds,
+      upcoming,
+      existingIds,
       next: next?.planned ?? null,
-      // Planen är i fas: inget att skapa, ändra eller ta bort och ingen period
-      // utan faktura. Då ska knappen inte pocka på, det finns inget att göra.
-      done: merged != null && changes === 0 && uncovered === 0,
+      loaded: merged != null,
     }
   }, [billingPlans, root.id])
+
+  // Utkastens läge efter att kartan visats (2026-12-02): vilka som är ändrade
+  // för hand och skiljer sig från planen (torrkörning), handflaggorna för
+  // kartans fakturarader, och en omräkning i bakgrunden när planen hittar ett
+  // orört utkast som rutinen inte hunnit räkna om. Fel visas inte: då räknas
+  // uppdateringarna som väntande.
+  const [draftCheck, setDraftCheck] = useState<{ handEdited: DraftSyncItem[]; pendingUpdates: string[] } | null>(null)
+  const [handEditedIds, setHandEditedIds] = useState<Set<string>>(() => new Set())
+  const autoSyncedFor = useRef<string | null>(null)
+  const paperIdsKey = papers.map((c) => c.id).join(',')
+  useEffect(() => {
+    if (!planTotals.loaded) return
+    let cancelled = false
+    const ids = paperIdsKey ? paperIdsKey.split(',') : []
+    const run = async () => {
+      // Handflaggorna för kartans egna rader, i klump
+      ContractDraftSync.getHandEditedFlags(planTotals.existingIds)
+        .then((flags) => {
+          if (cancelled) return
+          setHandEditedIds(new Set([...flags.entries()].filter(([, v]) => v === 'hand_edited').map(([k]) => k)))
+        })
+        .catch((err) => console.warn('[Avtalskarta] Handflaggorna kunde inte läsas:', err))
+      let handEdited: DraftSyncItem[] = []
+      try {
+        handEdited = (await ContractDraftSync.inspectContracts(ids)).handEdited
+      } catch (err) {
+        console.warn('[Avtalskarta] Kontrollen av utkasten misslyckades:', err)
+      }
+      if (cancelled) return
+      const hand = new Set(handEdited.map((h) => h.invoiceId))
+      const pending = planTotals.updateIds.filter((id) => !hand.has(id))
+      if (pending.length > 0 && autoSyncedFor.current !== root.id) {
+        // En gång per kund och visning: rutinen räknar om, sedan läses planen om
+        autoSyncedFor.current = root.id
+        const r = await ContractDraftSync.syncSafely(ids, { reason: 'Avtalskartan öppnad' })
+        if (cancelled) return
+        if (r.updatedIds.length > 0) {
+          setBillingPlansKey((k) => k + 1)
+          return
+        }
+      }
+      setDraftCheck({ handEdited, pendingUpdates: pending })
+    }
+    void run()
+    return () => {
+      cancelled = true
+    }
+  }, [planTotals, paperIdsKey, root.id])
+
+  /** Det som väntar på ett val, i rubrikraden ovanför pappren */
+  const waiting = useMemo(() => {
+    // En nyckel per utkast eller period, så att samma post aldrig räknas två gånger
+    const keys = new Set<string>([...planTotals.deleteIds, ...planTotals.uncoveredKeys, ...fortnoxWaiting])
+    for (const h of draftCheck?.handEdited ?? []) keys.add(h.invoiceId)
+    for (const id of draftCheck?.pendingUpdates ?? []) keys.add(id)
+    const parts = [
+      planTotals.deleteIds.length ? `${planTotals.deleteIds.length} utkast att ta bort` : '',
+      draftCheck?.handEdited.length ? `${draftCheck.handEdited.length} ändrade för hand som skiljer sig från avtalet` : '',
+      draftCheck?.pendingUpdates.length ? `${draftCheck.pendingUpdates.length} som inte kunde räknas om` : '',
+      planTotals.uncovered ? `${planTotals.uncovered} passerade perioder utan faktura` : '',
+      fortnoxWaiting.length ? `${fortnoxWaiting.length} att koppla eller välja mot Fortnox` : '',
+    ].filter(Boolean)
+    return { total: keys.size, detail: parts.join(', ') }
+  }, [planTotals, draftCheck, fortnoxWaiting])
 
   const [nextInvoiceOpen, setNextInvoiceOpen] = useState(false)
   /** Avtalens rader på nästa faktureringsdatum, som fakturaplaneraren byggt dem */
@@ -1770,8 +1880,8 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       await ContractScopeService.setContractInvoiceMode(root.id, mode)
       toast.success(
         mode === 'consolidated'
-          ? 'Årspremierna faktureras nu på en samlad faktura, en rad per avtal. Planera fakturorna för att byta ut befintliga utkast.'
-          : 'Varje avtal faktureras nu för sig. Planera fakturorna för att byta ut befintliga utkast.'
+          ? 'Årspremierna faktureras nu på en samlad faktura, en rad per avtal. Kontrollera fakturorna för att byta ut befintliga utkast.'
+          : 'Varje avtal faktureras nu för sig. Kontrollera fakturorna för att byta ut befintliga utkast.'
       )
       await onChanged()
       setBillingPlansKey((k) => k + 1)
@@ -1873,10 +1983,11 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         already ? `${already} var redan indexerade` : '',
         noPremium ? `${noPremium} utan premie` : '',
       ].filter(Boolean)
-      toast.success(
+      toastWithDraftSync(
         `${r.indexed} avtal indexerade med ${input.percent.toLocaleString('sv-SE')} %${
           input.mode === 'period' ? ' vid nästa periodstart' : ` från ${formatDateSv(input.effectiveFrom)}`
-        }${parts.length ? ` (${parts.join(', ')})` : ''}. Klicka "Planera fakturor" och uppdatera de planerade fakturorna, annars träder indexeringen inte i kraft på dem.`
+        }${parts.length ? ` (${parts.join(', ')})` : ''}.`,
+        r.draftSync
       )
       setIndexAllOpen(false)
       await onChanged()
@@ -2427,7 +2538,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   const exerciseOption = async (contract: RecordContract) => {
     try {
       const newEnd = await ContractScopeService.exerciseOption(contract.id)
-      toast.success(`Option nyttjad: ${contractDisplayName(contract)} gäller nu till ${formatDateSv(newEnd)}. Planera fakturorna för nästa period.`)
+      toast.success(`Option nyttjad: ${contractDisplayName(contract)} gäller nu till ${formatDateSv(newEnd)}. Fakturorna för nästa period skapas på sitt fakturadatum, kontrollera fakturorna om du vill se dem.`)
       await onChanged()
       setBillingPlansKey((k) => k + 1)
     } catch (err) {
@@ -2849,7 +2960,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         <main className="relative z-10 space-y-6 min-w-0">
           {/* Gemet: hur kundens årspremier faktureras. Kundnivåval som rör hur
               pappren binds ihop, därför här ovanför pappren och aldrig i
-              Verksamhetspanelen. Bär även "Planera fakturor" och "Indexera alla". */}
+              Verksamhetspanelen. Bär även beskedet om fakturorna och "Indexera alla". */}
           {papers.length > 0 && (
             <div className="flex items-center gap-3 flex-wrap bg-slate-800/40 border border-slate-700 rounded-xl px-4 py-2.5 text-[12.5px] font-sans">
               <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke={invoiceMode === 'consolidated' ? '#20c58f' : '#94a3b8'} strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
@@ -2888,40 +2999,51 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               >
                 indexera alla
               </button>
-              {planTotals.done && !planLoading ? (
-                // Allt är planerat: säg det, och låt knappen bli en stillsam länk.
-                // Att planera om ändrar ingenting förrän avtalet ändras.
-                <span className="inline-flex items-center gap-2 text-[12px] whitespace-nowrap" title="Alla perioder i avtalens nuvarande bindningstid har en faktura som stämmer med avtalen. Förlängningen skapas automatiskt dagen efter sista uppsägningsdag. Planera om behövs bara om du ändrat något i avtalen.">
-                  <span className="text-slate-200 font-semibold">
-                    <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#20c58f] mr-1.5 align-middle" aria-hidden />
-                    fakturorna är planerade
-                  </span>
-                  <button
-                    onClick={() => void openPlanPreview()}
-                    disabled={busy}
-                    className="text-slate-400 underline decoration-dotted hover:text-slate-100 disabled:opacity-50"
-                  >
-                    kontrollera
-                  </button>
-                </span>
-              ) : (
-                <button
-                  onClick={() => void openPlanPreview()}
-                  disabled={busy || planLoading}
-                  className={`inline-flex items-center gap-1.5 text-[12px] font-semibold rounded-lg px-3 py-1.5 transition-colors disabled:opacity-50 ${
-                    planTotals.changes > 0
-                      ? 'bg-[#20c58f] text-[#fff] hover:brightness-110'
-                      : 'border border-slate-600 text-slate-200 hover:border-[#20c58f]'
-                  }`}
-                  title="Jämför avtalen med fakturorna och skapa, uppdatera eller ta bort utkast"
-                >
-                  Planera fakturor
-                  {planTotals.changes > 0 && <span className="tabular-nums opacity-90">· {planTotals.changes}</span>}
-                </button>
-              )}
-              {planTotals.uncovered > 0 && (
-                <span className="text-[11px] text-amber-300 whitespace-nowrap">
-                  {planTotals.uncovered} period{planTotals.uncovered === 1 ? '' : 'er'} saknar faktura
+              {/* Beskedet (2026-12-02): utkasten följer avtalet av sig själva
+                  (ContractDraftSync och nattjobbet). Bara det som kräver ett val
+                  räknas: utkast att ta bort, handändrade som skiljer sig från
+                  avtalet, passerade perioder utan faktura och Fortnox-val. */}
+              {planTotals.loaded && (
+                <span className="inline-flex flex-col text-[12px]">
+                  {waiting.total > 0 ? (
+                    <span className="inline-flex items-center gap-2 whitespace-nowrap" title={waiting.detail}>
+                      <span className="text-amber-300 font-semibold">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-amber-400 mr-1.5 align-middle" aria-hidden />
+                        {waiting.total} utkast väntar på ditt val
+                      </span>
+                      <button
+                        onClick={() => void openPlanPreview()}
+                        disabled={busy || planLoading}
+                        className="text-amber-300 underline decoration-dotted hover:text-amber-100 disabled:opacity-50"
+                      >
+                        kontrollera
+                      </button>
+                    </span>
+                  ) : (
+                    <span
+                      className="inline-flex items-center gap-2 whitespace-nowrap"
+                      title="Utkasten räknas om när avtalet ändras och kommande perioder skapas på sitt fakturadatum. Förlängningen skapas automatiskt dagen efter sista uppsägningsdag."
+                    >
+                      <span className="text-slate-200 font-semibold">
+                        <span className="inline-block w-1.5 h-1.5 rounded-full bg-[#20c58f] mr-1.5 align-middle" aria-hidden />
+                        Fakturorna följer avtalet
+                      </span>
+                      <button
+                        onClick={() => void openPlanPreview()}
+                        disabled={busy || planLoading}
+                        className="text-slate-400 underline decoration-dotted hover:text-slate-100 disabled:opacity-50"
+                      >
+                        kontrollera
+                      </button>
+                    </span>
+                  )}
+                  {planTotals.upcoming > 0 && (
+                    <span className="text-[11px] text-slate-400 whitespace-nowrap">
+                      {planTotals.upcoming === 1
+                        ? '1 kommande period skapas automatiskt på sitt fakturadatum.'
+                        : `${planTotals.upcoming} kommande perioder skapas automatiskt på sitt fakturadatum.`}
+                    </span>
+                  )}
                 </span>
               )}
               {incompletePapers > 0 && (
@@ -3062,6 +3184,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               onRefFocusHandled={() => setRefPrompt(null)}
               invoiceMode={papers.length > 1 ? invoiceMode : 'per_contract'}
               planEntries={planEntriesByContract.get(c.id) ?? []}
+              handEditedIds={handEditedIds}
               onLinkFortnox={(period) => openLinkFortnox(c, period)}
               onChangeLineModel={(item, model) => changeLineBillingModel(c, item, model)}
               onEditSitePlan={(unit) => setSitePlanPrompt({ contract: c, unit })}
@@ -3447,6 +3570,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               annualInForce={contractEffectiveAnnualValue(c, events)}
               invoiceMode={papers.length > 1 ? invoiceMode : 'per_contract'}
               planEntries={planEntriesByContract.get(c.id) ?? []}
+              handEditedIds={handEditedIds}
               onLinkFortnox={(period) => openLinkFortnox(c, period)}
               onSavePremium={(input) => savePremium(c, input)}
               onConfirmPremium={() => confirmPremium(c)}
@@ -3559,6 +3683,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         isOpen={planPreviewOpen}
         plan={planPreview}
         loading={planLoading}
+        handEditedIds={handEditedIds}
         onConfirm={(checked) => void applyPlanPreview(checked)}
         onMarkOutside={markPeriodOutside}
         onCancel={() => {
@@ -4249,7 +4374,7 @@ function IndexAllModal({
       <div className="p-4 space-y-3">
         <p className="text-xs text-slate-400">
           Ett steg i varje avtals premietrappa med samma procent. Nuvarande summa {formatKr(annualSum)}/år
-          {preview != null ? `, blir ${formatKr(preview)}/år` : ''}. Avtal som redan har en indexering på eller efter datumet hoppas över. Indexeringen träder i kraft på fakturorna först när du sedan klickar "Planera fakturor" och uppdaterar de planerade fakturorna. Skickade fakturor rörs aldrig.
+          {preview != null ? `, blir ${formatKr(preview)}/år` : ''}. Avtal som redan har en indexering på eller efter datumet hoppas över. Utkasten räknas om direkt; utkast som är ändrade för hand lämnas och syns i beskedet. Skickade fakturor rörs aldrig.
         </p>
         <div className="space-y-1.5">
           <label className="flex items-start gap-2 text-xs text-slate-300 cursor-pointer select-none">
@@ -4652,6 +4777,8 @@ interface PaperProps {
   /** § 6: kundens faktureringsläge och fakturaplanens rader för avtalet */
   invoiceMode?: 'per_contract' | 'consolidated'
   planEntries?: PremiumPlanEntry[]
+  /** Utkast som är ändrade för hand (märks i § 6.3) */
+  handEditedIds?: ReadonlySet<string>
   onLinkFortnox?: (period: { periodStart: string; periodEnd: string; expectedSubtotal: number | null; kind?: string }) => void
   /** § 5: byt faktureringsläge på en tjänsterad */
   onChangeLineModel?: (item: CaseBillingItemWithRelations, model: 'premium' | 'per_year' | 'per_month' | 'per_round') => Promise<void>
@@ -4751,6 +4878,7 @@ function PaperContract({
   onRefFocusHandled,
   invoiceMode,
   planEntries,
+  handEditedIds,
   onLinkFortnox,
   onSaveRenewal,
   onExerciseOption,
@@ -5461,6 +5589,7 @@ function PaperContract({
           onAddPremiumEvent={onAddPremiumEvent}
           invoiceMode={invoiceMode}
           planEntries={planEntries}
+          handEditedIds={handEditedIds}
           onLinkFortnox={onLinkFortnox}
           onOpenSettings={onOpenSettings ? () => onOpenSettings('fakturering') : undefined}
           adhocGrouping={isAvrop ? adhocGroupingOf((customerById.get(contract.customer_id ?? '') ?? root).adhoc_invoice_grouping) : undefined}

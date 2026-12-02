@@ -101,6 +101,10 @@
     // (generate-continuing-contracts, contractInvoiceRows textraden)
     "src/shared/contractIndexation.ts",
     "src/shared/contractIndexLoader.ts",
+    // Utkasten i fas: signaturen, beslutet och rutinen (nattjobbet, aviseringsjobbet)
+    "src/shared/draftSignature.ts",
+    "src/shared/contractDraftSync.ts",
+    "src/shared/contractDraftSyncRunner.ts",
     // Aviseringsmejlet före prisjusteringen (api/cron/contract-index-notice)
     "src/shared/contractIndexNotice.ts"
 

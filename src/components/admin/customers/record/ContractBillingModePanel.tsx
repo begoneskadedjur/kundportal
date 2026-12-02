@@ -209,8 +209,8 @@ export default function ContractBillingModePanel({ contract, archived, canApprov
         mode === 'start_day'
           ? reverify && !anchorChanged
             ? 'Avtalsdagen är markerad som kontrollerad.'
-            : 'Avtalsåret följer nu avtalsdagen. Kör Planera fakturor för att flytta utkasten.'
-          : 'Avtalsåret börjar den 1:a igen. Kör Planera fakturor för att flytta utkasten.'
+            : 'Avtalsåret följer nu avtalsdagen. Kontrollera fakturorna för att flytta utkasten.'
+          : 'Avtalsåret börjar den 1:a igen. Kontrollera fakturorna för att flytta utkasten.'
       )
       setSavedHint(anchorChanged)
       setReverify(false)
@@ -440,9 +440,9 @@ export default function ContractBillingModePanel({ contract, archived, canApprov
       {savedHint && onOpenPlan && (
         <div className="flex items-center gap-2 text-[12px] text-slate-300">
           <Dot tone="warn" />
-          <span className="flex-1">Utkasten ändras först när fakturorna planeras om.</span>
+          <span className="flex-1">Utkasten flyttas först när du kontrollerar fakturorna och applicerar planen.</span>
           <button type="button" className={PRIMARY_BTN} onClick={onOpenPlan}>
-            Planera fakturor
+            Kontrollera fakturorna
           </button>
         </div>
       )}

@@ -48,7 +48,7 @@ export default function PlannedInvoicePreviewModal({ entry, customerName, contra
       footer={
         <div className="flex items-center justify-between gap-3 px-4 py-2.5">
           <span className="text-xs text-slate-500">
-            Skapas som utkast av Planera fakturor i avtalskartan, eller automatiskt {formatDateSv(p.invoiceDate)}.
+            Skapas automatiskt som utkast {formatDateSv(p.invoiceDate)}.
           </span>
           <Button variant="secondary" size="sm" onClick={onClose}>
             Stäng

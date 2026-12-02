@@ -137,7 +137,7 @@ export function computeCompleteness(input: CompletenessInput): CompletenessResul
     { key: 'premium', label: 'Årspremie', ok: hasPremium, vital: true, group: 'fakturering', paragraph: '§ 6', hint: 'Årspremien är grunden för fakturaplanen och marginalen.' },
     { key: 'billing', label: 'Faktureringsvillkor', ok: hasBillingTerms, vital: true, group: 'fakturering', paragraph: '§ 6', hint: 'Frekvens och ankarmånad avgör när fakturorna skapas.' },
     { key: 'frequency_check', label: 'Kontrollera faktureringsintervall', ok: !frequencyUnchecked, vital: false, group: 'fakturering', paragraph: '§ 6', hint: 'Intervallet kom från kundkortet när avtalet skapades. Stäm av mot avtalet och Fortnox och spara § 6.' },
-    { key: 'plan', label: 'Fakturaplan', ok: hasPlan, vital: true, group: 'fakturering', paragraph: '§ 6', hint: 'Klicka Planera fakturor så nästa period ligger som utkast i portalen.' },
+    { key: 'plan', label: 'Fakturaplan', ok: hasPlan, vital: true, group: 'fakturering', paragraph: '§ 6', hint: 'Kontrollera fakturorna så nästa period ligger som utkast i portalen.' },
     { key: 'followup', label: 'Besöksfrekvens', ok: hasFollowup, vital: true, group: 'uppfoljning', paragraph: '§ 3', hint: 'Antal besök per år är facit vid schemaläggning och uppföljning.' },
     { key: 'schedule', label: unitsWithoutSchedule === 1 ? 'En enhet saknar schema' : `${unitsWithoutSchedule} enheter saknar schema`, ok: unitsWithoutSchedule === 0, vital: true, group: 'uppfoljning', paragraph: '§ 3', hint: 'Skapa schemat ur § 3 i panelen så besöken finns i kalendern och teknikern ser dem.' },
     { key: 'term', label: 'Löptid och uppsägningstid', ok: hasTerm, vital: true, group: 'loptid', paragraph: '§ 8', hint: 'Startdatum och uppsägningstid styr bevakningen och när avtalet kan sägas upp.' },
@@ -161,7 +161,7 @@ export function computeCompleteness(input: CompletenessInput): CompletenessResul
       paragraph: '§ 6',
       hint:
         fortnoxUnlinked > 0
-          ? 'Planera fakturor kopplar utkastet till fakturan som redan finns i Fortnox, så att ingen dubblett skickas.'
+          ? 'Kontrollera fakturorna: där kopplas utkastet till fakturan som redan finns i Fortnox, så att ingen dubblett skickas.'
           : 'Koppla Fortnox-fakturan om perioden fakturerats utanför portalen.',
     },
     { key: 'refs', label: unitsWithoutCode === 1 ? 'Kod saknas på en enhet' : `Kod saknas på ${unitsWithoutCode} enheter`, ok: unitsWithoutCode === 0 || coveredUnits.length === 0, vital: false, group: 'referenser', paragraph: '§ 7', hint: 'Enhetens kod blir Er referens på fakturan. Saknas den anger beställaren kod på ärendet.' },

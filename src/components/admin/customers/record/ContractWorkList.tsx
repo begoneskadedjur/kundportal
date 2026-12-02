@@ -259,7 +259,7 @@ export default function ContractWorkList(p: Props) {
                 )}
                 {r.kind === 'gap_invoice' && (
                   <button type="button" className={PRIMARY_BTN} onClick={p.onOpenPlan}>
-                    Planera fakturor
+                    Kontrollera fakturorna
                   </button>
                 )}
                 {r.kind === 'anchor_verify' && r.contractId && (
@@ -314,7 +314,7 @@ export default function ContractWorkList(p: Props) {
         <CoverageDecisionModal
           title="Fakturera igen"
           item={action.item}
-          intro={`Dagarna ${action.item.period_from} t.o.m. ${action.item.period_to} blir obetalda igen. Planera fakturor tar med dem på nästa faktura.`}
+          intro={`Dagarna ${action.item.period_from} t.o.m. ${action.item.period_to} blir obetalda igen. Kontrollera fakturorna så kommer de med på nästa faktura.`}
           noteLabel="Kommentar (valfri)"
           noteOptional
           confirmLabel="Fakturera igen"

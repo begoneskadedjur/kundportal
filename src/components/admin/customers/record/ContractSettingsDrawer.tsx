@@ -138,6 +138,8 @@ export interface ContractSettingsDrawerProps {
   annualInForce: number | null
   invoiceMode: 'per_contract' | 'consolidated'
   planEntries: PremiumPlanEntry[]
+  /** Utkast som är ändrade för hand (märks i nästa faktura) */
+  handEditedIds?: ReadonlySet<string>
   onLinkFortnox?: (period: { periodStart: string; periodEnd: string; expectedSubtotal: number | null; kind?: string }) => void
   onSavePremium?: (input: { annualValue: number | null; billingFrequency: string | null; billingAnchorMonth: number | null }) => Promise<void>
   onConfirmPremium?: () => Promise<void>
@@ -871,7 +873,7 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
               </div>
             )}
             <div className="pb-3.5 mb-3.5 border-b border-slate-700">
-              <ContractIndexSettingsPanel contract={contract} status={indexStatus} archived={archived} />
+              <ContractIndexSettingsPanel contract={contract} status={indexStatus} archived={archived} onSaved={p.onBillingModeChanged} />
             </div>
             <ContractPremiumSection
               contract={contract}
@@ -882,6 +884,7 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
               mode="settings"
               invoiceMode={p.invoiceMode}
               planEntries={p.planEntries}
+              handEditedIds={p.handEditedIds}
               onLinkFortnox={p.onLinkFortnox}
               onSavePremium={p.onSavePremium}
               onConfirmPremium={p.onConfirmPremium}

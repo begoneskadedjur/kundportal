@@ -7,7 +7,30 @@
 import { resolvePremiumShares, allocateByShares } from './premiumShares'
 import type { EquipmentLine, PlannedPeriod, PremiumStep } from './contractPlanner'
 import { gapRowName, GAP_INVOICE_NOTE, isV2Row, v2AddonRowName } from './addonPlanV2'
-import { exactPreviousPeriodStart, premiumStepNotes, priceNoteBelongsToPeriod } from './contractIndexation'
+import { exactPreviousPeriodStart, premiumStepNotes, priceNoteBelongsToPeriod, type AddonUpliftRow } from './contractIndexation'
+import type { EquipmentPriceHistory } from './contractPlanner'
+
+/** Prisets historik för en § 6-rad ur loggen (tomt objekt utan uppräkning). */
+function priceHistoryFor(
+  s: { id: string; billing_model: string | null },
+  uplifts: ReadonlyArray<AddonUpliftRow> | undefined
+): { price_history?: EquipmentPriceHistory[] } {
+  const list = (uplifts ?? []).filter((u) => u.target_kind === 'line' && u.target_id === s.id && u.old_price != null)
+  if (list.length === 0) return {}
+  const monthly = s.billing_model === 'per_month'
+  return {
+    price_history: list
+      .map((u) => {
+        const old = Number(u.old_price)
+        return {
+          before: String(u.effective_from).slice(0, 10),
+          unit_price_annual: monthly ? old * 12 : old,
+          unit_price_month: monthly ? old : old / 12,
+        }
+      })
+      .sort((a, b) => a.before.localeCompare(b.before)),
+  }
+}
 
 export interface ContractServiceItem {
   case_billing_item_id: string
@@ -64,6 +87,11 @@ export interface ContractRowSources {
   snapIndexSteps?: boolean
   /** Exakt avtalsdag: avtalets startdag, för föregående periodstart (textradens period) */
   exactStartDate?: string | null
+  /**
+   * Automatiska indexsteg som räknade upp tilläggen (apply_auto_index_step):
+   * samma textrad som premiefakturan på tilläggsfakturan vars period börjar på steget.
+   */
+  addonIndexNotes?: Array<{ effective_from: string; text: string }>
   label: string | null
   diaryNumber: string | null
 }
@@ -150,7 +178,21 @@ export function contractSourcesFromRows(
   contract: ContractSourceContract | null | undefined,
   steps: ContractSourceStepRow[],
   items: ContractSourceItemRow[],
-  ledger: ContractSourceLedgerRow[]
+  ledger: ContractSourceLedgerRow[],
+  opts: {
+    /**
+     * Avtalsdagar där ett automatiskt indexsteg räknade upp tilläggen
+     * (contract_index_addon_uplifts, eller steget i minnet). Ger textraden på
+     * tilläggsfakturan. Utan den: ingen textrad på tilläggsfakturor.
+     */
+    addonIndexDays?: ReadonlyArray<string>
+    /**
+     * Uppräknade tilläggsrader (contract_index_addon_uplifts, target_kind
+     * line, eller steget i minnet): perioder som börjar före avtalsdagen
+     * prissätts med priset före uppräkningen (EquipmentLine.price_history).
+     */
+    addonUplifts?: ReadonlyArray<AddonUpliftRow>
+  } = {}
 ): ContractSourcesData {
   // Stationerna bakom varje § 6-rad (enhet + stationstyp), fryses på fakturaraden
   const stationIdsByRow = new Map<string, string[]>()
@@ -194,6 +236,8 @@ export function contractSourcesFromRows(
       station_type_id: s.station_type_id ?? null,
       // Bara när raden har en grupp: dumparna för rader utan grupp är oförändrade
       ...(s.addon_billing_group_id ? { billing_group_id: s.addon_billing_group_id } : {}),
+      // Bara när raden räknats upp: dumparna för övriga rader är oförändrade
+      ...priceHistoryFor(s, opts.addonUplifts),
     }))
   return {
     steps: steps.map((s) => ({ effective_from: s.effective_from, annual_value: Number(s.annual_value), event_type: s.event_type ?? null })),
@@ -201,6 +245,19 @@ export function contractSourcesFromRows(
       .filter((s) => s.event_type === 'addition' && !!s.note)
       .map((s) => ({ effective_from: s.effective_from, note: s.note as string })),
     priceNotes: premiumStepNotes(steps),
+    ...(opts.addonIndexDays && opts.addonIndexDays.length > 0
+      ? {
+          addonIndexNotes: steps
+            .filter(
+              (s) =>
+                s.event_type === 'indexation' &&
+                s.source === 'auto_index' &&
+                !!s.note &&
+                opts.addonIndexDays!.includes(String(s.effective_from).slice(0, 10))
+            )
+            .map((s) => ({ effective_from: String(s.effective_from).slice(0, 10), text: String(s.note).trim().slice(0, 200) })),
+        }
+      : {}),
     premiumItems,
     equipment,
     snapIndexSteps: contract?.billing_anchor_mode === 'start_day' && !!contract?.contract_start_date,
@@ -278,6 +335,24 @@ export function buildContractInvoiceRows(contractId: string, sources: ContractRo
         discount_percent: 0,
         station_ids: v2 ? (eq.station_ids ?? null) : (sources.equipment.find((e) => e.id === eq.source_id)?.station_ids ?? null),
       })
+    }
+    // Tilläggen följer indexet: samma textrad som premiefakturan på
+    // tilläggsfakturan vars period börjar på steget
+    if (rows.length > 0) {
+      for (const n of sources.addonIndexNotes ?? []) {
+        if (!priceNoteBelongsToPeriod(n.effective_from, planned)) continue
+        rows.push({
+          contract_id: contractId,
+          line_kind: 'index_note',
+          article_code: null,
+          article_name: n.text,
+          quantity: 0,
+          unit_price: 0,
+          total_price: 0,
+          vat_rate: 25,
+          discount_percent: 0,
+        })
+      }
     }
     return rows
   }

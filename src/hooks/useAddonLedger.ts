@@ -5,7 +5,7 @@
 
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { computeAddonLedger, type AddonLedger, type LedgerStationInput } from '../shared/addonLedger'
+import { computeAddonLedger, type AddonLedger, type LedgerPriceChange, type LedgerStationInput } from '../shared/addonLedger'
 
 export function useAddonLedger(
   contract: { id: string; contract_end_date?: string | null; option_until?: string | null } | null,
@@ -27,13 +27,21 @@ export function useAddonLedger(
     ;(async () => {
       // p_include_labour: arbetstiden för att hantera tilläggen, en rad per enhet
       const { data, error } = await supabase.rpc('contract_addon_ledger', { p_contract_id: contractId, p_include_labour: true })
+      // Uppräkningar av stationernas årspris (automatiska indexsteg): intäkten
+      // före avtalsdagen räknas på priset som gällde då. Tom före migrationen.
+      const { data: uplifts } = await supabase
+        .from('contract_index_addon_uplifts')
+        .select('target_id, target_kind, effective_from, old_price, new_price')
+        .eq('contract_id', contractId)
+        .in('target_kind', ['outdoor_station', 'indoor_station'])
       if (cancelled) return
       if (error) {
         console.warn('[useAddonLedger]', error.message)
         setLedger(null)
       } else {
         const rows = (data ?? []) as LedgerStationInput[]
-        setLedger(rows.length > 0 ? computeAddonLedger(rows, { contractEnd, optionEnd }) : null)
+        const priceChanges = (uplifts ?? []) as LedgerPriceChange[]
+        setLedger(rows.length > 0 ? computeAddonLedger(rows, { contractEnd, optionEnd, priceChanges }) : null)
       }
       setLoading(false)
     })()

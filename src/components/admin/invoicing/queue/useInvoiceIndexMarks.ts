@@ -8,17 +8,26 @@
 // Procenten tas ur textraden som planeraren skriver under premieraden:
 // "Indexuppräkning 3,6 % enligt ..." eller "Prisjustering 4,5 % från ...".
 // Andra textrader ("Avser: ...", "ingår i avtalet") räknas inte.
+// Därefter, i ett andra steg som inte håller upp lägena, om utkastet väntar på
+// index (ContractIndexService.getWaitingForIndex) och om det är ändrat för hand
+// (ContractDraftSync.getHandEditedFlags). Båda läser i block om 100 fakturor.
 
 import { useEffect, useState } from 'react'
 import { supabase } from '../../../../lib/supabase'
 import { fetchAllRows } from '../../../../lib/fetchAllRows'
 import { indexModeKey, type IndexMode, type IndexModeKey } from '../../../../shared/contractIndexation'
+import { ContractIndexService } from '../../../../services/contractIndexService'
+import { ContractDraftSync } from '../../../../services/contractDraftSync'
 
 export interface InvoiceIndexMark {
   /** Lägena för fakturans avtal, utan dubbletter */
   modes: IndexModeKey[]
   /** Prisjusteringens procent på fakturan, null om fakturan inte bär någon */
   percent: number | null
+  /** Utkastet väntar på index (avtalet följer AKI, indexvärdet för avtalsdagen saknas) */
+  waitingForIndex: boolean
+  /** Utkastet är ändrat för hand och räknas inte om automatiskt. Utan signatur ('unknown') räknas det inte som ändrat. */
+  handEdited: boolean
 }
 
 interface InvoiceLike {
@@ -106,9 +115,31 @@ export function useInvoiceIndexMarks(invoices: ReadonlyArray<InvoiceLike>): Map<
       for (const inv of invoices) {
         const cids = contractsBy.get(inv.id) ?? []
         const modes = modesOk && cids.length > 0 ? [...new Set(cids.map((c) => indexModeKey(modeById.get(c) ?? null)))] : []
-        out.set(inv.id, { modes, percent: percentBy.get(inv.id) ?? null })
+        out.set(inv.id, { modes, percent: percentBy.get(inv.id) ?? null, waitingForIndex: false, handEdited: false })
       }
       setMarks(out)
+
+      // Steg två: väntar på index och ändrat för hand, i klump. Ett fel här tar inte bort lägena.
+      const [waiting, edited] = await Promise.all([
+        ContractIndexService.getWaitingForIndex(ids).catch((err) => {
+          console.warn('[Fakturering] Kunde inte läsa vilka utkast som väntar på index:', err)
+          return null
+        }),
+        ContractDraftSync.getHandEditedFlags(ids).catch((err) => {
+          console.warn('[Fakturering] Kunde inte läsa vilka utkast som är ändrade för hand:', err)
+          return null
+        }),
+      ])
+      if (!alive || (!waiting && !edited)) return
+      const next = new Map<string, InvoiceIndexMark>()
+      for (const [id, mark] of out) {
+        next.set(id, {
+          ...mark,
+          waitingForIndex: waiting?.get(id)?.waiting === true,
+          handEdited: edited?.get(id) === 'hand_edited',
+        })
+      }
+      setMarks(next)
     }
     run()
     return () => {

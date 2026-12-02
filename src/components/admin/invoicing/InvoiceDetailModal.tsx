@@ -59,6 +59,7 @@ import CaseModalSection from '../../shared/CaseModalSection'
 import InvoiceStatusStepper from '../../shared/InvoiceStatusStepper'
 import InvoicePulseRow from './InvoicePulseRow'
 import EarlySendDialog, { type EarlySendItem } from './queue/EarlySendDialog'
+import WaitingForIndexDialog from './queue/WaitingForIndexDialog'
 import { earlySendCheck, frequencyFromPeriod, invoiceSchedule, swedishDay } from '../../../shared/invoiceSchedule'
 import InvoiceDeliveryPanel from './InvoiceDeliveryPanel'
 import { InvoiceDeliveryError } from '../../../services/invoiceDeliveryService'
@@ -96,6 +97,7 @@ import {
   ContractInvoicePriceConfirm,
   ContractInvoicePricePanel,
   ContractPriceAdjustmentBlock,
+  HandEditedNote,
 } from './ContractInvoicePriceEditor'
 import type { CaseType } from '../../../types/communication'
 import type { CasePreparationWithDetails } from '../../../types/casePreparations'
@@ -193,6 +195,11 @@ export default function InvoiceDetailModal({
   const [fortnoxCandidates, setFortnoxCandidates] = useState<{
     kind: 'multiple' | 'inactive-only'
     candidates: FortnoxMirrorHit[]
+  } | null>(null)
+  // Skapa utkast i Fortnox svarade att avtalsfakturan väntar på index (WaitingForIndexDialog)
+  const [waitingIndexSend, setWaitingIndexSend] = useState<{
+    contractDay: string | null
+    opts: { chosenCustomerNumber?: string; reactivate?: boolean; forceNew?: boolean }
   } | null>(null)
   const [syncing, setSyncing] = useState(false)
   const [editingDueDate, setEditingDueDate] = useState(false)
@@ -796,8 +803,10 @@ export default function InvoiceDetailModal({
     chosenCustomerNumber?: string
     reactivate?: boolean
     forceNew?: boolean
+    allowWaitingForIndex?: boolean
   } = {}) => {
     if (!invoice) return
+    setWaitingIndexSend(null)
     setSendingToFortnox(true)
     try {
       const result = await sendInvoiceToFortnox(invoice.id, {
@@ -824,6 +833,11 @@ export default function InvoiceDetailModal({
       })
       if (result.status === 'candidates') {
         setFortnoxCandidates({ kind: result.kind, candidates: result.candidates })
+        return
+      }
+      // Avtalsfakturan väntar på index: fråga först, Skicka ändå skickar igen med samma val
+      if (result.status === 'waiting_for_index') {
+        setWaitingIndexSend({ contractDay: result.contractDay, opts })
         return
       }
       if (result.status === 'created') {
@@ -1563,6 +1577,8 @@ export default function InvoiceDetailModal({
                       </tbody>
                     </table>
                   </div>
+                  {/* Avtalsutkast ändrat för hand: räknas inte om automatiskt */}
+                  <HandEditedNote show={invoice.invoice_type === 'contract' && priceAdjustment.handEdited} />
                 </div>
 
                 {/* Tillägg utöver avtalet — samma tidslinje som ärendets Ekonomi-flik */}
@@ -2208,6 +2224,18 @@ export default function InvoiceDetailModal({
 
       {/* Avtalsfakturans prisändring: andra steget innan något sparas */}
       <ContractInvoicePriceConfirm edit={contractPriceEdit} infos={priceAdjustment.infos} />
+
+      {/* Avtalsfakturan väntar på index: Vänta eller Skicka ändå */}
+      <WaitingForIndexDialog
+        open={!!waitingIndexSend}
+        contractDay={waitingIndexSend?.contractDay ?? null}
+        onWait={() => setWaitingIndexSend(null)}
+        onSendAnyway={() => {
+          const opts = waitingIndexSend?.opts ?? {}
+          setWaitingIndexSend(null)
+          handleSendToFortnox({ ...opts, allowWaitingForIndex: true })
+        }}
+      />
 
       {/* Varning vid för tidig sändning till Fortnox */}
       <EarlySendDialog

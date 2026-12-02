@@ -48,6 +48,7 @@ const m = vi.hoisted(() => ({
   createInvoice: vi.fn(),
   createTaxReduction: vi.fn(),
   refresh: vi.fn(),
+  waiting: vi.fn(),
   resolveNumber: vi.fn(),
   allocate: vi.fn(),
   getOrCreateCaseCustomer: vi.fn(),
@@ -79,6 +80,9 @@ vi.mock('./fortnoxService', async () => {
 })
 vi.mock('./contractInvoiceGenerator', () => ({
   ContractInvoiceGenerator: { refreshContractInvoiceBeforeSend: m.refresh },
+}))
+vi.mock('./contractIndexService', () => ({
+  ContractIndexService: { isInvoiceWaitingForIndex: m.waiting },
 }))
 vi.mock('../utils/fortnoxCustomerResolver', () => ({ resolveFortnoxCustomerNumber: m.resolveNumber }))
 vi.mock('./fortnoxMirrorService', () => ({ FortnoxMirrorService: { allocateCustomer: m.allocate } }))
@@ -165,6 +169,7 @@ beforeEach(() => {
   for (const fn of Object.values(m)) fn.mockReset()
   m.premium.mockResolvedValue([])
   m.refresh.mockResolvedValue({ changed: false, splitAddonRows: false, items: [] })
+  m.waiting.mockResolvedValue({ invoiceId: 'inv-contract', waiting: false, contractIds: [], contractDay: null, reason: null })
   m.deliveryFor.mockResolvedValue({ evaluation: { ok: true }, owner: { id: 'owner', invoice_delivery_method: 'email', billing_reference: null } })
   m.findOrCreateCustomer.mockImplementation(async (c: { customer_number: number }) => String(c.customer_number))
   m.ensureArticles.mockResolvedValue(undefined)
@@ -251,6 +256,50 @@ describe('sendInvoiceToFortnox, avtalsfaktura', () => {
     expect(n.error).toHaveBeenCalledWith(expect.any(String), { duration: 10000 })
     expect(m.createInvoice).not.toHaveBeenCalled()
     expect(m.findOrCreateCustomer).not.toHaveBeenCalled()
+  })
+
+  it('väntar fakturan på index skickas inget, inte heller Fortnox-kortet', async () => {
+    m.getInvoice.mockResolvedValue(structuredClone(contractInvoice))
+    m.waiting.mockResolvedValue({ invoiceId: 'inv-contract', waiting: true, contractIds: ['contract-1'], contractDay: '2027-01-01', reason: 'Väntar på AKI för augusti 2026' })
+
+    const result = await sendInvoiceToFortnox('inv-contract')
+
+    expect(result).toEqual({
+      status: 'waiting_for_index',
+      message: 'Fakturan väntar på index för avtalsdagen 2027-01-01. Väntar på AKI för augusti 2026',
+      contractDay: '2027-01-01',
+    })
+    expect(m.findOrCreateCustomer).not.toHaveBeenCalled()
+    expect(m.ensureArticles).not.toHaveBeenCalled()
+    expect(m.createInvoice).not.toHaveBeenCalled()
+  })
+
+  it('allowWaitingForIndex skickar ändå', async () => {
+    m.getInvoice.mockResolvedValue(structuredClone(contractInvoice))
+    m.resolveNumber.mockResolvedValue(5004)
+    db.list.contracts = [{ id: 'contract-1', diary_number: null, account_manager_name: null, begone_employee_name: null }]
+    m.waiting.mockResolvedValue({ invoiceId: 'inv-contract', waiting: true, contractIds: ['contract-1'], contractDay: '2027-01-01', reason: 'x' })
+
+    const result = await sendInvoiceToFortnox('inv-contract', { allowWaitingForIndex: true })
+
+    expect(result.status).toBe('created')
+    expect(m.waiting).not.toHaveBeenCalled()
+  })
+
+  it('handändrat utkast skickas som det är och det sägs', async () => {
+    m.getInvoice.mockResolvedValue(structuredClone(contractInvoice))
+    m.resolveNumber.mockResolvedValue(5004)
+    db.list.contracts = [{ id: 'contract-1', diary_number: null, account_manager_name: null, begone_employee_name: null }]
+    m.refresh.mockResolvedValue({ changed: false, splitAddonRows: false, items: [], handEdited: true, action: 'hand_edited' })
+    const n = notify()
+
+    const result = await sendInvoiceToFortnox('inv-contract', { notify: n })
+
+    expect(result.status).toBe('created')
+    expect(n.info).toHaveBeenCalledWith('Fakturan är ändrad för hand och skickas som den är.', { icon: 'ℹ️' })
+    expect(m.createInvoice.mock.calls[0][0].InvoiceRows).toEqual([
+      { ArticleNumber: 'AVT-PREMIE', Description: 'Årspremie skadedjursavtal', DeliveredQuantity: 1, Price: 12000, VAT: 25 },
+    ])
   })
 
   it('skickar aldrig en faktura som redan finns i Fortnox', async () => {
