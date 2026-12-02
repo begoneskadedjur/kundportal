@@ -18,6 +18,16 @@
 //   räknas hela saldot som kundens skuld igen.
 // - Vanliga fakturor beter sig exakt som förut: paid före overdue före sent
 //   före booked, med samma skyddslistor.
+//
+// Beslut 2026-12-02 (krediterade fakturor):
+// - En faktura som krediteras i sin helhet i Fortnox får Balance 0 och ett
+//   FinalPayDate, men är inte betald. Har fakturan en kreditreferens
+//   (CreditInvoiceReference) och är inte själv en kreditfaktura (Credit), och
+//   täcker kreditfakturans belopp (creditInvoiceTotal, negativt) hela
+//   fakturans Total med 1 kr tolerans, blir den 'cancelled' med samma
+//   skyddslista som makulering. Kontrollen görs före betald-grenen.
+// - Delkredit, eller när anroparen inte skickar creditInvoiceTotal, beter sig
+//   exakt som förut.
 
 export type FortnoxSyncTarget = 'paid' | 'overdue' | 'sent' | 'booked' | 'cancelled'
 
@@ -29,6 +39,11 @@ export interface FortnoxInvoiceSnapshot {
   FinalPayDate?: string | null
   DueDate?: string | null
   TaxReduction?: number | string | null
+  /** Kreditfakturans dokumentnummer, 0 eller "0" om ingen */
+  CreditInvoiceReference?: number | string | null
+  /** true om fakturan själv är en kreditfaktura (kan komma som sträng) */
+  Credit?: boolean | string | null
+  Total?: number | string | null
 }
 
 export interface FortnoxSyncDecision {
@@ -71,9 +86,23 @@ function roundOre(n: number): number {
   return Math.round(n * 100) / 100
 }
 
+/**
+ * Kreditfakturans dokumentnummer om fakturan har en kreditreferens och inte
+ * själv är en kreditfaktura, annars null. Anroparen hämtar då kreditfakturan
+ * och skickar dess Total som creditInvoiceTotal.
+ */
+export function fortnoxCreditReference(invoice: FortnoxInvoiceSnapshot): string | null {
+  if (invoice.Credit === true || String(invoice.Credit).toLowerCase() === 'true') return null
+  const ref = invoice.CreditInvoiceReference
+  if (ref === null || ref === undefined) return null
+  const s = String(ref).trim()
+  if (s === '' || s === '0') return null
+  return s
+}
+
 export function decideFortnoxInvoiceSync(
   invoice: FortnoxInvoiceSnapshot,
-  options: { now?: Date; rotRutClaimStatus?: string | null } = {},
+  options: { now?: Date; rotRutClaimStatus?: string | null; creditInvoiceTotal?: number | null } = {},
 ): FortnoxSyncDecision {
   const nowDate = options.now ?? new Date()
   const now = nowDate.toISOString()
@@ -92,6 +121,19 @@ export function decideFortnoxInvoiceSync(
   const base = { timestamp: now, balanceDue, dueDate, taxReduction, customerDebt, rotRutCustomerPaid }
 
   if (invoice.Cancelled === true) {
+    return { ...base, status: 'cancelled', protectedStatuses: PROTECTED_BY_TARGET.cancelled }
+  }
+
+  // Helkrediterad i Fortnox: Balance 0 och FinalPayDate betyder inte betald
+  const creditTotal = toNumber(options.creditInvoiceTotal)
+  const invoiceTotal = toNumber(invoice.Total)
+  const isFullyCredited =
+    fortnoxCreditReference(invoice) !== null &&
+    creditTotal !== null &&
+    invoiceTotal !== null &&
+    invoiceTotal > 0 &&
+    Math.abs(creditTotal) + 1 >= invoiceTotal
+  if (isFullyCredited) {
     return { ...base, status: 'cancelled', protectedStatuses: PROTECTED_BY_TARGET.cancelled }
   }
 

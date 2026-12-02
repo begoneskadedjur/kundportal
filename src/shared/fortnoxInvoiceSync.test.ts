@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import {
   decideFortnoxInvoiceSync,
+  fortnoxCreditReference,
   fortnoxMirrorFields,
   isRotRutAwaitingTaxAgency,
   toPostgrestInList,
@@ -69,6 +70,58 @@ describe('decideFortnoxInvoiceSync: makulerade', () => {
     )
     expect(d.status).toBe('cancelled')
     expect(d.protectedStatuses).toEqual(['paid', 'cancelled'])
+  })
+})
+
+describe('decideFortnoxInvoiceSync: krediterade', () => {
+  const krediterad = {
+    Sent: true,
+    Booked: true,
+    Balance: 0,
+    FinalPayDate: '2026-11-20',
+    DueDate: '2026-11-30',
+    Total: 5000,
+    CreditInvoiceReference: '1201',
+    Credit: 'false',
+  }
+
+  it('helkrediterad: kreditfakturan täcker hela beloppet ger cancelled, inte paid', () => {
+    const d = decideFortnoxInvoiceSync(krediterad, { now: NOW, creditInvoiceTotal: -5000 })
+    expect(d.status).toBe('cancelled')
+    expect(d.protectedStatuses).toEqual(['paid', 'cancelled'])
+  })
+
+  it('helkrediterad inom 1 kr tolerans (öresavrundning) ger cancelled', () => {
+    const d = decideFortnoxInvoiceSync({ ...krediterad, Total: 4999.6 }, { now: NOW, creditInvoiceTotal: -4999 })
+    expect(d.status).toBe('cancelled')
+  })
+
+  it('delkrediterad beter sig som förut', () => {
+    const d = decideFortnoxInvoiceSync(krediterad, { now: NOW, creditInvoiceTotal: -2000 })
+    expect(d.status).toBe('paid')
+    expect(d.timestamp).toBe(new Date('2026-11-20').toISOString())
+  })
+
+  it('kreditfakturan själv påverkas inte', () => {
+    const d = decideFortnoxInvoiceSync(
+      { ...krediterad, Total: -5000, CreditInvoiceReference: '1200', Credit: 'true' },
+      { now: NOW, creditInvoiceTotal: -5000 },
+    )
+    expect(d.status).toBe('paid')
+    expect(fortnoxCreditReference({ Credit: true, CreditInvoiceReference: 1200 })).toBeNull()
+  })
+
+  it('utan option ingen ändring', () => {
+    const d = decideFortnoxInvoiceSync(krediterad, { now: NOW })
+    expect(d.status).toBe('paid')
+  })
+
+  it('kreditreferens 0 eller "0" räknas som ingen referens', () => {
+    expect(fortnoxCreditReference({ CreditInvoiceReference: 0 })).toBeNull()
+    expect(fortnoxCreditReference({ CreditInvoiceReference: '0' })).toBeNull()
+    expect(fortnoxCreditReference({ CreditInvoiceReference: '1201', Credit: false })).toBe('1201')
+    const d = decideFortnoxInvoiceSync({ ...krediterad, CreditInvoiceReference: 0 }, { now: NOW, creditInvoiceTotal: -5000 })
+    expect(d.status).toBe('paid')
   })
 })
 

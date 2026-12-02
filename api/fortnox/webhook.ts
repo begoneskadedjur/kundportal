@@ -8,6 +8,7 @@ import { getValidAccessToken } from './refresh'
 import { markMirrorMissing, upsertMirrorFromFortnoxCustomer } from '../_lib/fortnoxCustomerMirror'
 import {
   decideFortnoxInvoiceSync,
+  fortnoxCreditReference,
   fortnoxMirrorFields,
   toPostgrestInList,
   type FortnoxInvoiceSnapshot,
@@ -112,9 +113,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .map((r) => r.rot_rut_claim_status)
       .find((s) => !!s) ?? null
 
+    // Krediterad faktura: hämta kreditfakturans belopp så att en helkrediterad
+    // faktura blir cancelled i stället för paid. Fel här loggas, synken fortsätter.
+    let creditInvoiceTotal: number | null = null
+    const creditReference = fortnoxCreditReference(invoice)
+    if (creditReference) {
+      try {
+        const creditRes = await fetch(`${FORTNOX_API}/invoices/${encodeURIComponent(creditReference)}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+        })
+        if (creditRes.ok) {
+          const creditData = await creditRes.json()
+          const total = Number(creditData?.Invoice?.Total)
+          creditInvoiceTotal = Number.isFinite(total) ? total : null
+        } else {
+          console.error(`Kunde inte hämta Fortnox-kreditfaktura ${creditReference} för ${documentNumber}: ${creditRes.status}`)
+        }
+      } catch (err: unknown) {
+        console.error(`Kunde inte hämta Fortnox-kreditfaktura ${creditReference} för ${documentNumber}:`, err instanceof Error ? err.message : err)
+      }
+    }
+
     // Samma regel som edge-funktionen fortnox-sync (src/shared/fortnoxInvoiceSync.ts):
     // paid vinner över overdue vinner över sent vinner över booked, makulerad blir cancelled
-    const decision = decideFortnoxInvoiceSync(invoice, { rotRutClaimStatus })
+    const decision = decideFortnoxInvoiceSync(invoice, { rotRutClaimStatus, creditInvoiceTotal })
     const { status: targetStatus, timestamp } = decision
 
     // Saldo, förfallodag och skattereduktion speglas alltid, oavsett

@@ -17,6 +17,7 @@
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.39.7'
 import {
   decideFortnoxInvoiceSync,
+  fortnoxCreditReference,
   fortnoxMirrorFields,
   toPostgrestInList,
   type FortnoxInvoiceSnapshot,
@@ -133,7 +134,28 @@ async function syncFortnoxInvoice(documentNumber: string, accessToken: string): 
     .map((r) => r.rot_rut_claim_status)
     .find((s) => !!s) ?? null
 
-  const decision = decideFortnoxInvoiceSync(invoice, { rotRutClaimStatus })
+  // Krediterad faktura: hämta kreditfakturans belopp så att en helkrediterad
+  // faktura blir cancelled i stället för paid. Fel här loggas, synken fortsätter.
+  let creditInvoiceTotal: number | null = null
+  const creditReference = fortnoxCreditReference(invoice)
+  if (creditReference) {
+    try {
+      const creditRes = await fetch(`${FORTNOX_API}/invoices/${encodeURIComponent(creditReference)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: 'application/json' },
+      })
+      if (creditRes.ok) {
+        const creditData = await creditRes.json()
+        const total = Number(creditData?.Invoice?.Total)
+        creditInvoiceTotal = Number.isFinite(total) ? total : null
+      } else {
+        console.error(`Kunde inte hämta Fortnox-kreditfaktura ${creditReference} för ${documentNumber}: ${creditRes.status}`)
+      }
+    } catch (err) {
+      console.error(`Kunde inte hämta Fortnox-kreditfaktura ${creditReference} för ${documentNumber}:`, err instanceof Error ? err.message : err)
+    }
+  }
+
+  const decision = decideFortnoxInvoiceSync(invoice, { rotRutClaimStatus, creditInvoiceTotal })
   const { status: targetStatus, timestamp } = decision
 
   // Saldo, förfallodag och skattereduktion speglas alltid, oavsett statusskydd:

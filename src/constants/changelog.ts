@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.135.1',
+    date: '2026-12-02',
+    title: 'Krediterade fakturor visas som makulerade',
+    items: [
+      { kind: 'buggfix', text: 'En faktura som krediteras i sin helhet i Fortnox visas nu som makulerad i portalen i stället för betald. En faktura som bara krediterats delvis visas som förut.' },
+    ],
+  },
+  {
     version: '3.135.0',
     date: '2026-12-02',
     title: 'Indexering kräver administratör, nya avtal följer AKI',
