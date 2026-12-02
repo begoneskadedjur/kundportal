@@ -18,8 +18,16 @@
 -- Värde, exklusive moms:
 --   offert       total_value. ROT/RUT-offerter från guiden (rot_rut_expected
 --                ifyllt och total_value = rot_rut_expected.totalt_inkl) sparas
---                inklusive moms och räknas om med 25 % moms. Övriga offerter
---                sparas exklusive moms (guidens price_1) och räknas inte om.
+--                inklusive moms och räknas om med 25 % moms. Mallarna Exkl
+--                Moms (Företag) och Inkl moms (Privatperson) sparar guidens
+--                price_1, som är exklusive moms, och räknas inte om. Äldre
+--                ROT/RUT-offerter (före 3.127.0) och de som gjorts direkt i
+--                Oneflow (mall med deduction_type, rot_rut_expected tomt) har
+--                inget enhetligt sparat värde: är det bokade ärendet
+--                fakturerat gäller fakturornas belopp, annars total_value.
+--   offert till avtalskund: kunden (customer_id, annars samma person- eller
+--                org.nr som ett kundkort) hade ett signerat eller aktivt
+--                avtal innan offerten skapades.
 --   avtal, år 1  annual_value, annars total_value
 --   avtal, hela  total_contract_value, annars år 1 gånger antal år ur
 --                contract_length ("3 år", "36 månader", "3"), annars ett år
@@ -87,6 +95,7 @@ begin
   -- Dokumenten med statusgrupp och värde: de kopplade och alla skapade i perioden
   dok as materialized (
     select c.id, c.type, c.customer_id, c.created_at,
+      right(regexp_replace(coalesce(c.organization_number, ''), '\D', '', 'g'), 10) as idnr,
       c.id in (select ref_id from k where typ = 'dokument') as kopplad,
       (c.created_at >= v_start and c.created_at < v_slut and c.legacy_archived_at is null
         and nullif(btrim(c.begone_employee_name), '') is not null) as i_perioden,
@@ -97,6 +106,12 @@ begin
       case when c.type = 'contract' then coalesce(c.annual_value, c.total_value, 0)
            when c.rot_rut_expected is not null and c.total_value = (c.rot_rut_expected ->> 'totalt_inkl')::numeric
              then round(c.total_value / 1.25, 2)
+           when c.type <> 'contract' and c.rot_rut_expected is null and exists (
+             select 1 from public.oneflow_templates m
+             where m.oneflow_template_id = c.template_id and m.deduction_type is not null)
+             then coalesce((select sum(i.subtotal) from public.invoices i
+                             where i.case_id = c.booked_case_id and i.status in ('booked', 'sent', 'paid', 'overdue')),
+                           c.total_value, 0)
            else coalesce(c.total_value, 0) end as ar1,
       case when c.type <> 'contract' then null
            when c.total_contract_value is not null then c.total_contract_value
@@ -133,9 +148,13 @@ begin
   d as (
     select k.wid, dok.id, dok.type, dok.grupp, dok.ar1, dok.hela, dok.created_at, dok.person,
       case when dok.type = 'contract' then 'avtal'
-           when dok.customer_id is not null and exists (
+           when exists (
              select 1 from public.contracts o
-             where o.customer_id = dok.customer_id and o.id <> dok.id
+             where o.id <> dok.id and o.created_at < dok.created_at
+               and (o.customer_id = dok.customer_id
+                    or (length(dok.idnr) = 10 and o.customer_id in (
+                      select ku.id from public.customers ku
+                      where right(regexp_replace(coalesce(ku.organization_number, ''), '\D', '', 'g'), 10) = dok.idnr)))
                and o.type = 'contract' and o.status in ('signed', 'active')) then 'offert_avtalskund'
            else 'offert_engang' end as kategori,
       coalesce(avf.summa, 0) as avtal_fakt

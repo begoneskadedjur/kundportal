@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.138.1',
+    date: '2026-12-02',
+    title: 'Rätt värde på äldre ROT-offerter i statistiken för Leads (Webb)',
+    items: [
+      { kind: 'buggfix', text: 'ROT- och RUT-offerter från före den 10 november, och de som gjorts direkt i Oneflow, visas med fakturans belopp när jobbet är fakturerat. En signerad offert stod tidigare med 0 kr.' },
+      { kind: 'buggfix', text: 'Offerter till avtalskunder känns igen på person- eller organisationsnummer, inte bara på om kunden valdes i guiden.' },
+    ],
+  },
+  {
     version: '3.138.0',
     date: '2026-12-02',
     title: 'Offerter och avtal i statistiken för Leads (Webb)',
