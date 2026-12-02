@@ -16,6 +16,7 @@ import {
   type DocumentKind,
 } from '../../src/shared/documentStatus'
 import { isSignedContractRow, webhookMayChangeStatus } from '../../src/shared/contractStatusGuard'
+import { skapaAnsvarigUppslag } from '../_lib/begoneAnsvarig'
 
 // Miljövariabler
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL!
@@ -652,6 +653,11 @@ const saveOrUpdateContract = async (contractData: ContractInsertData, options?: 
   try {
     console.log('💾 Sparar/uppdaterar kontrakt i databas:', contractData.oneflow_contract_id)
 
+    // Ansvarig från BeGone skrivs enhetligt (api/_lib/begoneAnsvarig.ts).
+    // Bara stavningen ändras: tomt värde förblir null som förut.
+    const ansvarig = await skapaAnsvarigUppslag(supabase)(contractData.begone_employee_name, contractData.begone_employee_email)
+    contractData = { ...contractData, begone_employee_name: ansvarig.name, begone_employee_email: ansvarig.email }
+
     // Kontrollera om kontraktet redan finns
     const { data: existingContract, error: checkError } = await supabase
       .from('contracts')
@@ -684,6 +690,11 @@ const saveOrUpdateContract = async (contractData: ContractInsertData, options?: 
       // Ett värde som inte går att räkna ut nollar aldrig det som redan finns.
       if (existingContract.created_by_email) webhookData.total_value = wizard_total_value ?? null
       if (webhookData.total_value == null) delete webhookData.total_value
+
+      // Ansvarig från BeGone (3.137.0) sätts när dokumentet skapas. Saknar Oneflows
+      // mall datafältet får det tomma värdet aldrig nolla den som redan står.
+      if (webhookData.begone_employee_name == null) delete webhookData.begone_employee_name
+      if (webhookData.begone_employee_email == null) delete webhookData.begone_employee_email
 
       // ROT/RUT-offert (3.127.0): Oneflows produkter ska stämma med raderna
       // portalen skickade. Avvikelse sparas och visas i portalen.

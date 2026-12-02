@@ -2,6 +2,8 @@
 import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 import { requireAuth } from '../_lib/auth'
+import { personMedEpost, skapaPersonalLasare } from '../_lib/begoneAnsvarig'
+import { formatPersonnamn } from '../../src/shared/kontaktFormat'
 import {
   arUuid, jamforIdNummer, kundensIdNummer, valideraKundOchOmfattning, type KopplingsKund,
 } from '../../src/shared/avtalsKundKoppling'
@@ -649,6 +651,42 @@ export default async function handler(
   const creatorName = validatedUser?.displayName || senderName || 'BeGone Medarbetare'
   const creatorRole = validatedUser?.profile?.role || 'admin'
 
+  // Ansvarig från BeGone (3.137.0): guiden skickar den valda personens e-post i
+  // datafältet e-post-anstlld. Personen slås upp i personalregistret på e-posten
+  // och registrets namn skickas till Oneflow och sparas, så att klientens text
+  // aldrig styr stavningen. Admin och koordinator får välja vem som helst i
+  // registret, övriga roller bara sig själva. "Skapad av" (created_by_*) är
+  // oförändrat. Kan registret inte läsas används guidens värde formaterat.
+  const sessionEpost = (auth.email ?? '').trim().toLowerCase()
+  const valjerFritt = auth.isAdmin || auth.role === 'koordinator'
+  const begardEpost = String(contractData?.['e-post-anstlld'] ?? '').trim().toLowerCase() || sessionEpost
+  if (!valjerFritt && begardEpost !== sessionEpost) {
+    const fel = 'Du kan bara stå som ansvarig från BeGone själv. Ladda om guiden och försök igen.'
+    return res.status(403).json({ message: fel, detail: fel, code: 'ansvarig_ej_egen' })
+  }
+  let ansvarigNamn: string
+  let ansvarigEpost: string
+  {
+    const personal = await skapaPersonalLasare(createClient(process.env.VITE_SUPABASE_URL!, process.env.SUPABASE_SERVICE_KEY!))()
+    const person = personal ? personMedEpost(personal, begardEpost) : null
+    if (person) {
+      ansvarigNamn = formatPersonnamn(person.name)
+      ansvarigEpost = (person.email ?? begardEpost).trim().toLowerCase()
+    } else if (personal && begardEpost !== sessionEpost) {
+      const fel = 'Ansvarig från BeGone finns inte i personalregistret. Välj ansvarig i listan i steget BeGone.'
+      return res.status(400).json({ message: fel, detail: fel, code: 'ansvarig_okand' })
+    } else {
+      // Den inloggade själv utan rad i registret, eller registret kunde inte läsas: som förut, men formaterat
+      ansvarigNamn = formatPersonnamn(String(contractData?.anstalld ?? '')) || creatorName
+      ansvarigEpost = begardEpost
+    }
+  }
+  const ansvarigData: Record<string, string> = {
+    ...(contractData ?? {}),
+    anstalld: ansvarigNamn,
+    'e-post-anstlld': ansvarigEpost,
+  }
+
   if (!token || !userEmail || !workspaceId) {
     console.error('Saknade miljövariabler för Oneflow-integrationen')
     return res.status(500).json({ message: 'Server configuration error.' })
@@ -688,7 +726,7 @@ export default async function handler(
   ].filter(Boolean).join(' – ').slice(0, 130)
 
   const data_fields = buildDataFieldsForDocument(
-    contractData,
+    ansvarigData,
     documentType,
     caseId,
     // RUT: inget fastighetsfält (3.127.4)
@@ -919,8 +957,9 @@ export default async function handler(
       created_by_email: creatorEmail,
       created_by_name: creatorName,
       created_by_role: creatorRole,
-      begone_employee_email: creatorEmail,
-      begone_employee_name: creatorName,
+      // Ansvarig: personen som valts i guiden, med registrets stavning (ovan)
+      begone_employee_email: ansvarigEpost || creatorEmail,
+      begone_employee_name: ansvarigNamn || creatorName,
       company_name: recipient.company_name || recipient.name || null,
       contact_person: recipient.name || null,
       contact_email: recipient.email || null,

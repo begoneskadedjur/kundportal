@@ -4,6 +4,7 @@ import { createClient } from '@supabase/supabase-js'
 import fetch from 'node-fetch'
 import { requireAuth } from '../_lib/auth'
 import { refreshTemplates, isKnownTemplate, contractTypeOf } from '../_lib/oneflowTemplates'
+import { skapaAnsvarigUppslag } from '../_lib/begoneAnsvarig'
 
 // Exakta fältmappningar baserat på OneFlow export-fält från OneflowContractCreator
 const CONTRACT_FIELD_MAPPING = {
@@ -1035,7 +1036,9 @@ export default async function handler(
       console.log(`📥 Importerar ${contractIds.length} kontrakt...`)
       
       const results = []
-      
+      // Personalregistret läses högst en gång under importen
+      const ansvarig = skapaAnsvarigUppslag(supabase)
+
       for (const contractId of contractIds) {
         try {
           console.log(`🔍 Hämtar detaljerad information för kontrakt ${contractId}`)
@@ -1055,6 +1058,10 @@ export default async function handler(
           
           // Konvertera till vårt databasformat med korrekt mappning
           const contractData = parseContractDetailsToInsertData(completeData)
+          // Ansvarig från BeGone skrivs enhetligt (api/_lib/begoneAnsvarig.ts); reservvärdena som förut
+          const enhetlig = await ansvarig(contractData.begone_employee_name, contractData.begone_employee_email)
+          contractData.begone_employee_name = enhetlig.name ?? contractData.begone_employee_name
+          contractData.begone_employee_email = enhetlig.email ?? undefined
           
           console.log(`📋 Kontrakt ${contractId} importerat och sparat:`)
           console.log(`   📄 Template ID: ${contractData.template_id}`)

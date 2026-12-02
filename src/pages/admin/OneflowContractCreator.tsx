@@ -473,6 +473,31 @@ function PappersFalt({ etikett, children }: { etikett: string; children: React.R
   )
 }
 
+/** En person som kan väljas som ansvarig från BeGone (namn formaterat, e-post i gemener). */
+type AnsvarigVal = { name: string; email: string }
+
+/** Namn utan skiftläge, accenter och extra mellanslag (samma jämförelse som api/_lib/begoneAnsvarig.ts). */
+const ansvarigNamnNyckel = (s: string): string =>
+  s.trim().normalize('NFD').replace(/\p{M}/gu, '').replace(/\s+/g, ' ').toLocaleLowerCase('sv-SE')
+
+/**
+ * Matchar ett förifyllt ansvarig-värde mot personallistan. Namnet går före
+ * e-posten (exakt en träff krävs), eftersom äldre avtal och ärenden kan ha rätt
+ * namn men någon annans e-post. Omkastat namn och e-post byter plats först.
+ */
+function matchaAnsvarig(lista: AnsvarigVal[], namnIn: string, epostIn: string): AnsvarigVal | null {
+  let namn = (namnIn ?? '').trim()
+  let epost = (epostIn ?? '').trim()
+  if (namn.includes('@') && !epost.includes('@')) [namn, epost] = [epost, namn]
+  const nyckel = ansvarigNamnNyckel(namn)
+  if (nyckel) {
+    const traffar = lista.filter(p => ansvarigNamnNyckel(p.name) === nyckel)
+    if (traffar.length === 1) return traffar[0]
+  }
+  const e = epost.toLowerCase()
+  return e ? lista.find(p => p.email === e) ?? null : null
+}
+
 function createInitialWizardData(
   anstalld: string,
   epostAnstalld: string
@@ -513,7 +538,7 @@ function createInitialWizardData(
 
 export default function OneflowContractCreator() {
   const navigate = useNavigate()
-  const { user, profile } = useAuth() // 🆕 HÄMTA ANVÄNDARINFO
+  const { user, profile, isAdmin, isKoordinator } = useAuth() // 🆕 HÄMTA ANVÄNDARINFO
 
   // Funktion för att navigera till rätt dashboard baserat på användarens roll
   const getDashboardRoute = useCallback(() => {
@@ -604,6 +629,71 @@ export default function OneflowContractCreator() {
   // Senaste offertinnehållet som skrevs automatiskt från ärendets tjänster.
   // Ändras tjänsterna skrivs texten om, men bara så länge ingen har ändrat den.
   const autoOffertTextRef = useRef<string | null>(null)
+
+  // --- Ansvarig från BeGone (3.137.0) -------------------------------------------
+  // Väljs ur personalregistret (technicians), aldrig fritext. Admin och koordinator
+  // väljer bland all aktiv personal, övriga roller står alltid som sig själva och
+  // hämtar bara sin egen rad. Servern slår upp personen igen (create-contract).
+  const valjerAnsvarigFritt = isAdmin || isKoordinator
+  /** null = laddas, [] = ingen träff. För övriga roller högst en rad: den egna. */
+  const [ansvarigLista, setAnsvarigLista] = useState<AnsvarigVal[] | null>(null)
+  const [ansvarigFel, setAnsvarigFel] = useState<string | null>(null)
+  const [ansvarigLaddning, setAnsvarigLaddning] = useState(0)
+  useEffect(() => {
+    const egenEpost = (user?.email ?? '').trim().toLowerCase()
+    // Rollen måste vara känd innan listan hämtas, annars sätts fel förval
+    if (!egenEpost || !profile) return
+    let aktiv = true
+    setAnsvarigFel(null)
+    const fraga = supabase.from('technicians').select('name, email')
+    const svar = valjerAnsvarigFritt
+      ? fraga.eq('is_active', true).order('name', { ascending: true }).range(0, 999)
+      : fraga.ilike('email', egenEpost).limit(1)
+    svar.then(({ data, error }) => {
+      if (!aktiv) return
+      if (error) {
+        console.error('[wizard] Personallistan kunde inte hämtas:', error.message)
+        setAnsvarigFel('Personallistan kunde inte hämtas.')
+        return
+      }
+      const lista = ((data ?? []) as Array<{ name: string | null; email: string | null }>)
+        .map(p => ({ name: formatPersonnamn(p.name), email: (p.email ?? '').trim().toLowerCase() }))
+        .filter(p => p.name && p.email)
+        // Övriga roller: bara den egna raden, även om e-postmönstret skulle träffa fler
+        .filter(p => valjerAnsvarigFritt || p.email === egenEpost)
+      setAnsvarigLista(lista)
+    })
+    return () => { aktiv = false }
+  }, [user?.email, profile, valjerAnsvarigFritt, ansvarigLaddning])
+
+  // När listan finns hålls ansvarig alltid lika med en person i listan: det
+  // förifyllda värdet (förnyelse, ärende) matchas, även om det läggs in efter att
+  // listan kommit. Admin och koordinator får tomt val om värdet inte går att
+  // matcha, övriga står alltid som sig själva.
+  const ansvarigNamnNu = wizardData.anstalld
+  const ansvarigEpostNu = wizardData['e-post-anstlld']
+  useEffect(() => {
+    if (!ansvarigLista) return
+    const egenEpost = (user?.email ?? '').trim().toLowerCase()
+    let val: AnsvarigVal | null
+    if (valjerAnsvarigFritt) {
+      if (ansvarigLista.some(p => p.name === ansvarigNamnNu && p.email === ansvarigEpostNu)) return
+      val = matchaAnsvarig(ansvarigLista, ansvarigNamnNu, ansvarigEpostNu)
+    } else {
+      val = ansvarigLista[0] ?? null
+      // Egen rad saknas i registret: den inloggade som förut (servern godtar bara den egna e-posten)
+      if (!val) val = { name: formatPersonnamn(defaultAnstalld), email: egenEpost }
+    }
+    const namn = val?.name ?? ''
+    const epost = val?.email ?? ''
+    if (namn === ansvarigNamnNu && epost === ansvarigEpostNu) return
+    setWizardData(prev => ({ ...prev, anstalld: namn, 'e-post-anstlld': epost }))
+  }, [ansvarigLista, valjerAnsvarigFritt, user?.email, defaultAnstalld, ansvarigNamnNu, ansvarigEpostNu])
+
+  const valjAnsvarig = (epost: string) => {
+    const p = ansvarigLista?.find(x => x.email === epost)
+    setWizardData(prev => ({ ...prev, anstalld: p?.name ?? '', 'e-post-anstlld': p?.email ?? '' }))
+  }
 
   // Dynamiska steg baserat på dokumenttyp
   const STEPS = wizardData.documentType === 'contract' ? CONTRACT_STEPS : OFFER_STEPS
@@ -1430,6 +1520,14 @@ export default function OneflowContractCreator() {
       toast.error(rotRutFelText)
       return
     }
+    // Ansvarig från BeGone måste vara vald (steget kan ha hoppats över vid förifyllning)
+    if (!wizardData.anstalld || !wizardData['e-post-anstlld']) {
+      const text = 'Välj ansvarig från BeGone.'
+      setSubmitError(text)
+      setSubmitErrorStep(begoneStep)
+      toast.error(text)
+      return
+    }
     // Konvertera tjänster → SelectedProduct-format för API:et (aldrig inköpsartiklar!)
     const partyType = wizardData.partyType as CustomerType
     let convertedProducts: SelectedProduct[] = []
@@ -2222,23 +2320,53 @@ export default function OneflowContractCreator() {
       case 'begone':
         return (
           <div className={`${CARD_CLASS} p-6 sm:p-7 grid grid-cols-1 sm:grid-cols-2 gap-[22px]`}>
-            <Falt etikett="Ansvarig från BeGone" ikon={<User className="w-[18px] h-[18px]" />}>
-              <input
-                className={FALT_INPUT}
-                value={wizardData.anstalld}
-                onChange={e => updateWizardData('anstalld', e.target.value)}
-                onBlur={snyggaTillFalt('anstalld')}
-                placeholder="Förnamn Efternamn"
-              />
+            {/* Ansvarig väljs ur personalregistret (3.137.0). Admin och koordinator
+                väljer i en lista, övriga står alltid som sig själva. */}
+            <Falt
+              etikett="Ansvarig från BeGone"
+              ikon={<User className="w-[18px] h-[18px]" />}
+              slut={valjerAnsvarigFritt ? undefined : <Lock className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />}
+              under={ansvarigFel ? (
+                <span className="text-[13px] font-normal text-red-400">
+                  {ansvarigFel}{' '}
+                  <button
+                    type="button"
+                    onClick={() => setAnsvarigLaddning(n => n + 1)}
+                    className="underline font-bold"
+                  >
+                    Försök igen
+                  </button>
+                </span>
+              ) : !valjerAnsvarigFritt ? (
+                <span className="text-[13px] font-normal text-slate-400">Du står som ansvarig för dokument du skapar.</span>
+              ) : undefined}
+            >
+              {valjerAnsvarigFritt ? (
+                <select
+                  className={`${FALT_INPUT} cursor-pointer`}
+                  value={ansvarigLista?.some(p => p.email === wizardData['e-post-anstlld']) ? wizardData['e-post-anstlld'] : ''}
+                  onChange={e => valjAnsvarig(e.target.value)}
+                  disabled={!ansvarigLista}
+                >
+                  <option value="" disabled className="bg-slate-800 text-white">{ansvarigLista ? 'Välj ansvarig' : 'Hämtar personal...'}</option>
+                  {(ansvarigLista ?? []).map(p => (
+                    <option key={p.email} value={p.email} className="bg-slate-800 text-white">{p.name}</option>
+                  ))}
+                </select>
+              ) : (
+                <span className={`${FALT_INPUT} flex items-center`}>
+                  {ansvarigLista ? wizardData.anstalld : 'Hämtar...'}
+                </span>
+              )}
             </Falt>
-            <Falt etikett="E-post ansvarig" ikon={<Mail className="w-[18px] h-[18px]" />}>
+            <Falt etikett="E-post ansvarig" ikon={<Mail className="w-[18px] h-[18px]" />} slut={<Lock className="w-4 h-4 text-slate-500 shrink-0" aria-hidden="true" />}>
               <input
                 type="email"
                 className={FALT_INPUT}
                 value={wizardData['e-post-anstlld']}
-                onChange={e => updateWizardData('e-post-anstlld', e.target.value)}
-                onBlur={snyggaTillFalt('e-post-anstlld')}
-                placeholder="namn@begone.se"
+                readOnly
+                aria-readonly="true"
+                placeholder="Följer valet av ansvarig"
               />
             </Falt>
 

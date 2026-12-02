@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.137.0',
+    date: '2026-12-02',
+    title: 'Ansvarig från BeGone väljs ur en lista',
+    items: [
+      { kind: 'andring', text: 'I "Skapa avtal" och offertguiden väljer kontoret "Ansvarig från BeGone" ur en lista med all personal i stället för att skriva namnet. E-posten fylls i av sig själv och följer valet.' },
+      { kind: 'andring', text: 'Tekniker och säljare står alltid som ansvarig själva för dokument de skapar. Namnet visas låst i steget "BeGone".' },
+      { kind: 'buggfix', text: 'Ansvarigs namn skrivs nu likadant överallt, som "Förnamn Efternamn" ur personalregistret, även när ett dokument kommer tillbaka från Oneflow. Statistik per ansvarig räknar då samma person som en.' },
+    ],
+  },
+  {
     version: '3.136.0',
     date: '2026-12-02',
     title: 'Webbförfrågningar räknar hela kundens intäkt',

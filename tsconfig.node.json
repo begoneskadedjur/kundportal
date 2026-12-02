@@ -70,6 +70,8 @@
     "src/shared/contractInvoiceRows.ts",
     "src/shared/premiumShares.ts",
     "src/shared/webLeadUppgifter.ts",
+    // Namnformatet för ansvarig från BeGone (api/_lib/begoneAnsvarig.ts, create-contract)
+    "src/shared/kontaktFormat.ts",
     // Kundkopplingen i Skapa avtal eller offert (create-contract, signeringen)
     // och avtalslivscykeln (webhookens inaktivering av kunder)
     "src/shared/avtalsKundKoppling.ts",

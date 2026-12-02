@@ -16,6 +16,7 @@ import { fetchTemplatesStrict, getKnownTemplateIds, getOfferTemplateIds } from '
 import { createClient } from '@supabase/supabase-js'
 import fetch from 'node-fetch'
 import { arAvdragsrad, arRotRutGrupp } from '../../src/shared/oneflowProductValue'
+import { skapaAnsvarigUppslag } from '../_lib/begoneAnsvarig'
 import {
   ONEFLOW_STATE_TO_STATUS,
   PRE_SIGNING_STATUSES,
@@ -422,6 +423,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     }
 
     // === Importera saknade kontrakt ===
+    // Personalregistret läses högst en gång under körningen
+    const ansvarig = skapaAnsvarigUppslag(supabase)
     for (const c of missingContracts) {
       try {
         const detail = await fetchContractDetails(c.id)
@@ -431,6 +434,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         }
 
         const insertData = mapToInsertData(detail, c)
+        // Ansvarig från BeGone skrivs enhetligt (api/_lib/begoneAnsvarig.ts)
+        const enhetlig = await ansvarig(insertData.begone_employee_name, insertData.begone_employee_email)
+        insertData.begone_employee_name = enhetlig.name
+        insertData.begone_employee_email = enhetlig.email
 
         // Bara nya rader: ignoreDuplicates gör att en rad som ändå finns (t.ex.
         // skapad av webhooken under körningen) aldrig skrivs över, inte heller

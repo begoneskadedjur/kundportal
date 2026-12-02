@@ -5,6 +5,7 @@ import fetch from 'node-fetch'
 import { arAvdragsrad, arRotRutGrupp } from '../../src/shared/oneflowProductValue'
 import { requireAuth } from '../_lib/auth'
 import { refreshTemplates, getOfferTemplateIds } from '../_lib/oneflowTemplates'
+import { skapaAnsvarigUppslag } from '../_lib/begoneAnsvarig'
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL!
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY!
@@ -322,7 +323,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     let updated = 0
     let errors = 0
 
-    // 4. Synka varje offert i batchen
+    // 4. Synka varje offert i batchen (personalregistret läses högst en gång)
+    const ansvarig = skapaAnsvarigUppslag(supabase)
     for (const offer of batch) {
       const ofId = offer.id.toString()
       const existingStatus = existingMap.get(ofId)
@@ -336,6 +338,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       }
 
       const insertData = mapOfferToInsertData(detail, offer)
+      // Ansvarig från BeGone skrivs enhetligt (api/_lib/begoneAnsvarig.ts)
+      const enhetlig = await ansvarig(insertData.begone_employee_name, insertData.begone_employee_email)
+      insertData.begone_employee_name = enhetlig.name
+      insertData.begone_employee_email = enhetlig.email
 
       // Upsert
       const { error } = await supabase
