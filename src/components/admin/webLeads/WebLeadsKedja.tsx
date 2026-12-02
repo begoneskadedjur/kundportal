@@ -3,6 +3,11 @@
 // förlorade efter och utan bokning, väntar på utfall och värde) per tjänst, källa, kanal, kundgrupp,
 // vecka, kampanj, sökord eller sida. Raderna kommer aggregerade från RPC:n web_inquiry_statistik.
 // Bokad = ett ärende har skapats eller kopplats (bokad_at), oavsett vad som hänt sedan.
+// Vunnen = något av kundens ärenden eller avtal som räknas till förfrågan har fakturerats (första
+// ärendet, kundens övriga ärenden och avtal inom 90 dagar, återbesök, ärenden bokade från en offert;
+// kopplingarna ligger i web_inquiry_kopplingar och räknas om varje natt, förlorade prövas om).
+// Värde = summan av de fakturorna exklusive moms. Personalen ser och rättar kopplingarna under
+// Ärenden och intäkter i förfrågans fönster.
 // Sorterbara kolumner, inline-staplar för andelar, nollor nedtonade, summeringsrad och CSV-export.
 // Under Kanal är AI-assistent och Hänvisning grupprader med delsumma som fälls ut till en rad per
 // källa (assistent eller hänvisande webbplats); sorteringen gäller både mellan kanalerna och mellan

@@ -4,6 +4,7 @@
 // guiden, kopplas när offerten skickats) och B2B-lead. Matchning mot befintliga kunder: för en avtalskund
 // öppnar Skapa ärende ärendemodalen i avtalsläge (extrabesök, stationskontroll, etablering) och ärendet ger
 // status Befintlig kund. Koppla befintligt ärende för ärenden som redan skapats på annat sätt.
+// Ärenden och intäkter (WebLeadIntakter) visar allt som räknas till förfrågan och dess fakturor.
 // Modalstandard: inget Card, sektioner p-3 bg-slate-800/30, status som text med statuspunkt.
 
 import { useCallback, useEffect, useState } from 'react'
@@ -43,6 +44,7 @@ import { formatSvTid, svDatum } from './format'
 import WebLeadUppgifter from './WebLeadUppgifter'
 import WebLeadBefintligKund from './WebLeadBefintligKund'
 import WebLeadKopplaArende from './WebLeadKopplaArende'
+import WebLeadIntakter from './WebLeadIntakter'
 import { LeadIcon } from './WebLeadIcons'
 import { adressDelar, effektivtIdNummer, sattIhopAdress } from '../../../shared/webLeadUppgifter'
 
@@ -197,6 +199,8 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
   const [valdKundId, setValdKundId] = useState<string | null>(null)
   const [matchBortvald, setMatchBortvald] = useState(false)
   const [visaKoppla, setVisaKoppla] = useState(false)
+  // Bekräftelsen i Ärenden och intäkter ligger ovanpå: Escape ska bara stänga den
+  const [intaktBekraftar, setIntaktBekraftar] = useState(false)
 
   const id = inquiry?.id
   const matchNyckel = inquiry
@@ -208,6 +212,7 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
     setValdKundId(null)
     setMatchBortvald(false)
     setVisaKoppla(false)
+    setIntaktBekraftar(false)
   }, [id])
 
   useEffect(() => {
@@ -398,6 +403,18 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
     }
   }
 
+  // Efter borttagen eller tillagd koppling: databasen har räknat om utfallet, raden och historiken hämtas om
+  const efterIntaktAndring = async () => {
+    try {
+      const farsk = await WebInquiryService.get(inquiry.id)
+      if (farsk) onChanged(farsk)
+      refreshWebLeadsBadge()
+      void laddaHistorik()
+    } catch {
+      toast.error('Förfrågan kunde inte hämtas om')
+    }
+  }
+
   const efterArende = async (caseId: string, caseType: 'private' | 'business' | 'contract') => {
     try {
       const uppdaterad = await WebInquiryService.linkCase(
@@ -432,7 +449,7 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
         isOpen={!!inquiry}
         onClose={onClose}
         // Ärendemodalen ligger ovanpå: Escape ska inte stänga förfrågan och kasta det ifyllda ärendet
-        preventClose={!!arendeUnderlag}
+        preventClose={!!arendeUnderlag || intaktBekraftar}
         size="xl"
         title={
           <span className="flex items-center gap-3">
@@ -479,13 +496,13 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
                     <>Befintlig kund: avtalskundens ärende räknas inte som nyförsäljning och får inget utfall vunnen eller förlorad.</>
                   )}
                   {inquiry.status === 'bokad' && fristDatum && (
-                    <>Räknas som vunnen om ärendet faktureras senast {fristDatum} ({fristDagar} dagar{inquiry.haft_offert ? ' eftersom offert har skickats' : ''}), annars som förlorad. Sätts automatiskt en gång per dygn.</>
+                    <>Räknas som vunnen när något av kundens ärenden eller avtal fakturerats. Utan faktura blir den förlorad tidigast {fristDatum} ({fristDagar} dagar från bokningen, 90 om offert eller avtal skickats). Sätts automatiskt en gång per dygn.</>
                   )}
                   {inquiry.status === 'vunnen' && (
-                    <>Vunnen: ärendet fakturerades{inquiry.fakturerad_at ? ` ${formatSvTid(inquiry.fakturerad_at)}` : ''}.</>
+                    <>Vunnen: kunden fakturerades{inquiry.fakturerad_at ? ` ${formatSvTid(inquiry.fakturerad_at)}` : ''}.</>
                   )}
                   {inquiry.status === 'forlorad' && (
-                    <>Förlorad: ärendet fakturerades inte inom {fristDagar} dagar från bokningen.</>
+                    <>Förlorad: ingen faktura på kundens ärenden eller avtal inom fristen. Prövas om varje natt och blir vunnen om kunden faktureras senare.</>
                   )}
                 </p>
               </div>
@@ -510,7 +527,7 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
                 ))}
               </div>
               <p className="text-xs text-slate-500 mt-1">
-                Offert sätts när en offert skickas med Skapa offert. Bokad sätts när ett ärende skapas eller kopplas, Befintlig kund när det är ett ärende för en avtalskund. Vunnen sätts automatiskt när ärendet fakturerats.
+                Offert sätts när en offert skickas med Skapa offert. Bokad sätts när ett ärende skapas eller kopplas, Befintlig kund när det är ett ärende för en avtalskund. Vunnen sätts automatiskt när något av kundens ärenden eller avtal fakturerats.
               </p>
               {inquiry.offert_skickad_at && (
                 <p className="text-xs text-slate-400 mt-1">Offert skickad {formatSvTid(inquiry.offert_skickad_at)}. Bokas ett ärende gäller 90 dagars frist.</p>
@@ -637,6 +654,17 @@ export default function WebLeadDetailModal({ inquiry, staff, basePath, leadsBase
                 refreshWebLeadsBadge()
                 void laddaHistorik()
               }}
+            />
+          )}
+
+          {/* Ärenden och intäkter: allt som räknas till förfrågan. Avtalskundens ärende och skräp räknas inte. */}
+          {!befintligKund && inquiry.status !== 'skrap' && (
+            <WebLeadIntakter
+              inquiryId={inquiry.id}
+              arendeId={inquiry.arende_id}
+              arendeLank={(tabell, caseId) => arendeUrl(arendeSokPath, tabell, caseId)}
+              onAndrad={() => void efterIntaktAndring()}
+              onBekraftar={setIntaktBekraftar}
             />
           )}
 

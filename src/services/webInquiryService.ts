@@ -19,6 +19,7 @@ import type {
   WebInquiry,
   WebInquiryArendeTabell,
   WebInquiryEvent,
+  WebInquiryIntakter,
   WebInquiryKomplettering,
   WebInquiryStatus,
 } from '../types/webInquiry'
@@ -128,6 +129,33 @@ export class WebInquiryService {
       for (const t of traffar) t.kopplat = kopplade.has(`${t.tabell}:${t.id}`)
     }
     return traffar
+  }
+
+  /**
+   * Ärenden, offerter, avtal och fakturor som räknas till förfrågan (tabellen web_inquiry_kopplingar,
+   * som nattjobbet räknar om). Summan är fakturerat exklusive moms som räknas.
+   */
+  static async intakter(id: string): Promise<WebInquiryIntakter> {
+    const { data, error } = await db.rpc('web_inquiry_intakter', { p_inquiry: id })
+    if (error) throw error
+    const d = (data ?? {}) as Partial<WebInquiryIntakter>
+    return { summa: Number(d.summa ?? 0), arenden: d.arenden ?? [], dokument: d.dokument ?? [] }
+  }
+
+  /** Tar bort en felaktig koppling. Det först kopplade ärendet kan inte tas bort. Utfallet räknas om. */
+  static async removeKoppling(kopplingId: string): Promise<void> {
+    const { error } = await db.rpc('web_inquiry_koppling_ta_bort', { p_koppling: kopplingId })
+    if (error) throw error
+  }
+
+  /**
+   * Lägger till ett ärende för hand via ärendenumret. "9012", "be9012" och "BE-0009012" ger samma
+   * nummer. Utfallet räknas om.
+   */
+  static async addKopplingArende(id: string, arendenummer: string): Promise<void> {
+    const nummer = normaliseraArendenummer(arendenummer) ?? ''
+    const { error } = await db.rpc('web_inquiry_koppling_lagg_till', { p_inquiry: id, p_arendenummer: nummer })
+    if (error) throw error
   }
 
   /** Status för avtalsärenden (tabellen cases), för statistiken över befintliga kunder. */

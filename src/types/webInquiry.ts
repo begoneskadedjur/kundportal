@@ -145,6 +145,73 @@ export interface ArendeTraff {
   kopplat: boolean
 }
 
+/** Hur ett ärende räknas till förfrågan (tabellen web_inquiry_kopplingar, RPC:n web_inquiry_intakter). */
+export type IntaktArendeVia = 'eget' | 'samma_kund' | 'aterbesok' | 'offert' | 'offert_aterbesok' | 'manuell'
+/** Hur en offert eller ett avtal räknas till förfrågan. */
+export type IntaktDokumentVia = 'forfragan' | 'arende' | 'samma_kund'
+
+export const INTAKT_ARENDE_VIA_LABEL: Record<IntaktArendeVia, string> = {
+  eget: 'Första ärendet',
+  samma_kund: 'Samma kund',
+  aterbesok: 'Återbesök',
+  offert: 'Bokat från offert',
+  offert_aterbesok: 'Återbesök efter offert',
+  manuell: 'Tillagt för hand',
+}
+
+export const INTAKT_DOKUMENT_VIA_LABEL: Record<IntaktDokumentVia, string> = {
+  forfragan: 'Skickad från förfrågan',
+  arende: 'Skapad från ärendet',
+  samma_kund: 'Samma kund',
+}
+
+/** En faktura på ett ärende eller avtal som räknas till förfrågan. Belopp exklusive moms. */
+export interface IntaktFaktura {
+  id: string
+  nummer: string | null
+  status: string
+  belopp: number | null
+  datum: string | null
+  /** Falskt för utkast, fakturor som väntar på godkännande och fakturor före förfrågan. */
+  raknas: boolean
+}
+
+export interface IntaktArende {
+  koppling_id: string
+  case_id: string
+  tabell: 'private_cases' | 'business_cases'
+  /** null för ett återbesöksärende utan eget nummer. */
+  nummer: string | null
+  status: string | null
+  skapat: string | null
+  via: IntaktArendeVia
+  kalla: 'auto' | 'manuell'
+  kan_tas_bort: boolean
+  fakturor: IntaktFaktura[]
+}
+
+export interface IntaktDokument {
+  koppling_id: string
+  contract_id: string
+  typ: 'offer' | 'contract'
+  status: string
+  varde: number | null
+  skapat: string | null
+  via: IntaktDokumentVia
+  kalla: 'auto' | 'manuell'
+  kan_tas_bort: boolean
+  /** Avtalsfakturor, bara för avtal. */
+  fakturor: IntaktFaktura[]
+}
+
+/** Allt som räknas till förfrågan, från RPC:n web_inquiry_intakter. */
+export interface WebInquiryIntakter {
+  /** Fakturerat exklusive moms som räknas. */
+  summa: number
+  arenden: IntaktArende[]
+  dokument: IntaktDokument[]
+}
+
 export interface WebInquiryEvent {
   id: string
   inquiry_id: string

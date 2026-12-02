@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.136.0',
+    date: '2026-12-02',
+    title: 'Webbförfrågningar räknar hela kundens intäkt',
+    items: [
+      { kind: 'nyhet', text: 'Förfrågans fönster i Leads (Webb) har en ny del, "Ärenden och intäkter", som visar alla ärenden, offerter och avtal som räknas till förfrågan, deras fakturor och vad som fakturerats exklusive moms. En felaktig koppling tas bort med papperskorgen, och ett ärende som saknas läggs till med ärendenumret under "Lägg till ärende".' },
+      { kind: 'andring', text: 'Statistiken i Leads (Webb) räknar nu alla kundens ärenden och avtal inom 90 dagar från förfrågan, med återbesök och ärenden bokade från en offert, inte bara det första ärendet. En förfrågan är vunnen när något av dem fakturerats, och värdet är summan av fakturorna exklusive moms.' },
+      { kind: 'andring', text: 'Förlorade förfrågningar prövas om varje natt. Faktureras kunden senare inom regeln blir förfrågan vunnen.' },
+    ],
+  },
+  {
     version: '3.135.1',
     date: '2026-12-02',
     title: 'Krediterade fakturor visas som makulerade',

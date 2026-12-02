@@ -373,8 +373,10 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
           Förfrågningar markerade som skräp räknas inte. Nyckeltalen, diagrammen och tabellerna gäller nyförsäljning; förfrågningar från
           befintliga avtalskunder visas för sig. Kontaktad betyder att statusen ändrats från Ny (eller att förfrågan bokats). Svarstiden
           är klocktid från förfrågan till första kontakt, även kvällar och helger. Bokad betyder att ett ärende skapats från förfrågan.
-          Vunnen när ärendet fakturerats inom 30 dagar från bokningen (90 dagar om offert skickats), annars förlorad efter bokning.
-          Värdet är ärendets fakturaunderlag exklusive moms. Förändringen jämförs med lika lång period direkt före; andelar jämförs i
+          Vunnen när något av kundens ärenden eller avtal har fakturerats: det första ärendet, kundens övriga ärenden och avtal
+          inom 90 dagar från förfrågan, återbesök och ärenden bokade från en offert. Utan faktura blir en bokad förfrågan förlorad 30
+          dagar efter bokningen (90 dagar om offert skickats), och förlorade prövas om varje natt. Värdet är summan av fakturorna
+          exklusive moms. Vad som räknas till en förfrågan syns och kan rättas under Ärenden och intäkter i förfrågans fönster. Förändringen jämförs med lika lång period direkt före; andelar jämförs i
           procentenheter (p.e.). Veckor enligt ISO, måndag först, allt i svensk tid.
         </p>
       </div>
