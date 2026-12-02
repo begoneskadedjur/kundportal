@@ -1,5 +1,5 @@
 // src/components/admin/webLeads/WebLeadsKedja.tsx
-// Statistik i Leads (Webb): från förfrågan till affär (förfrågningar, kontaktade, bokade, vunna,
+// Fliken Förfrågningar i Försäljning och marknad (förut Statistik i Leads (Webb)): från förfrågan till affär (förfrågningar, kontaktade, bokade, vunna,
 // förlorade efter och utan bokning, väntar på utfall och värde) per tjänst, källa, kanal, kundgrupp,
 // vecka, kampanj, sökord eller sida. Raderna kommer aggregerade från RPC:n web_inquiry_statistik.
 // Bokad = ett ärende har skapats eller kopplats (bokad_at), oavsett vad som hänt sedan.
@@ -17,12 +17,15 @@
 // Signerat, inte fakturerat, Väntar svar och Förfallet enligt kryssrutorna, och Summa urval
 // (fakturerat plus de ikryssade). De är sorterbara och följer med i CSV-exporten (alla tre plus
 // summan när huvudbrytaren är på). Värdena kommer från web_inquiry_dokumentstatistik.
+// Försäljning och marknad (2026-12-03): kolumnen Samtycke (andel med samtycke till marknadsföring) och
+// under Tjänst Varav Google Ads, från fm_forfragningar_tillagg (prop tillagg). Utan behörigheten
+// Marknadsansvarig visas inga kronor (prop visaBelopp av, urval null).
 
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
-import { ChevronRight, Download } from 'lucide-react'
 import type { StatGrupp, StatMatt, StatRad } from '../../../services/webLeadStatistikService'
 import { kr, tal } from '../marknad/marknadFormat'
 import { SortRubrik, type Riktning } from '../marknad/MarknadUi'
+import { Icon } from '../../icons/Icon'
 import { KallaIcon, TjanstIcon } from './WebLeadIcons'
 import { KANAL_FARG, KANAL_LABEL, UNDERDELADE, UNDERKALLA_RUBRIK, arUnderdelad, type UnderdeladKanal } from './leadKlassning'
 import { andelText, grupp, kanalFranNyckel, laddaNerCsv, summaAv, tjanstIkon, underGrupp, type Grupprad } from './statistik/statistikData'
@@ -44,7 +47,7 @@ const DIMENSIONER: Array<[Dimension, string]> = [
   ['sida', 'Sida'],
 ]
 
-type TalFalt = 'n' | 'kontaktade' | 'bokade' | 'vunna' | 'forl_efter' | 'forl_utan' | 'pagaende' | 'varde'
+type TalFalt = 'n' | 'kontaktade' | 'bokade' | 'vunna' | 'forl_efter' | 'forl_utan' | 'pagaende' | 'varde' | 'samtycke' | 'google_ads'
 type Falt = 'namn' | TalFalt | DokKolumn
 
 const arDokKolumn = (f: Falt): f is DokKolumn => f.startsWith('dok_')
@@ -85,6 +88,8 @@ export default function WebLeadsKedja({
   fran,
   till,
   urval,
+  visaBelopp = true,
+  tillagg = false,
 }: {
   rader: StatRad[]
   summa: StatMatt
@@ -92,6 +97,10 @@ export default function WebLeadsKedja({
   till: string
   /** Offerter och avtal: kryssrutorna högst upp i fliken. Saknas eller av = tabellen som före 3.138.0. */
   urval?: DokUrval | null
+  /** Kronor (Värde vunna) visas bara med behörigheten Marknadsansvarig. */
+  visaBelopp?: boolean
+  /** Kolumnen Samtycke och, under Tjänst, Varav Google Ads (fm_forfragningar_tillagg finns på raderna). */
+  tillagg?: boolean
 }) {
   const [dim, setDim] = useState<Dimension>('tjanst')
   const [valtFalt, setFalt] = useState<Falt>('n')
@@ -119,6 +128,8 @@ export default function WebLeadsKedja({
         if (!urval) return a.namn.localeCompare(b.namn, 'sv')
         return tecken * (kolumnVarde(a, falt, urval) - kolumnVarde(b, falt, urval)) || a.namn.localeCompare(b.namn, 'sv')
       }
+      // Samtycke visas som andel och sorteras på andelen
+      if (falt === 'samtycke') return tecken * ((a.n ? a.samtycke / a.n : -1) - (b.n ? b.samtycke / b.n : -1)) || a.namn.localeCompare(b.namn, 'sv')
       return tecken * (a[falt] - b[falt]) || a.namn.localeCompare(b.namn, 'sv')
     }
   }, [falt, riktning, urval])
@@ -164,7 +175,8 @@ export default function WebLeadsKedja({
     }
   }
 
-  const visaVarde = summa.varde > 0
+  const visaVarde = visaBelopp && summa.varde > 0
+  const visaAds = tillagg && dim === 'tjanst'
   const etikett = dim === 'inom' ? UNDERKALLA_RUBRIK[inomKanal] : (DIMENSIONER.find(([d]) => d === dim)?.[1] ?? '')
   const synliga = alla ? lista : lista.slice(0, TOPP)
   const ingaBokade = summa.n > 0 && summa.bokade === 0
@@ -172,7 +184,22 @@ export default function WebLeadsKedja({
   const exportera = () => {
     // Kanal: AI-assistent och Hänvisning delas upp i en rad per källa så att summan i Excel stämmer
     const medInom = dim === 'kanal' || dim === 'inom'
-    const rubriker = [medInom ? 'Kanal' : etikett, ...(medInom ? ['Källa inom kanal (assistent eller webbplats)'] : []), 'Förfrågningar', 'Kontaktade', 'Bokade', 'Andel bokade (%)', 'Vunna', 'Andel vunna av bokade (%)', 'Förlorade efter bokning', 'Förlorade utan bokning', 'Väntar på utfall', 'Värde vunna (kr)']
+    const rubriker = [
+      medInom ? 'Kanal' : etikett,
+      ...(medInom ? ['Källa inom kanal (assistent eller webbplats)'] : []),
+      'Förfrågningar',
+      ...(visaAds ? ['Varav Google Ads'] : []),
+      'Kontaktade',
+      'Bokade',
+      'Andel bokade (%)',
+      'Vunna',
+      'Andel vunna av bokade (%)',
+      'Förlorade efter bokning',
+      'Förlorade utan bokning',
+      'Väntar på utfall',
+      ...(visaBelopp ? ['Värde vunna (kr)'] : []),
+      ...(tillagg ? ['Med samtycke till marknadsföring', 'Andel med samtycke (%)'] : []),
+    ]
     // Offerter och avtal: alla nya kolumner när huvudbrytaren är på, oavsett kryssrutorna
     const medDok = urval?.visa ? urval : null
     if (medDok) {
@@ -193,6 +220,7 @@ export default function WebLeadsKedja({
       namn,
       ...(medInom ? [kalla ?? ''] : []),
       r.n,
+      ...(visaAds ? [r.google_ads] : []),
       r.kontaktade,
       r.bokade,
       r.n ? Math.round((r.bokade / r.n) * 1000) / 10 : '',
@@ -201,7 +229,8 @@ export default function WebLeadsKedja({
       r.forl_efter,
       r.forl_utan,
       r.pagaende,
-      Math.round(r.varde),
+      ...(visaBelopp ? [Math.round(r.varde)] : []),
+      ...(tillagg ? [r.samtycke, r.n ? Math.round((r.samtycke / r.n) * 1000) / 10 : ''] : []),
       ...dokCeller(r),
     ]
     const kropp =
@@ -218,6 +247,7 @@ export default function WebLeadsKedja({
   const radCeller = (r: StatMatt, stark = false) => (
     <>
       <Cell antal={r.n} stark />
+      {visaAds && <Cell antal={r.google_ads} del={r.google_ads} av={r.n} stark={stark} />}
       <Cell antal={r.kontaktade} del={r.kontaktade} av={r.n} stark={stark} />
       <Cell antal={r.bokade} del={r.bokade} av={r.n} stark={stark} />
       <Cell antal={r.vunna} del={r.vunna} av={r.bokade} stark={stark} />
@@ -227,6 +257,14 @@ export default function WebLeadsKedja({
       {visaVarde && (
         <td className={`px-2 py-2 text-right align-top whitespace-nowrap tabular-nums ${r.varde ? 'text-slate-200' : 'text-slate-600'}`}>
           {r.varde ? kr(r.varde) : '–'}
+        </td>
+      )}
+      {tillagg && (
+        <td
+          className={`px-2 py-2 text-right align-top whitespace-nowrap tabular-nums ${r.samtycke ? 'text-slate-200' : 'text-slate-600'} ${stark ? 'font-medium text-white' : ''}`}
+          title={`${tal(r.samtycke)} av ${tal(r.n)} med samtycke till marknadsföring`}
+        >
+          {r.n ? andelText(r.samtycke, r.n) : '–'}
         </td>
       )}
       {urval &&
@@ -255,7 +293,7 @@ export default function WebLeadsKedja({
           disabled={!lista.length}
           className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-white disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] rounded"
         >
-          <Download className="w-3.5 h-3.5" aria-hidden="true" /> Exportera CSV
+          <Icon name="allman.ladda-ner" size={16} /> Exportera CSV
         </button>
       </div>
 
@@ -280,13 +318,16 @@ export default function WebLeadsKedja({
             </p>
           )}
           <div className="overflow-x-auto -mx-1">
-            <table className="w-full text-sm min-w-[720px]" style={dokKolumner.length ? { minWidth: 720 + dokKolumner.length * 130 } : undefined}>
+            <table className="w-full text-sm min-w-[720px]" style={{ minWidth: 720 + dokKolumner.length * 130 + (visaAds ? 110 : 0) + (tillagg ? 90 : 0) }}>
               <thead>
                 <tr className="text-xs text-slate-400 border-b border-slate-700">
                   <SortRubrik falt="namn" aktiv={falt} riktning={riktning} onSort={sortera} hoger={false}>
                     {etikett}
                   </SortRubrik>
                   <SortRubrik falt="n" aktiv={falt} riktning={riktning} onSort={sortera}>Förfrågningar</SortRubrik>
+                  {visaAds && (
+                    <SortRubrik falt="google_ads" aktiv={falt} riktning={riktning} onSort={sortera}>Varav Google Ads</SortRubrik>
+                  )}
                   <SortRubrik falt="kontaktade" aktiv={falt} riktning={riktning} onSort={sortera}>Kontaktade</SortRubrik>
                   <SortRubrik falt="bokade" aktiv={falt} riktning={riktning} onSort={sortera}>Bokade</SortRubrik>
                   <SortRubrik falt="vunna" aktiv={falt} riktning={riktning} onSort={sortera}>Vunna</SortRubrik>
@@ -295,6 +336,9 @@ export default function WebLeadsKedja({
                   <SortRubrik falt="pagaende" aktiv={falt} riktning={riktning} onSort={sortera}>Väntar på utfall</SortRubrik>
                   {visaVarde && (
                     <SortRubrik falt="varde" aktiv={falt} riktning={riktning} onSort={sortera}>Värde vunna</SortRubrik>
+                  )}
+                  {tillagg && (
+                    <SortRubrik falt="samtycke" aktiv={falt} riktning={riktning} onSort={sortera}>Samtycke</SortRubrik>
                   )}
                   {dokKolumner.map((k) => (
                     <SortRubrik key={k} falt={k} aktiv={falt} riktning={riktning} onSort={sortera}>
@@ -322,7 +366,7 @@ export default function WebLeadsKedja({
                                 className="inline-flex items-center gap-1 min-w-0 text-slate-200 hover:text-white focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] rounded"
                               >
                                 <span className="break-words min-w-0 text-left">{r.namn}</span>
-                                <ChevronRight className={`w-3.5 h-3.5 flex-none text-slate-400 transition-transform ${oppen ? 'rotate-90' : ''}`} aria-hidden="true" />
+                                <Icon name="allman.chevron" size={16} className={`flex-none text-slate-400 transition-transform ${oppen ? 'rotate-90' : ''}`} />
                                 <span className="sr-only">{oppen ? ', dölj källorna' : `, visa ${barn.length} källor`}</span>
                               </button>
                             ) : (
@@ -366,10 +410,6 @@ export default function WebLeadsKedja({
           )}
         </>
       )}
-      <p className="text-xs text-slate-500 mt-3">
-        Andelen under Kontaktade och Bokade räknas på förfrågningarna, under Vunna på de bokade. Klicka på en kolumnrubrik för att
-        sortera.
-      </p>
     </div>
   )
 }

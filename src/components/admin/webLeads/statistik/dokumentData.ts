@@ -1,6 +1,8 @@
-// Statistik i Leads (Webb), offerter och avtal (3.138.0): urvalet (vad som räknas med), summan
-// enligt urvalet, tabellens nya kolumner och sammanslagningen med web_inquiry_statistik. Rena
-// funktioner utan React. Talen kommer från RPC:n web_inquiry_dokumentstatistik.
+// Offerter och avtal till webbförfrågningar (3.138.0): urvalet Räkna med i värdet, summan enligt
+// urvalet, kolumnerna i tabellen Från förfrågan till affär och sammanslagningen med
+// web_inquiry_statistik, plus summorna per kategori och ansvarig som fliken Offerter och avtal visar i
+// läget Bara från webbförfrågningar. Rena funktioner utan React. Talen kommer från RPC:n
+// web_inquiry_dokumentstatistik.
 
 import type { DokGrupp, DokKategori, DokumentAnsvarig, DokumentRad, DokumentTyp, StatMatt, StatRad } from '../../../../services/webLeadStatistikService'
 

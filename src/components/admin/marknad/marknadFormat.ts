@@ -1,4 +1,4 @@
-// Svenska format och periodlogik för sidan Marknad.
+// Svenska format och periodlogik för Försäljning och marknad (förut sidan Marknad).
 // Tusental med mellanslag, komma som decimal, "kr" efter beloppet, datum ÅÅÅÅ-MM-DD i lokal tid.
 
 // sv-SE ger hårt mellanslag (U+00A0) eller smalt hårt mellanslag (U+202F) som tusentalsavgränsare
@@ -80,32 +80,6 @@ export function periodFor(val: Exclude<PeriodVal, 'egen'>, idag = new Date()): {
 export function forandring(nu: number, fore: number): number | null {
   if (!fore) return null
   return (nu - fore) / fore
-}
-
-export const TJANST_NAMN: Record<string, string> = {
-  rattor: 'Råttor',
-  moss: 'Möss',
-  myror: 'Myror',
-  getingar: 'Getingar',
-  faglar: 'Fåglar',
-  'pälsänger': 'Pälsänger',
-  palsanger: 'Pälsänger',
-  silverfisk: 'Silverfisk',
-  mjolbaggar: 'Mjölbaggar',
-  vagglos: 'Vägglöss',
-  kackerlackor: 'Kackerlackor',
-  mal: 'Mal',
-  vetinte: 'Vet inte',
-  'okänd': 'Okänd',
-}
-
-export const tjanstNamn = (t: string) => TJANST_NAMN[t] ?? t.charAt(0).toUpperCase() + t.slice(1)
-
-export const KALLA_NAMN: Record<string, string> = {
-  google_ads: 'Google Ads',
-  organiskt: 'Organisk sökning',
-  direkt: 'Direkt',
-  ovrigt: 'Övriga hänvisningar',
 }
 
 export const KAMPANJSTATUS: Record<string, { text: string; farg: string }> = {

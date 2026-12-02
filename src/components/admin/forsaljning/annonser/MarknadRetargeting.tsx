@@ -1,4 +1,4 @@
-// Retargeting på sidan Marknad: besökslistornas storlek ("Christian | Besökare | ...") och
+// Retargeting i fliken Annonser (förut sidan Marknad): besökslistornas storlek ("Christian | Besökare | ...") och
 // "Lönar det sig?", där varje lista som är kopplad till en kampanj (som observation) jämförs med
 // kampanjens övriga trafik: kampanjens totaler minus listan. Data från marknad_retargeting().
 //
@@ -6,10 +6,10 @@
 // och skillnaden i konverteringsgrad måste klara ett enkelt tvåprovstest (z ≥ 1,96, ungefär 95 %).
 
 import { useEffect, useMemo, useState } from 'react'
-import { marknadService, type MarknadRetargeting, type RetargetingJamforelse, type RetargetingLista, type RetargetingVarden } from '../../../services/marknadService'
-import { datumTid, kr, kvot, procent, tal } from './marknadFormat'
-import { Punkt, Tomt } from './MarknadUi'
-import { useDiagramFarger } from './useDiagramFarger'
+import { marknadService, type MarknadRetargeting, type RetargetingJamforelse, type RetargetingLista, type RetargetingVarden } from '../../../../services/marknadService'
+import { datumTid, kr, kvot, procent, tal } from '../../marknad/marknadFormat'
+import { Punkt, Tomt } from '../../marknad/MarknadUi'
+import { useDiagramFarger } from '../../marknad/useDiagramFarger'
 
 /** Googles gräns: en lista behöver minst cirka 1 000 aktiva användare för att kunna användas i sök. */
 const SOKGRANS = 1000

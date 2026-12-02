@@ -50,10 +50,9 @@ import InvoicingPage from './pages/admin/invoicing';
 import DiscountApprovals from './pages/admin/DiscountApprovals';
 import Leads from './pages/admin/Leads';
 import WebLeads from './pages/admin/WebLeads';
-import Marknad from './pages/admin/Marknad';
+import ForsaljningMarknad from './pages/admin/ForsaljningMarknad';
 import IconReview from './pages/admin/IconReview';
 import CustomerAnalytics from './pages/admin/CustomerAnalytics';
-import RonderingPage from './pages/admin/RonderingPage';
 import EgenkontrollPage from './pages/admin/EgenkontrollPage';
 import { RonderingSchedulePage } from './pages/coordinator/RonderingSchedulePage';
 import MonthlyReport from './pages/admin/MonthlyReport';
@@ -67,11 +66,8 @@ import BugReportsPage from './pages/admin/BugReportsPage';
 // Multisite pages
 import AdminOrganizationsPage from './pages/admin/multisite/OrganizationsPage';
 import CoordinatorOrganizationsPage from './pages/coordinator/multisite/OrganizationsPage';
-import OrganizationManagement from './pages/admin/multisite/OrganizationManagement';
 import TrafficLightOverview from './pages/admin/multisite/TrafficLightOverview';
 
-import MultisiteRegistrationPage from './pages/admin/multisite/MultisiteRegistrationPage';
-import CoordinatorMultisiteRegistrationPage from './pages/coordinator/MultisiteRegistrationPage';
 
 // ONEFLOW ROUTES
 import OneflowContractCreator from './pages/admin/OneflowContractCreator';
@@ -221,9 +217,11 @@ function App() {
               <Route path="rondering-schema" element={<ProtectedRoute requiredRole="admin"><RonderingSchedulePage /></ProtectedRoute>} />
               <Route path="kundprognos" element={<ProtectedRoute requiredRole="admin"><CustomerAnalytics /></ProtectedRoute>} />
               <Route path="manadsrapport" element={<ProtectedRoute requiredRole="admin"><MonthlyReport /></ProtectedRoute>} />
-              <Route path="leads" element={<ProtectedRoute requiredRole={["admin", "koordinator", "technician"] as any}><Leads /></ProtectedRoute>} />
+              <Route path="leads" element={<ProtectedRoute requiredRole={["admin", "koordinator", "technician"] as unknown as "admin"}><Leads /></ProtectedRoute>} />
               <Route path="leads-webb" element={<ProtectedRoute requiredRole="admin"><WebLeads /></ProtectedRoute>} />
-              <Route path="leads-webb/marknad" element={<ProtectedRoute requiredRole="admin"><Marknad /></ProtectedRoute>} />
+              <Route path="forsaljning-marknad" element={<ProtectedRoute requiredRole="admin"><ForsaljningMarknad /></ProtectedRoute>} />
+              {/* Sidan Marknad är fliken Annonser i Försäljning och marknad sedan 2026-12-03 */}
+              <Route path="leads-webb/marknad" element={<Navigate to="/admin/forsaljning-marknad?flik=annonser" replace />} />
               <Route path="ikoner" element={<ProtectedRoute requiredRole="admin"><IconReview /></ProtectedRoute>} />
               {/* Leadsstatistiken är fliken Statistik på Leads-sidan sedan etapp 6 (2026-10-10) */}
               <Route path="leadsstatistik" element={<Navigate to="/admin/leads?flik=statistik" replace />} />
@@ -352,7 +350,9 @@ function App() {
               <Route path="forsaljningsmojligheter" element={<ProtectedRoute requiredRole="koordinator"><SalesOpportunities /></ProtectedRoute>} />
               <Route path="leads" element={<ProtectedRoute requiredRole="koordinator"><Leads /></ProtectedRoute>} />
               <Route path="leads-webb" element={<ProtectedRoute requiredRole="koordinator"><WebLeads /></ProtectedRoute>} />
-              <Route path="leads-webb/marknad" element={<ProtectedRoute requiredRole="koordinator"><Marknad /></ProtectedRoute>} />
+              <Route path="forsaljning-marknad" element={<ProtectedRoute requiredRole="koordinator"><ForsaljningMarknad /></ProtectedRoute>} />
+              {/* Sidan Marknad är fliken Annonser i Försäljning och marknad sedan 2026-12-03 */}
+              <Route path="leads-webb/marknad" element={<Navigate to="/koordinator/forsaljning-marknad?flik=annonser" replace />} />
               <Route path="leadsstatistik" element={<Navigate to="/koordinator/leads?flik=statistik" replace />} />
               <Route path="offertuppfoljning" element={<Navigate to="/koordinator/dokumentsignering" replace />} />
 
@@ -423,7 +423,9 @@ function App() {
               <Route path="forsaljningsmojligheter" element={<ProtectedRoute requiredRole="säljare"><SalesOpportunities /></ProtectedRoute>} />
               <Route path="leads" element={<ProtectedRoute requiredRole="säljare"><Leads /></ProtectedRoute>} />
               <Route path="leads-webb" element={<ProtectedRoute requiredRole="säljare"><WebLeads /></ProtectedRoute>} />
-              <Route path="leads-webb/marknad" element={<ProtectedRoute requiredRole="säljare"><Marknad /></ProtectedRoute>} />
+              <Route path="forsaljning-marknad" element={<ProtectedRoute requiredRole="säljare"><ForsaljningMarknad /></ProtectedRoute>} />
+              {/* Sidan Marknad är fliken Annonser i Försäljning och marknad sedan 2026-12-03 */}
+              <Route path="leads-webb/marknad" element={<Navigate to="/saljare/forsaljning-marknad?flik=annonser" replace />} />
               <Route path="leadsstatistik" element={<Navigate to="/saljare/leads?flik=statistik" replace />} />
               <Route path="dokumentsignering" element={<ProtectedRoute requiredRole="säljare"><OfferFollowUp /></ProtectedRoute>} />
               <Route path="godkannanden" element={<ProtectedRoute requiredRole="säljare"><DiscountApprovals /></ProtectedRoute>} />

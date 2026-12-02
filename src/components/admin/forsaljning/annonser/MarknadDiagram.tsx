@@ -1,10 +1,10 @@
-// Trend per dag: kostnad och konverteringar i två diagram (aldrig två y-axlar i samma diagram).
-// Färger enligt dataviz-paletten: kostnad i brandfärgen (en serie), konverteringar i kategoriplats 1 och 2.
+// Trend per dag: annonskostnad och konverteringar i två diagram (aldrig två y-axlar i samma diagram).
+// Färger ur farger.ts: annonskostnad i samma neutrala färg som i alla flikar, konverteringar i kategoriplats 1 och 2.
 
 import { Bar, BarChart, CartesianGrid, Legend, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { useDiagramFarger } from './useDiagramFarger'
-import type { MarknadDag } from '../../../services/marknadService'
-import { kortDatum, kr, tal } from './marknadFormat'
+import { useSerieFarger } from '../farger'
+import type { MarknadDag } from '../../../../services/marknadService'
+import { kortDatum, kr, tal } from '../../marknad/marknadFormat'
 
 function Tips({ active, payload, label, formatera }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string; formatera: (n: number) => string }) {
   if (!active || !payload?.length) return null
@@ -23,7 +23,7 @@ function Tips({ active, payload, label, formatera }: { active?: boolean; payload
 }
 
 export function TrendDiagram({ dagar }: { dagar: MarknadDag[] }) {
-  const f = useDiagramFarger()
+  const f = useSerieFarger()
   const data = dagar.map((d) => ({ ...d, etikett: kortDatum(d.datum) }))
   const axel = { fontSize: 11, fill: f.axel }
   const glesa = data.length > 45 ? Math.ceil(data.length / 12) - 1 : data.length > 16 ? 'preserveStartEnd' : 0
@@ -31,7 +31,7 @@ export function TrendDiagram({ dagar }: { dagar: MarknadDag[] }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <figure className="min-w-0">
-        <figcaption className="text-xs font-medium text-slate-300 mb-2">Kostnad per dag</figcaption>
+        <figcaption className="text-xs font-medium text-slate-300 mb-2">Annonskostnad per dag</figcaption>
         <div className="h-56">
           <ResponsiveContainer width="100%" height="100%">
             <BarChart data={data} margin={{ top: 4, right: 4, left: 0, bottom: 0 }} barCategoryGap={2}>
@@ -39,7 +39,7 @@ export function TrendDiagram({ dagar }: { dagar: MarknadDag[] }) {
               <XAxis dataKey="etikett" tick={axel} tickLine={false} axisLine={{ stroke: f.rutnat }} interval={glesa as never} />
               <YAxis tick={axel} tickLine={false} axisLine={false} width={48} tickFormatter={(v: number) => tal(v)} />
               <Tooltip cursor={{ fill: f.rutnat, opacity: 0.4 }} content={<Tips formatera={(n) => kr(n)} />} />
-              <Bar dataKey="kostnad" name="Kostnad" fill={f.brand} radius={[4, 4, 0, 0]} maxBarSize={28} />
+              <Bar dataKey="kostnad" name="Annonskostnad" fill={f.annonskostnad} radius={[4, 4, 0, 0]} maxBarSize={28} />
             </BarChart>
           </ResponsiveContainer>
         </div>

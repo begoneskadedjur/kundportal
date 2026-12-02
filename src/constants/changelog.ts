@@ -45,6 +45,21 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.139.0',
+    date: '2026-12-03',
+    title: 'Ny sida: Försäljning och marknad',
+    items: [
+      { kind: 'nyhet', text: 'Försäljning och marknad ligger i menyn Försäljning, under Leads (Webb). Perioden och jämförelsen väljs en gång och gäller alla flikar. Översikt, Annonser, Åtgärder och alla belopp kräver behörigheten Marknadsansvarig.' },
+      { kind: 'andring', text: 'Statistik i Leads (Webb) och sidan Marknad har flyttat hit, till flikarna Förfrågningar och Annonser. Gamla länkar leder rätt.' },
+      { kind: 'nyhet', text: 'Fliken Översikt visar intäkterna mot annonskostnaden per månad, kronor per annonskrona och hur mycket som faktureras från portalen mot för hand i Fortnox.' },
+      { kind: 'nyhet', text: 'Fliken Offerter och avtal visar alla offerter och avtalsförslag, per ansvarig och stämt av mot Dokumentsignering.' },
+      { kind: 'nyhet', text: 'Fliken Åtgärder samlar förslagen mot Google Ads med beslut och uppföljning. En dyr sökterm kan föreslås som uteslutande sökord direkt i Annonser.' },
+      { kind: 'nyhet', text: 'Ladda ned rapport (PDF) ger en sammanställning av perioden att visa på våra genomgångar.' },
+      { kind: 'buggfix', text: 'En förlorad förfrågan blir bokad igen när kunden signerar eller bokas om. Arkiverade förfrågningar och dubbletter räknas inte.' },
+      { kind: 'buggfix', text: 'Värdet på genomförda uppdrag räknar nu alla fakturor som hör till förfrågan, inte bara det första ärendet.' },
+    ],
+  },
+  {
     version: '3.138.1',
     date: '2026-12-02',
     title: 'Rätt värde på äldre ROT-offerter i statistiken för Leads (Webb)',

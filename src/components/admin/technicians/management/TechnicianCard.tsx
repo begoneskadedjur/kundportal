@@ -718,7 +718,7 @@ export default function TechnicianCard({
         )}
       </div>
 
-      {/* Marknadsansvarig - togglas direkt på kortet, ger åtkomst till sidan Marknad under Leads (Webb) */}
+      {/* Marknadsansvarig - togglas direkt på kortet, ger Översikt, Annonser, Åtgärder och belopp i Försäljning och marknad */}
       <div className="mt-4 pt-3 border-t border-slate-700">
         <div className="flex items-center gap-1.5 mb-2">
           <Megaphone className="w-3.5 h-3.5 text-[#20c58f]" />
@@ -728,8 +728,8 @@ export default function TechnicianCard({
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-slate-500">
               {isMarketingViewer
-                ? 'Ser Google Ads, webbförfrågningar och cookiesamtycke under Leads (Webb), Marknad'
-                : 'Kan få åtkomst till marknadssidan (annonskostnader och samtycken)'}
+                ? 'Ser försäljning, belopp och Google Ads under Försäljning och marknad'
+                : 'Kan få se försäljning, belopp och Google Ads under Försäljning och marknad'}
               {!canEditMarketing && ' (bara administratör kan ändra)'}
             </p>
             <button

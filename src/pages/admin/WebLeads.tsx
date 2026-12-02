@@ -1,15 +1,16 @@
 // src/pages/admin/WebLeads.tsx
 // Leads (Webb): förfrågningar från formulären på begone.se, i en egen pipeline skild från
-// Leads (B2B). Flikar Inkorg (status ny, akuta först och sedan äldst först), Alla och Statistik.
+// Leads (B2B). Flikar Inkorg (status ny, akuta först och sedan äldst först) och Alla. Statistiken är
+// fliken Förfrågningar i Försäljning och marknad sedan 2026-12-03; ?flik=statistik leder dit med samma period.
 // Realtid på web_inquiries. Används av /admin, /koordinator och /saljare (leads-webb).
 // Flik och filter står i adressen (flik, q, status, tjanst, kundgrupp, kalla, tilldelad, fran, till,
 // arkiv) så att en länk visar samma urval; ?id=<uuid> öppnar en förfrågan direkt.
 // Arkiverade förfrågningar (archived_at) döljs i Inkorg och Alla tills Visa arkiverade är ikryssat.
-// Överst finns ingången till Marknad (annonser, kostnader och utfall), låst utan behörigheten
-// Marknadsansvarig (profiles.can_view_marketing).
+// Överst finns ingången till Försäljning och marknad (förfrågningar, annonser och utfall). Utan
+// behörigheten Marknadsansvarig (profiles.can_view_marketing) syns där bara förfrågningarna, utan belopp.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Link, useLocation, useSearchParams } from 'react-router-dom'
+import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
 import { ChevronRight, RefreshCw, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
@@ -18,10 +19,10 @@ import { WebInquiryService } from '../../services/webInquiryService'
 import { refreshWebLeadsBadge } from '../../hooks/useWebLeadsBadge'
 import Button from '../../components/ui/Button'
 import WebLeadDetailModal from '../../components/admin/webLeads/WebLeadDetailModal'
-import WebLeadsStats from '../../components/admin/webLeads/WebLeadsStats'
 import WebLeadsTabell from '../../components/admin/webLeads/WebLeadsTabell'
 import WebLeadsFilterRad from '../../components/admin/webLeads/WebLeadsFilterRad'
 import { LeadIcon, type TjanstIkon } from '../../components/admin/webLeads/WebLeadIcons'
+import { adressFranGammal } from '../../components/admin/forsaljning/urval'
 import { AI_KALLA_ORDNING, kanalFor, tjanstNyckel } from '../../components/admin/webLeads/leadKlassning'
 import {
   FILTER_NYCKLAR,
@@ -36,6 +37,17 @@ import {
 import type { StaffProfile, WebInquiry } from '../../types/webInquiry'
 
 export default function WebLeads() {
+  const location = useLocation()
+  const [searchParams] = useSearchParams()
+  // Fliken Statistik finns i Försäljning och marknad (fliken Förfrågningar) sedan 2026-12-03
+  if (searchParams.get('flik') === 'statistik') {
+    const base = location.pathname.startsWith('/koordinator') ? '/koordinator' : location.pathname.startsWith('/saljare') ? '/saljare' : '/admin'
+    return <Navigate to={adressFranGammal(base, 'forfragningar', searchParams)} replace />
+  }
+  return <WebLeadsSida />
+}
+
+function WebLeadsSida() {
   const location = useLocation()
   const { profile } = useAuth()
   const [searchParams, setSearchParams] = useSearchParams()
@@ -220,7 +232,6 @@ export default function WebLeads() {
   const flikar: { id: Flik; label: string; antal?: number }[] = [
     { id: 'inkorg', label: 'Inkorg', antal: nyaAntal },
     { id: 'alla', label: 'Alla' },
-    { id: 'statistik', label: 'Statistik' },
   ]
 
   return (
@@ -242,36 +253,22 @@ export default function WebLeads() {
           <p className="text-sm text-slate-400 mt-1">Förfrågningar från formulären på begone.se. B2B-leads finns under Leads (B2B).</p>
         </div>
 
-        {/* Ingången till Marknad */}
-        {kanMarknad ? (
-          <Link
-            to={`${base}/leads-webb/marknad`}
-            className="group flex items-center gap-3 pl-3 pr-2 py-2 w-full sm:w-auto bg-slate-800/30 border border-slate-700 rounded-xl hover:border-[#20c58f]/60 hover:bg-slate-800/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
-          >
-            <span className="w-9 h-9 rounded-lg grid place-items-center flex-none bg-[#20c58f]/15 text-[#20c58f]">
-              <LeadIcon name="marknad" className="w-5 h-5" />
+        {/* Ingången till Försäljning och marknad (förut Marknad och fliken Statistik) */}
+        <Link
+          to={`${base}/forsaljning-marknad${kanMarknad ? '' : '?flik=forfragningar'}`}
+          className="group flex items-center gap-3 pl-3 pr-2 py-2 w-full sm:w-auto bg-slate-800/30 border border-slate-700 rounded-xl hover:border-[#20c58f]/60 hover:bg-slate-800/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+        >
+          <span className="w-9 h-9 rounded-lg grid place-items-center flex-none bg-[#20c58f]/15 text-[#20c58f]">
+            <LeadIcon name="marknad" className="w-5 h-5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block text-sm font-medium text-white">Försäljning och marknad: förfrågningar, annonser och utfall</span>
+            <span className="block text-xs text-slate-400">
+              {kanMarknad ? 'Vad förfrågningarna blir och vad annonserna kostar' : 'Statistik över förfrågningarna och vad de blir'}
             </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-white">Marknad: annonser, kostnader och utfall</span>
-              <span className="block text-xs text-slate-400">Vad annonserna kostar och vad förfrågningarna blir</span>
-            </span>
-            <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#20c58f] flex-none" />
-          </Link>
-        ) : (
-          <div
-            aria-disabled="true"
-            title="Kräver behörigheten Marknadsansvarig"
-            className="flex items-center gap-3 pl-3 pr-4 py-2 w-full sm:w-auto bg-slate-800/20 border border-slate-700/60 rounded-xl opacity-60 cursor-not-allowed select-none"
-          >
-            <span className="w-9 h-9 rounded-lg grid place-items-center flex-none bg-slate-700/40 text-slate-400">
-              <LeadIcon name="las" className="w-5 h-5" />
-            </span>
-            <span className="min-w-0">
-              <span className="block text-sm font-medium text-slate-300">Marknad: annonser, kostnader och utfall</span>
-              <span className="block text-xs text-slate-500">Kräver behörigheten Marknadsansvarig</span>
-            </span>
-          </div>
-        )}
+          </span>
+          <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#20c58f] flex-none" />
+        </Link>
       </div>
 
       <div className="flex border-b border-slate-700/50" role="tablist">
@@ -292,10 +289,7 @@ export default function WebLeads() {
         ))}
       </div>
 
-      {flik === 'statistik' ? (
-        <WebLeadsStats inquiries={inquiries} />
-      ) : (
-        <>
+      <>
           <WebLeadsFilterRad
             filter={filter}
             flik={flik}
@@ -376,8 +370,7 @@ export default function WebLeads() {
               <span className="hidden md:inline">Pil upp och ned flyttar, Enter öppnar, X markerar</span>
             </div>
           )}
-        </>
-      )}
+      </>
 
       <WebLeadDetailModal
         inquiry={vald}

@@ -1,20 +1,21 @@
 // Cookiesamtycke från begone.se (tabellen cookie_consents) i samma uppställning som CookieYes:
-// cirkel godkänt/nekat/delvis för de senaste 7 eller 30 dagarna och logg över de senaste 50 valen.
+// delad stapel godkänt, nekat och delvis för de senaste 7 eller 30 dagarna eller vald period, och
+// logg över de senaste 50 valen. Fliken Annonser i Försäljning och marknad (förut sidan Marknad).
 // Ingen IP-adress sparas; samtyckes-id är ett anonymt slumpat id per webbläsare.
 
 import { useEffect, useState } from 'react'
-import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
-import { marknadService, type MarknadSamtycke } from '../../../services/marknadService'
-import { datumNyckel, datumTid, kvot, plusDagar, procent, tal } from './marknadFormat'
-import { useDiagramFarger } from './useDiagramFarger'
-import { Punkt, Tomt } from './MarknadUi'
+import { marknadService, type MarknadSamtycke } from '../../../../services/marknadService'
+import { datumNyckel, datumTid, kvot, plusDagar, procent, tal } from '../../marknad/marknadFormat'
+import { useSerieFarger } from '../farger'
+import { DeladStapel, Teckenforklaring } from '../DeladStapel'
+import { Punkt, Tomt } from '../../marknad/MarknadUi'
 
 type Spann = '7' | '30' | 'period'
 
 const HANDELSE: Record<string, string> = { first_choice: 'Första val', changed: 'Ändrat', withdrawn: 'Återkallat' }
 const STATUS: Record<string, { text: string; farg: string }> = {
-  accepted: { text: 'Godkänt', farg: 'bg-[#20c58f]' },
-  rejected: { text: 'Nekat', farg: 'bg-red-400' },
+  accepted: { text: 'Godkänt', farg: 'bg-blue-500' },
+  rejected: { text: 'Nekat', farg: 'bg-slate-500' },
   partial: { text: 'Delvis', farg: 'bg-amber-400' },
 }
 
@@ -22,7 +23,7 @@ export function SamtyckeSektion({ fran, till }: { fran: string; till: string }) 
   const [spann, setSpann] = useState<Spann>('7')
   const [data, setData] = useState<MarknadSamtycke | null>(null)
   const [fel, setFel] = useState<string | null>(null)
-  const f = useDiagramFarger()
+  const f = useSerieFarger()
 
   useEffect(() => {
     let aktiv = true
@@ -46,9 +47,9 @@ export function SamtyckeSektion({ fran, till }: { fran: string; till: string }) 
 
   const delar = data
     ? [
-        { namn: 'Godkänt', antal: data.godkant, farg: f.brand },
-        { namn: 'Nekat', antal: data.nekat, farg: f.rod },
-        { namn: 'Delvis', antal: data.delvis, farg: f.gul },
+        { namn: 'Godkänt', antal: data.godkant, farg: f.samtycke.godkant },
+        { namn: 'Nekat', antal: data.nekat, farg: f.samtycke.nekat },
+        { namn: 'Delvis', antal: data.delvis, farg: f.samtycke.delvis },
       ]
     : []
 
@@ -77,44 +78,19 @@ export function SamtyckeSektion({ fran, till }: { fran: string; till: string }) 
       {fel && <p className="text-sm text-red-400">{fel}</p>}
       {data && !data.totalt && <Tomt>Inga samtyckesval under perioden.</Tomt>}
       {data && data.totalt > 0 && (
-        <div className="grid grid-cols-1 lg:grid-cols-[260px_1fr] gap-6">
-          <div>
-            <div className="relative h-48">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie data={delar} dataKey="antal" nameKey="namn" innerRadius={58} outerRadius={84} paddingAngle={1} stroke={f.yta} strokeWidth={2} isAnimationActive={false}>
-                    {delar.map((d) => (
-                      <Cell key={d.namn} fill={d.farg} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={({ active, payload }) =>
-                      active && payload?.length ? (
-                        <div className="bg-slate-800 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white shadow-lg">
-                          {String(payload[0]!.name)}: {tal(Number(payload[0]!.value))} ({procent(kvot(Number(payload[0]!.value), data.totalt), 0)})
-                        </div>
-                      ) : null
-                    }
-                  />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-                <span className="text-2xl font-semibold text-white tabular-nums">{tal(data.totalt)}</span>
-                <span className="text-xs text-slate-400">samtyckesval</span>
-              </div>
-            </div>
-            <ul className="mt-3 space-y-1.5 text-sm">
-              {delar.map((d) => (
-                <li key={d.namn} className="flex items-center gap-2">
-                  <span className="inline-block w-2.5 h-2.5 rounded-sm" style={{ background: d.farg }} aria-hidden="true" />
-                  <span className="text-slate-300">{d.namn}</span>
-                  <span className="ml-auto tabular-nums text-white">{tal(d.antal)}</span>
-                  <span className="w-12 text-right tabular-nums text-slate-400">{procent(kvot(d.antal, data.totalt), 0)}</span>
-                </li>
-              ))}
-            </ul>
-            <p className="mt-3 text-xs text-slate-500">
-              {tal(data.unika)} unika besökare (samtyckes-id).{' '}
+        <div className="space-y-5">
+          <div className="space-y-3">
+            <DeladStapel etikett="Val i cookiebannern" hojd={20} visaTal={false} delar={delar.map((d) => ({ id: d.namn, namn: d.namn, antal: d.antal, farg: d.farg }))} />
+            <Teckenforklaring
+              poster={delar.map((d) => ({
+                id: d.namn,
+                namn: d.namn,
+                farg: d.farg,
+                varde: `${tal(d.antal)}, ${procent(kvot(d.antal, data.totalt), 0)}`,
+              }))}
+            />
+            <p className="text-[13px] text-slate-400">
+              {tal(data.totalt)} val, {tal(data.unika)} unika besökare (samtyckes-id).{' '}
               {data.per_land.length > 0 && `Land: ${data.per_land.slice(0, 4).map((l) => `${l.land} ${tal(l.antal)}`).join(', ')}.`}
             </p>
           </div>

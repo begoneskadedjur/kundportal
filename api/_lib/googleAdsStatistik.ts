@@ -1,5 +1,5 @@
 // api/_lib/googleAdsStatistik.ts
-// Hämtar statistik från Google Ads (API v25, GAQL via searchStream) till sidan Marknad:
+// Hämtar statistik från Google Ads (API v25, GAQL via searchStream) till fliken Annonser i Försäljning och marknad:
 // kampanj per dag, konverteringar per dag och åtgärd, söktermer per vecka, besökslistornas storlek
 // och resultat per målgrupp (retargeting). Fem frågor per körning, alltså fem operationer mot
 // Explorer-kvoten (2 880 per dygn).
@@ -83,7 +83,7 @@ export interface MalgruppDag {
   alla_konverteringsvarde: number
 }
 
-/** Besökslistorna som följs på sidan Marknad (namnprefix). */
+/** Besökslistorna som följs i fliken Annonser (namnprefix). */
 export const BESOKSLISTA_PREFIX = 'Christian | Besökare'
 
 export interface Statistik {

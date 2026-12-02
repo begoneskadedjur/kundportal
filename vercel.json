@@ -109,6 +109,14 @@
       "schedule": "30 4 * * *"
     },
     {
+      "path": "/api/cron/ads-atgarder",
+      "schedule": "0 6 * * *"
+    },
+    {
+      "path": "/api/cron/fortnox-fakturaspegel",
+      "schedule": "50 4 * * *"
+    },
+    {
       "path": "/api/cron/sync-scb-index",
       "schedule": "30 7 * * *"
     },

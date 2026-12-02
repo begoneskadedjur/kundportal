@@ -1,5 +1,5 @@
 // src/services/marknadService.ts
-// Läser sidan Marknad (/admin/leads-webb/marknad) via RPC:erna i migrationen 20261007_marknad.sql.
+// Läser fliken Annonser i Försäljning och marknad (förut sidan Marknad) via RPC:erna i migrationen 20261007_marknad.sql.
 // Alla RPC:er kräver profiles.can_view_marketing och kastar annars fel 42501.
 
 import { supabase } from '../lib/supabase'
@@ -64,20 +64,6 @@ export interface MarknadSoktermer {
   fran_vecka: string
   antal_termer: number
   rader: MarknadSokterm[]
-}
-
-export type LeadKalla = 'google_ads' | 'organiskt' | 'direkt' | 'ovrigt'
-
-export interface MarknadLeads {
-  totalt: number
-  skrap: number
-  samtycke: number
-  samtycke_underlag: number
-  samtycke_ej_skrap: number
-  per_kalla: Array<{ kalla: LeadKalla; antal: number; vunnen: number; forlorad: number; pagar: number; skrap: number; befintlig_kund: number; samtycke: number }>
-  per_tjanst: Array<{ tjanst: string; antal: number; google_ads: number; vunnen: number; forlorad: number; pagar: number; skrap: number }>
-  per_status: Record<string, number>
-  per_dag: Array<{ datum: string; google_ads: number; ovriga: number }>
 }
 
 export interface UtfallGrupp {
@@ -189,7 +175,6 @@ export const marknadService = {
   oversikt: (fran: string, till: string) => anropa<MarknadOversikt>('marknad_oversikt', period(fran, till)),
   soktermer: (fran: string, till: string, antal = 50) =>
     anropa<MarknadSoktermer>('marknad_soktermer', { ...period(fran, till), p_antal: antal }),
-  leads: (fran: string, till: string) => anropa<MarknadLeads>('marknad_leads', period(fran, till)),
   utfall: (fran: string, till: string) => anropa<MarknadUtfall>('marknad_utfall', period(fran, till)),
   samtycke: (fran: string, till: string) => anropa<MarknadSamtycke>('marknad_samtycke', period(fran, till)),
   retargeting: (fran: string, till: string) => anropa<MarknadRetargeting>('marknad_retargeting', period(fran, till)),

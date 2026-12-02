@@ -1,4 +1,4 @@
-// Statistik i Leads (Webb): period, tidshinkar, sammanslagning av RPC-rader per visningsnamn,
+// Fliken Förfrågningar i Försäljning och marknad (förut Statistik i Leads (Webb)): period, tidshinkar, sammanslagning av RPC-rader per visningsnamn,
 // kanalklassning ur gruppnyckeln, svarstid och CSV. Rena funktioner utan React-komponenter.
 
 import type { ReactNode } from 'react'
@@ -43,8 +43,6 @@ export function granFor(dagar: number): StatGran {
   if (dagar <= 184) return 'vecka'
   return 'manad'
 }
-
-export const GRAN_TEXT: Record<StatGran, string> = { dag: 'per dag', vecka: 'per vecka', manad: 'per månad' }
 
 // ---------- Tidshinkar ----------
 

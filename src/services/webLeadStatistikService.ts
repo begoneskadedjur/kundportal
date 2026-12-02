@@ -1,5 +1,5 @@
 // src/services/webLeadStatistikService.ts
-// Fliken Statistik i Leads (Webb): läser RPC:n web_inquiry_statistik (migrationen
+// Fliken Förfrågningar i Försäljning och marknad (förut Statistik i Leads (Webb)): läser RPC:n web_inquiry_statistik (migrationen
 // 20261007_web_inquiry_statistik.sql). All aggregering sker i databasen så att fliken skalar till
 // tiotusentals förfrågningar; klienten får några hundra grupprader och slår bara ihop dem per
 // visningsnamn (tjänst, källa, kanal). Kräver samma behörighet som att läsa web_inquiries.
@@ -51,6 +51,12 @@ export interface StatMatt {
   dok_vanh: number
   dok_forf1: number
   dok_forfh: number
+  /**
+   * Med samtycke till marknadsföring och varav från Google Ads (RPC fm_forfragningar_tillagg, sidan
+   * Försäljning och marknad), 0 tills de hämtats.
+   */
+  samtycke: number
+  google_ads: number
 }
 
 export interface StatRad extends StatMatt {
@@ -66,6 +72,10 @@ export interface WebLeadStatistik {
   gran: StatGran
   skrap: number
   befintliga: number
+  /** Arkiverade som kom in i perioden; räknas inte någonstans (saknas före migrationen 20261203). */
+  arkiverade?: number
+  /** Dubbletter i perioden, utan skräp och befintlig kund. */
+  dubbletter?: number
   rader: StatRad[]
 }
 
@@ -88,6 +98,8 @@ export const TOM_MATT: StatMatt = {
   dok_vanh: 0,
   dok_forf1: 0,
   dok_forfh: 0,
+  samtycke: 0,
+  google_ads: 0,
 }
 
 const TOM_DOK = { dok_sig1: 0, dok_sigh: 0, dok_van1: 0, dok_vanh: 0, dok_forf1: 0, dok_forfh: 0 }
@@ -166,6 +178,8 @@ export const SUMMERBARA: Exclude<keyof StatMatt, 'svarstid_median'>[] = [
   'dok_vanh',
   'dok_forf1',
   'dok_forfh',
+  'samtycke',
+  'google_ads',
 ]
 
 export const webLeadStatistikService = {
@@ -182,7 +196,7 @@ export const webLeadStatistikService = {
     }
     const d = data as WebLeadStatistik
     // numeric kommer som tal från jsonb, men säkra upp mot strängar
-    d.rader = (d.rader ?? []).map((r) => ({ ...r, ...TOM_DOK, varde: Number(r.varde) || 0 }))
+    d.rader = (d.rader ?? []).map((r) => ({ ...r, ...TOM_DOK, samtycke: 0, google_ads: 0, varde: Number(r.varde) || 0 }))
     return d
   },
 

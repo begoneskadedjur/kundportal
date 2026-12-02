@@ -66,12 +66,13 @@ export const HANDBOK_SEKTIONER: HandbokSektion[] = [
   {
     id: 'forsaljning',
     titel: 'Försäljning',
-    text: 'Offerter, avtal för signering och leads, från tipset till vunnen affär.',
+    text: 'Offerter, avtal för signering och leads, från tipset till vunnen affär, och försäljningen mot annonskostnaden.',
     ikon: 'dok.offert',
     slugs: [
       'guide-skapa-avtal-offert', 'guide-rot-rut-offert-tekniker', 'guide-skapa-avtalsforslag', 'guide-dokumentsignering-tekniker', 'guide-min-kundresa', 'guide-leads-tekniker',
       'guide-dokumentsignering-saljare', 'guide-skapa-avtalsforslag-kontor', 'guide-rot-rut-offert-kontor', 'guide-leads-saljare',
       'guide-dokumentsignering', 'guide-boka-in', 'guide-leads-kontor',
+      'guide-forsaljning-mot-annonskostnad',
     ],
   },
 ]

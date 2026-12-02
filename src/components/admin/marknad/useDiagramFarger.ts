@@ -5,9 +5,8 @@ import { useTheme } from '../../../contexts/ThemeContext'
 const KATEGORI_LJUS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#4a3aa7', '#e34948']
 const KATEGORI_MORK = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181', '#008300', '#9085e9', '#e66767']
 
-export function useDiagramFarger() {
-  const { resolvedTheme } = useTheme()
-  const ljust = resolvedTheme === 'light'
+/** Färgerna för ett tema utan React, till exempel för PDF-rapporten (alltid ljust). */
+export function diagramFargerFor(ljust: boolean) {
   const kategori = ljust ? KATEGORI_LJUS : KATEGORI_MORK
   return {
     ljust,
@@ -24,4 +23,9 @@ export function useDiagramFarger() {
     axel: ljust ? '#64748b' : '#94a3b8',
     yta: ljust ? '#ffffff' : '#1e293b',
   }
+}
+
+export function useDiagramFarger() {
+  const { resolvedTheme } = useTheme()
+  return diagramFargerFor(resolvedTheme === 'light')
 }

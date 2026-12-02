@@ -26,7 +26,7 @@ import {
 } from './leadKlassning'
 import type { TjanstIkon } from './WebLeadIcons'
 
-export type Flik = 'inkorg' | 'alla' | 'statistik'
+export type Flik = 'inkorg' | 'alla'
 
 export interface LeadFilter {
   q: string
@@ -69,7 +69,7 @@ export const FILTER_NYCKLAR = ['q', 'status', 'tjanst', 'kundgrupp', 'kalla', 't
 
 export function lasFlik(p: URLSearchParams): Flik {
   const f = p.get('flik')
-  return f === 'alla' || f === 'statistik' ? f : 'inkorg'
+  return f === 'alla' ? f : 'inkorg'
 }
 
 const har = (o: object, k: string) => k !== '' && Object.prototype.hasOwnProperty.call(o, k)

@@ -69,6 +69,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Försäljningsmöjligheter', icon: TrendingUp, path: '/koordinator/forsaljningsmojligheter' },
       { label: 'Leads (B2B)', icon: Target, path: '/koordinator/leads' },
       { label: 'Leads (Webb)', icon: Inbox, path: '/koordinator/leads-webb', badgeKey: 'webLeads' },
+      { label: 'Försäljning och marknad', icon: BarChart3, path: '/koordinator/forsaljning-marknad' },
       { label: 'Dokumentsignering', icon: FileSignature, path: '/koordinator/dokumentsignering' },
     ],
   },
@@ -121,7 +122,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/koordinator/forsaljningsmojligheter': 'Försäljningsmöjligheter',
   '/koordinator/leads': 'Leads (B2B)',
   '/koordinator/leads-webb': 'Leads (Webb)',
-  '/koordinator/leads-webb/marknad': 'Marknad',
+  '/koordinator/forsaljning-marknad': 'Försäljning och marknad',
   // Fakturering
   '/koordinator/fakturering': 'Fakturering',
   '/koordinator/folj-index': 'Följ index',

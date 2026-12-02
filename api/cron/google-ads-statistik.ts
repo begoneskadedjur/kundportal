@@ -1,5 +1,5 @@
 // api/cron/google-ads-statistik.ts
-// Nattjobb: hämtar Google Ads-statistik till sidan Marknad (/admin/leads-webb/marknad).
+// Nattjobb: hämtar Google Ads-statistik till fliken Annonser i Försäljning och marknad (/admin/forsaljning-marknad?flik=annonser).
 // Kampanj per dag, konverteringar per dag och åtgärd, söktermer per vecka, besökslistornas storlek (i dag)
 // och resultat per målgrupp (retargeting). Se api/_lib/googleAdsStatistik.ts.
 //

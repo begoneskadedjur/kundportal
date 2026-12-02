@@ -2,7 +2,7 @@
 // Fliken Statistik på Leads-sidan (etapp 6, ersätter /admin/leadsstatistik). Allt räknas i databasen
 // (RPC lead_statistik): admin och koordinator ser alla leads, övriga det de äger, har tipsat om eller
 // fått delat med sig. Periodväljare och ägarfilter står i adressen (period, pfran, ptill, sagare).
-// Platt statistik i samma stil som kedjan i Leads (Webb) och sidan Marknad: inga KPI-kort, inga piller.
+// Platt statistik i samma stil som Försäljning och marknad: inga KPI-kort, inga piller.
 //
 // Innehåll: perioden i korthet, pipeline just nu per steg och ägare, vunnen årspremie per månad
 // (nytt avtal och utökning), månadstabell, kedjan per källa eller ursprung, tid i steg och ledtid,
