@@ -13,6 +13,10 @@
 // källa (assistent eller hänvisande webbplats); sorteringen gäller både mellan kanalerna och mellan
 // källorna inom gruppen. Fliken Per källa inom kanal listar källorna i en kanal, med kanalens summa
 // i foten.
+// Offerter och avtal (3.138.0): med huvudbrytaren Visa offerter och avtal på får tabellen kolumnerna
+// Signerat, inte fakturerat, Väntar svar och Förfallet enligt kryssrutorna, och Summa urval
+// (fakturerat plus de ikryssade). De är sorterbara och följer med i CSV-exporten (alla tre plus
+// summan när huvudbrytaren är på). Värdena kommer från web_inquiry_dokumentstatistik.
 
 import { Fragment, useMemo, useState, type ReactNode } from 'react'
 import { ChevronRight, Download } from 'lucide-react'
@@ -23,6 +27,7 @@ import { KallaIcon, TjanstIcon } from './WebLeadIcons'
 import { KANAL_FARG, KANAL_LABEL, UNDERDELADE, UNDERKALLA_RUBRIK, arUnderdelad, type UnderdeladKanal } from './leadKlassning'
 import { andelText, grupp, kanalFranNyckel, laddaNerCsv, summaAv, tjanstIkon, underGrupp, type Grupprad } from './statistik/statistikData'
 import { Andelsstapel, Vaxel } from './statistik/StatistikUi'
+import { DOK_RUBRIK, delar, kolumnVarde, summaUrval, synligaKolumner, type DokKolumn, type DokUrval } from './statistik/dokumentData'
 
 /** 'inom' är kanalraderna för AI-assistent eller Hänvisning uppdelade per källa (ingen egen grupp i RPC:n). */
 type Dimension = Extract<StatGrupp, 'tjanst' | 'kalla' | 'kanal' | 'kundgrupp' | 'vecka' | 'kampanj' | 'sokord' | 'sida'> | 'inom'
@@ -39,7 +44,10 @@ const DIMENSIONER: Array<[Dimension, string]> = [
   ['sida', 'Sida'],
 ]
 
-type Falt = 'namn' | 'n' | 'kontaktade' | 'bokade' | 'vunna' | 'forl_efter' | 'forl_utan' | 'pagaende' | 'varde'
+type TalFalt = 'n' | 'kontaktade' | 'bokade' | 'vunna' | 'forl_efter' | 'forl_utan' | 'pagaende' | 'varde'
+type Falt = 'namn' | TalFalt | DokKolumn
+
+const arDokKolumn = (f: Falt): f is DokKolumn => f.startsWith('dok_')
 
 const TOPP = 15
 
@@ -76,14 +84,20 @@ export default function WebLeadsKedja({
   summa,
   fran,
   till,
+  urval,
 }: {
   rader: StatRad[]
   summa: StatMatt
   fran: string
   till: string
+  /** Offerter och avtal: kryssrutorna högst upp i fliken. Saknas eller av = tabellen som före 3.138.0. */
+  urval?: DokUrval | null
 }) {
   const [dim, setDim] = useState<Dimension>('tjanst')
-  const [falt, setFalt] = useState<Falt>('n')
+  const [valtFalt, setFalt] = useState<Falt>('n')
+  const dokKolumner = useMemo(() => synligaKolumner(urval), [urval])
+  // En dold kolumn sorterar inte: tillbaka till Förfrågningar
+  const falt: Falt = arDokKolumn(valtFalt) && !dokKolumner.includes(valtFalt) ? 'n' : valtFalt
   const [riktning, setRiktning] = useState<Riktning>('desc')
   const [alla, setAlla] = useState(false)
   const [inomKanal, setInomKanal] = useState<UnderdeladKanal>('ai')
@@ -101,9 +115,13 @@ export default function WebLeadsKedja({
     const tecken = riktning === 'asc' ? 1 : -1
     return (a: Grupprad, b: Grupprad) => {
       if (falt === 'namn') return tecken * a.namn.localeCompare(b.namn, 'sv')
+      if (arDokKolumn(falt)) {
+        if (!urval) return a.namn.localeCompare(b.namn, 'sv')
+        return tecken * (kolumnVarde(a, falt, urval) - kolumnVarde(b, falt, urval)) || a.namn.localeCompare(b.namn, 'sv')
+      }
       return tecken * (a[falt] - b[falt]) || a.namn.localeCompare(b.namn, 'sv')
     }
-  }, [falt, riktning])
+  }, [falt, riktning, urval])
 
   // Källorna inom kanalerna sorteras sinsemellan med samma kolumn och riktning som tabellen
   const inom = useMemo(
@@ -155,6 +173,22 @@ export default function WebLeadsKedja({
     // Kanal: AI-assistent och Hänvisning delas upp i en rad per källa så att summan i Excel stämmer
     const medInom = dim === 'kanal' || dim === 'inom'
     const rubriker = [medInom ? 'Kanal' : etikett, ...(medInom ? ['Källa inom kanal (assistent eller webbplats)'] : []), 'Förfrågningar', 'Kontaktade', 'Bokade', 'Andel bokade (%)', 'Vunna', 'Andel vunna av bokade (%)', 'Förlorade efter bokning', 'Förlorade utan bokning', 'Väntar på utfall', 'Värde vunna (kr)']
+    // Offerter och avtal: alla nya kolumner när huvudbrytaren är på, oavsett kryssrutorna
+    const medDok = urval?.visa ? urval : null
+    if (medDok) {
+      const avtalText = medDok.avtal === 'hela' ? 'avtal hela avtalstiden' : 'avtal första året'
+      rubriker.push(
+        `Signerat, inte fakturerat (kr, ${avtalText})`,
+        `Väntar svar (kr, ${avtalText})`,
+        `Förfallet (kr, ${avtalText})`,
+        'Summa urval (kr, fakturerat och ikryssat)',
+      )
+    }
+    const dokCeller = (r: StatMatt): number[] => {
+      if (!medDok) return []
+      const d = delar(r, medDok.avtal)
+      return [Math.round(d.sig), Math.round(d.van), Math.round(d.forf), Math.round(summaUrval(r, medDok))]
+    }
     const rad = (namn: string, r: StatMatt, kalla?: string) => [
       namn,
       ...(medInom ? [kalla ?? ''] : []),
@@ -168,6 +202,7 @@ export default function WebLeadsKedja({
       r.forl_utan,
       r.pagaende,
       Math.round(r.varde),
+      ...dokCeller(r),
     ]
     const kropp =
       dim === 'inom'
@@ -194,6 +229,16 @@ export default function WebLeadsKedja({
           {r.varde ? kr(r.varde) : '–'}
         </td>
       )}
+      {urval &&
+        dokKolumner.map((k) => {
+          const v = kolumnVarde(r, k, urval)
+          const farg = !v ? 'text-slate-600' : k === 'dok_summa' ? 'text-white font-medium' : 'text-slate-200'
+          return (
+            <td key={k} className={`px-2 py-2 text-right align-top whitespace-nowrap tabular-nums ${farg}`}>
+              {v ? kr(v) : '–'}
+            </td>
+          )
+        })}
     </>
   )
 
@@ -235,7 +280,7 @@ export default function WebLeadsKedja({
             </p>
           )}
           <div className="overflow-x-auto -mx-1">
-            <table className="w-full text-sm min-w-[720px]">
+            <table className="w-full text-sm min-w-[720px]" style={dokKolumner.length ? { minWidth: 720 + dokKolumner.length * 130 } : undefined}>
               <thead>
                 <tr className="text-xs text-slate-400 border-b border-slate-700">
                   <SortRubrik falt="namn" aktiv={falt} riktning={riktning} onSort={sortera} hoger={false}>
@@ -251,6 +296,11 @@ export default function WebLeadsKedja({
                   {visaVarde && (
                     <SortRubrik falt="varde" aktiv={falt} riktning={riktning} onSort={sortera}>Värde vunna</SortRubrik>
                   )}
+                  {dokKolumner.map((k) => (
+                    <SortRubrik key={k} falt={k} aktiv={falt} riktning={riktning} onSort={sortera}>
+                      <span className="text-[#20c58f]">{DOK_RUBRIK[k]}</span>
+                    </SortRubrik>
+                  ))}
                 </tr>
               </thead>
               <tbody>

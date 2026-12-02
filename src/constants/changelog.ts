@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.138.0',
+    date: '2026-12-02',
+    title: 'Offerter och avtal i statistiken för Leads (Webb)',
+    items: [
+      { kind: 'nyhet', text: 'Fliken Statistik i Leads (Webb) visar offerter och avtal till webbkunder: hur många som skickats, signerats, väntar svar och förfallit, och vad de är värda. Kryssa i vad som ska räknas med högst upp, och välj om avtal räknas med första året eller hela avtalstiden.' },
+      { kind: 'nyhet', text: 'Nya rutor visar hur det fakturerade fördelar sig på engångsärenden och avtal, och hur det gått per ansvarig, för webbförfrågningarna eller för alla offerter och avtal.' },
+      { kind: 'nyhet', text: 'Tabellen "Från förfrågan till affär" får kolumner för signerat, väntande och förfallet värde och en summa enligt urvalet, på alla flikar och i CSV-exporten. Kryssa ur "Visa offerter och avtal" för att se fliken som förut.' },
+    ],
+  },
+  {
     version: '3.137.0',
     date: '2026-12-02',
     title: 'Ansvarig från BeGone väljs ur en lista',

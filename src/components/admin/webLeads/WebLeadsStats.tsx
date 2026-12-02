@@ -45,6 +45,17 @@ import StatistikTrend from './statistik/StatistikTrend'
 import StatistikFordelning from './statistik/StatistikFordelning'
 import StatistikHeatmap from './statistik/StatistikHeatmap'
 import StatistikMatris from './statistik/StatistikMatris'
+import { useAuth } from '../../../contexts/AuthContext'
+import type { DokumentStatistik } from '../../../services/webLeadStatistikService'
+import { lasUrval, medDokument, sparaUrval, type DokUrval } from './statistik/dokumentData'
+import {
+  DokumentNyckeltal,
+  DokumentOfferterOchAvtal,
+  DokumentPerAnsvarig,
+  DokumentUrvalRad,
+  TrattSidospar,
+  TrattUnderVunnen,
+} from './statistik/StatistikDokument'
 
 const GILTIGA = new Set<string>(PERIODER.map(([v]) => v))
 const DATUM = /^\d{4}-\d{2}-\d{2}$/
@@ -106,6 +117,44 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
     }
   }, [fran, till, gran, giltig, jamfor, fore, andringsnyckel])
 
+  // Offerter och avtal (3.138.0): urvalet sparas per användare, talen hämtas bara när huvudbrytaren är på
+  const { user } = useAuth()
+  const anvandare = user?.id ?? null
+  const [urval, setUrval] = useState<DokUrval>(() => lasUrval(anvandare))
+  useEffect(() => {
+    setUrval(lasUrval(anvandare))
+  }, [anvandare])
+  const andraUrval = (p: Partial<DokUrval>) => {
+    const ny = { ...urval, ...p }
+    setUrval(ny)
+    sparaUrval(anvandare, ny)
+  }
+  const [dok, setDok] = useState<DokumentStatistik | null>(null)
+  const [dokFel, setDokFel] = useState<string | null>(null)
+  useEffect(() => {
+    if (!giltig || !urval.visa) return
+    let aktiv = true
+    const t = window.setTimeout(() => {
+      setDokFel(null)
+      webLeadStatistikService
+        .hamtaDokument(fran, till)
+        .then((d) => {
+          if (aktiv) setDok(d)
+        })
+        .catch((e: Error) => {
+          if (aktiv) {
+            setDok(null)
+            setDokFel(e.message || 'Offerter och avtal kunde inte hämtas')
+          }
+        })
+    }, 250)
+    return () => {
+      aktiv = false
+      window.clearTimeout(t)
+    }
+  }, [fran, till, giltig, urval.visa, andringsnyckel])
+  const visaDok = urval.visa && dok != null
+
   const valjPeriod = (v: StatPeriod) => {
     setParams(
       (p) => {
@@ -138,6 +187,9 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
   const m = totalt(rader)
   const fm = foreData ? totalt(foreData.rader) : null
   const serie = useMemo(() => tidserie(rader, alla), [rader, alla])
+  // Tabellens rader med offerter och avtal; utan huvudbrytaren samma rader som förut
+  const kedjeRader = useMemo(() => (visaDok && dok ? medDokument(rader, dok.rader) : rader), [visaDok, rader, dok])
+  const mDok = useMemo(() => totalt(kedjeRader), [kedjeRader])
 
   const befintliga = useMemo(
     () =>
@@ -238,6 +290,8 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
       {periodRad}
       {info}
       {fel && <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{fel}</div>}
+      <DokumentUrvalRad urval={urval} onAndra={andraUrval} />
+      {urval.visa && dokFel && <div className="text-sm text-red-400 bg-red-500/10 border border-red-500/30 rounded-lg p-3">{dokFel}</div>}
 
       <div className={`space-y-4 transition-opacity ${laddar ? 'opacity-60' : ''}`}>
         {/* Nyckeltal */}
@@ -303,6 +357,8 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
           />
         </div>
 
+        {visaDok && dok && <DokumentNyckeltal dok={dok} summa={mDok} urval={urval} />}
+
         {tom ? (
           <Sektion titel="Inga förfrågningar under perioden">
             <p className="text-sm text-slate-400">
@@ -315,7 +371,12 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
             {/* Tratt och trend */}
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
               <Sektion titel="Från förfrågan till vunnen" under="Andel av alla förfrågningar och tappet mellan stegen">
-                <StatistikTratt m={m} fore={jamfor ? fm : null} />
+                <StatistikTratt
+                  m={m}
+                  fore={jamfor ? fm : null}
+                  sidospar={visaDok && dok ? <TrattSidospar dok={dok} m={m} /> : undefined}
+                  underVunnen={visaDok && dok ? <TrattUnderVunnen dok={dok} m={m} /> : undefined}
+                />
               </Sektion>
               <div className="lg:col-span-2 min-w-0">
                 <Sektion titel={`Förfrågningar ${GRAN_TEXT[gran]}`} under="Staplat per kundgrupp eller källa. Håll över en stapel för detaljer.">
@@ -323,6 +384,18 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
                 </Sektion>
               </div>
             </div>
+
+            {/* Offerter och avtal */}
+            {visaDok && dok && (
+              <div className="grid grid-cols-1 2xl:grid-cols-2 gap-4">
+                <div className="min-w-0">
+                  <DokumentOfferterOchAvtal dok={dok} urval={urval} fakturerat={m.varde} />
+                </div>
+                <div className="min-w-0">
+                  <DokumentPerAnsvarig dok={dok} urval={urval} />
+                </div>
+              </div>
+            )}
 
             {/* Fördelning */}
             <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
@@ -351,7 +424,7 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
 
             {/* Tabellen */}
             <Sektion titel="Från förfrågan till affär" under="Hela kedjan per grupp. Exportera till CSV för vidare analys.">
-              <WebLeadsKedja rader={rader} summa={m} fran={fran} till={till} />
+              <WebLeadsKedja rader={kedjeRader} summa={mDok} fran={fran} till={till} urval={visaDok ? urval : null} />
             </Sektion>
 
             <div className="grid grid-cols-1 xl:grid-cols-3 gap-4">
@@ -379,6 +452,20 @@ export default function WebLeadsStats({ inquiries }: { inquiries: WebInquiry[] }
           exklusive moms. Vad som räknas till en förfrågan syns och kan rättas under Ärenden och intäkter i förfrågans fönster. Förändringen jämförs med lika lång period direkt före; andelar jämförs i
           procentenheter (p.e.). Veckor enligt ISO, måndag först, allt i svensk tid.
         </p>
+        {urval.visa && (
+          <p className="text-xs text-slate-500">
+            Offerter och avtal är de som räknas till förfrågningarna i perioden, utkast och borttagna undantagna. Signerade är signerade
+            offerter och avtal som är signerade, aktiva eller avslutade. Väntar svar är skickade utan svar, förfallna är utgångna eller
+            avböjda utan signatur. Signerat, inte fakturerat är signerade offerter där förfrågan inte fakturerats än, med offertens
+            belopp, och signerade avtal med värdet minus det som redan fakturerats på avtalet. Väntar svar och Förfallet är offertens
+            belopp och avtalets värde. Avtal räknas med första årets värde eller hela avtalstidens enligt valet; saknas värdet för hela
+            tiden räknas första året gånger avtalstiden. ROT- och RUT-offerter sparas inklusive moms och räknas om till exklusive moms.
+            En offert räknas till avtalskunder när kunden har ett annat avtal som är signerat eller aktivt. Var det fakturerade kommer
+            ifrån delar Värde, vunna så att varje faktura hamnar på ett ställe: avtalsfakturor, fakturor efter en signerad offert (samma
+            dag som offerten eller senare), fakturor till kunder med aktivt avtal, och resten direkt på ärendet. Per ansvarig räknar
+            personen som står som ansvarig från BeGone på förslaget; Alla offerter och avtal tar med alla förslag skapade i perioden.
+          </p>
+        )}
       </div>
     </div>
   )

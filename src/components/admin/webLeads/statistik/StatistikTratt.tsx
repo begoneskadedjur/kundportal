@@ -1,6 +1,7 @@
 // Tratten Förfrågan, Kontaktad, Bokad, Vunnen: horisontella staplar med antal, andel av alla
 // förfrågningar och tappet mellan stegen. En serie, en färg (brandfärgen).
 
+import type { ReactNode } from 'react'
 import type { StatMatt } from '../../../../services/webLeadStatistikService'
 import { tal } from '../../marknad/marknadFormat'
 import { andelText } from './statistikData'
@@ -13,7 +14,19 @@ interface Steg {
   hjalp: string
 }
 
-export default function StatistikTratt({ m, fore }: { m: StatMatt; fore: StatMatt | null }) {
+export default function StatistikTratt({
+  m,
+  fore,
+  sidospar,
+  underVunnen,
+}: {
+  m: StatMatt
+  fore: StatMatt | null
+  /** Offerter och avtal (3.138.0): sidospår efter Bokad. Tratten i övrigt oförändrad. */
+  sidospar?: ReactNode
+  /** Offerter och avtal (3.138.0): rad under Vunnen. */
+  underVunnen?: ReactNode
+}) {
   const steg: Steg[] = [
     { namn: 'Förfrågan', antal: m.n, fore: fore?.n ?? null, hjalp: 'Alla förfrågningar för nyförsäljning' },
     { namn: 'Kontaktad', antal: m.kontaktade, fore: fore?.kontaktade ?? null, hjalp: 'Status ändrad från Ny, eller bokad' },
@@ -68,6 +81,8 @@ export default function StatistikTratt({ m, fore }: { m: StatMatt; fore: StatMat
                 <Delta nu={andelAvAlla} fore={foreAndel} satt="pe" />
               </div>
             )}
+            {s.namn === 'Bokad' && sidospar}
+            {s.namn === 'Vunnen' && underVunnen}
           </li>
         )
       })}
