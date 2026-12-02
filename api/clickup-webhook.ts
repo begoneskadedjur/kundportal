@@ -579,7 +579,7 @@ function mapAssignees(assignees: any[]): any {
   const assigneeData: any = {}
   
   const knownTechnicians = [
-    { id: 'a9e21ebe-8994-4a49-ae31-859353457d3f', name: 'Benny Linden', email: 'benny.linden@begone.se' },
+    { id: 'a9e21ebe-8994-4a49-ae31-859353457d3f', name: 'Benny Lindén', email: 'benny.linden@begone.se' },
     { id: '2296a1e9-b466-4be9-92ea-0ed83a4829ff', name: 'Christian Karlsson', email: 'christian.karlsson@begone.se' },
     { id: '35e82f86-bcca-4d00-b079-d5dc3dad1b07', name: 'Hans Norman', email: 'hans.norman@begone.se' },
     { id: 'c21d3048-95b5-453a-b39c-0eb47c3e688b', name: 'Jakob Wahlberg', email: 'jakob.wahlberg@begone.se' },

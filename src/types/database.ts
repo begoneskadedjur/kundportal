@@ -1537,7 +1537,7 @@ export const COMMENT_TYPE_DISPLAY = {
 // 👨‍🔧 KÄNDA TEKNIKER (uppdaterade från din gamla fil)
 export const KNOWN_TECHNICIANS = [
   { name: 'Sofia Pålshagen', email: 'sofia.palshagen@begone.se' },
-  { name: 'Benny Linden', email: 'benny.linden@begone.se' },
+  { name: 'Benny Lindén', email: 'benny.linden@begone.se' },
   { name: 'Kristian Agnevik', email: 'kristian.agnevik@begone.se' },
   { name: 'Christian Karlsson', email: 'christian.karlsson@begone.se' },
   { name: 'Hans Norman', email: 'hans.norman@begone.se' },
