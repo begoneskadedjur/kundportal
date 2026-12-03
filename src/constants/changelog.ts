@@ -50,6 +50,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Försäljning och marknad för admin och koordinator',
     items: [
       { kind: 'andring', text: 'Försäljning och marknad finns i menyn för admin och koordinator.' },
+      { kind: 'buggfix', text: 'En flik i Försäljning och marknad som inte går att öppna efter en ny version laddar nu om sidan själv. Förut visades ett felmeddelande.' },
     ],
   },
   {

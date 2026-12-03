@@ -39,12 +39,38 @@ import {
 } from '../../components/admin/forsaljning/urval'
 import type { FlikProps } from '../../components/admin/forsaljning/typer'
 
+const OMLADDAD_NYCKEL = 'forsaljning-marknad-omladdad'
+
+/**
+ * Laddar en flik. Efter en ny version av portalen finns inte de gamla filerna kvar, och en sida som
+ * stått öppen kan då inte hämta fliken. Då laddas sidan om en gång (urvalet står i adressen, så
+ * ingenting går förlorat). Hjälper inte det inom en minut visas felet i fliken som vanligt.
+ */
+function lazyFlik(hamta: () => Promise<{ default: ComponentType<FlikProps> }>): LazyExoticComponent<ComponentType<FlikProps>> {
+  return lazy(async () => {
+    try {
+      return await hamta()
+    } catch (e) {
+      let nyss = false
+      try {
+        nyss = Date.now() - Number(sessionStorage.getItem(OMLADDAD_NYCKEL) ?? 0) < 60_000
+        if (!nyss) sessionStorage.setItem(OMLADDAD_NYCKEL, String(Date.now()))
+      } catch {
+        nyss = true
+      }
+      if (nyss) throw e
+      window.location.reload()
+      return new Promise<never>(() => undefined)
+    }
+  })
+}
+
 const FLIK_KOMPONENT: Record<FlikId, LazyExoticComponent<ComponentType<FlikProps>>> = {
-  oversikt: lazy(() => import('../../components/admin/forsaljning/FlikOversikt')),
-  forfragningar: lazy(() => import('../../components/admin/forsaljning/FlikForfragningar')),
-  dokument: lazy(() => import('../../components/admin/forsaljning/FlikDokument')),
-  annonser: lazy(() => import('../../components/admin/forsaljning/FlikAnnonser')),
-  atgarder: lazy(() => import('../../components/admin/forsaljning/FlikAtgarder')),
+  oversikt: lazyFlik(() => import('../../components/admin/forsaljning/FlikOversikt')),
+  forfragningar: lazyFlik(() => import('../../components/admin/forsaljning/FlikForfragningar')),
+  dokument: lazyFlik(() => import('../../components/admin/forsaljning/FlikDokument')),
+  annonser: lazyFlik(() => import('../../components/admin/forsaljning/FlikAnnonser')),
+  atgarder: lazyFlik(() => import('../../components/admin/forsaljning/FlikAtgarder')),
 }
 
 const UNDERRUBRIK: Record<FlikId, string> = {
@@ -68,7 +94,7 @@ class FlikFelgrans extends Component<{ children: ReactNode; omladdning: number }
     if (this.state.fel && fore.omladdning !== this.props.omladdning) this.setState({ fel: null })
   }
   render() {
-    if (this.state.fel) return <Fel>Fliken kunde inte visas: {this.state.fel}. Tryck Uppdatera eller ladda om sidan.</Fel>
+    if (this.state.fel) return <Fel>Fliken kunde inte visas: {this.state.fel}. Ladda om sidan (F5).</Fel>
     return this.props.children
   }
 }
