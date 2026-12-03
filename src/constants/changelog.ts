@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.139.1',
+    date: '2026-12-03',
+    title: 'Försäljning och marknad för admin och koordinator',
+    items: [
+      { kind: 'andring', text: 'Försäljning och marknad finns i menyn för admin och koordinator.' },
+    ],
+  },
+  {
     version: '3.139.0',
     date: '2026-12-03',
     title: 'Ny sida: Försäljning och marknad',

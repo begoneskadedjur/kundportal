@@ -6,7 +6,7 @@
 // förfrågningarna blivit? och befintliga avtalskunder.
 //
 // Siffrorna räknas i databasen (web_inquiry_statistik, web_inquiry_dokumentstatistik och
-// fm_forfragningar_tillagg). Fliken syns för admin, koordinator och säljare; kronor bara med
+// fm_forfragningar_tillagg). Fliken syns för admin och koordinator; kronor bara med
 // behörigheten Marknadsansvarig. Realtid: en ändrad förfrågan hämtar om talen (efter en kort paus).
 
 import { useEffect, useMemo, useState } from 'react'

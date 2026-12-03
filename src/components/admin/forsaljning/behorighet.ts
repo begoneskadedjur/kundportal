@@ -1,8 +1,9 @@
 // Behörigheten i Försäljning och marknad (Christians beslut 2026-12-02):
 // kronor, annonser och åtgärder kräver behörigheten Marknadsansvarig (profiles.can_view_marketing),
 // samma flagga som databasfunktionen har_marknadsbehorighet() kontrollerar i marknad_*, forsaljning_*
-// och fm_annonser_*. Admin, koordinator och säljare utan den ser fliken Förfrågningar och antalen i
+// och fm_annonser_*. Admin och koordinator utan den ser fliken Förfrågningar och antalen i
 // Offerter och avtal, men inga belopp, och flikarna Översikt, Annonser och Åtgärder visas inte alls.
+// Säljare har inte sidan alls (beslut 2026-12-03): ingen rutt, ingen menypost.
 // Klienten döljer; databasen är spärren för det som kräver behörigheten.
 
 import { useMemo } from 'react'

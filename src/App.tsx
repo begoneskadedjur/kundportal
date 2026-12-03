@@ -423,9 +423,9 @@ function App() {
               <Route path="forsaljningsmojligheter" element={<ProtectedRoute requiredRole="säljare"><SalesOpportunities /></ProtectedRoute>} />
               <Route path="leads" element={<ProtectedRoute requiredRole="säljare"><Leads /></ProtectedRoute>} />
               <Route path="leads-webb" element={<ProtectedRoute requiredRole="säljare"><WebLeads /></ProtectedRoute>} />
-              <Route path="forsaljning-marknad" element={<ProtectedRoute requiredRole="säljare"><ForsaljningMarknad /></ProtectedRoute>} />
-              {/* Sidan Marknad är fliken Annonser i Försäljning och marknad sedan 2026-12-03 */}
-              <Route path="leads-webb/marknad" element={<Navigate to="/saljare/forsaljning-marknad?flik=annonser" replace />} />
+              {/* Försäljning och marknad finns bara för admin och koordinator; gamla länkar leder till Leads (Webb) */}
+              <Route path="forsaljning-marknad" element={<Navigate to="/saljare/leads-webb" replace />} />
+              <Route path="leads-webb/marknad" element={<Navigate to="/saljare/leads-webb" replace />} />
               <Route path="leadsstatistik" element={<Navigate to="/saljare/leads?flik=statistik" replace />} />
               <Route path="dokumentsignering" element={<ProtectedRoute requiredRole="säljare"><OfferFollowUp /></ProtectedRoute>} />
               <Route path="godkannanden" element={<ProtectedRoute requiredRole="säljare"><DiscountApprovals /></ProtectedRoute>} />

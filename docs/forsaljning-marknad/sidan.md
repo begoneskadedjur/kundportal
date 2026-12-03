@@ -1,7 +1,8 @@
 # Försäljning och marknad: sidan, flikarna och byggstenarna
 
-Sidan ersätter fliken Statistik i Leads (Webb) och sidan Marknad. Den nås på `/admin/forsaljning-marknad`,
-`/koordinator/forsaljning-marknad` och `/saljare/forsaljning-marknad` (menyn Försäljning, under Leads (Webb)).
+Sidan ersätter fliken Statistik i Leads (Webb) och sidan Marknad. Den nås på `/admin/forsaljning-marknad`
+och `/koordinator/forsaljning-marknad` (menyn Försäljning, under Leads (Webb)). Säljare har inte sidan
+(beslut 2026-12-03): `/saljare/forsaljning-marknad` och de gamla länkarna leder till Leads (Webb).
 
 Sidan: `src/pages/admin/ForsaljningMarknad.tsx`. Allt för flikarna ligger i `src/components/admin/forsaljning/`.
 

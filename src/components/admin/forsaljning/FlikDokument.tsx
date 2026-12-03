@@ -8,7 +8,6 @@
 // antal men inga belopp: kolumnerna för värde visas inte alls.
 
 import { useEffect, useMemo, useState } from 'react'
-import { useLocation } from 'react-router-dom'
 import type { FlikProps } from './typer'
 import { Fel, Sektion, Statusrad, Vaxlar } from './Sektion'
 import { kr, tal } from '../marknad/marknadFormat'
@@ -51,11 +50,9 @@ const MATT_VAL: Array<[ManadMatt, string]> = [
   ['varde', 'Värde'],
 ]
 
-/** Länken till ett dokument: kontorets Dokumentsignering (admin och koordinator) eller säljarens. */
+/** Länken till ett dokument: kontorets Dokumentsignering (admin och koordinator). */
 function useDokLank(): (id: string) => string | null {
-  const { pathname } = useLocation()
-  const bas = pathname.startsWith('/saljare') ? '/saljare/dokumentsignering' : '/koordinator/dokumentsignering'
-  return (id: string) => `${bas}?id=${encodeURIComponent(id)}`
+  return (id: string) => `/koordinator/dokumentsignering?id=${encodeURIComponent(id)}`
 }
 
 function Laddar() {

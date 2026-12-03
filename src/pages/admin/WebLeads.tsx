@@ -6,8 +6,9 @@
 // Flik och filter står i adressen (flik, q, status, tjanst, kundgrupp, kalla, tilldelad, fran, till,
 // arkiv) så att en länk visar samma urval; ?id=<uuid> öppnar en förfrågan direkt.
 // Arkiverade förfrågningar (archived_at) döljs i Inkorg och Alla tills Visa arkiverade är ikryssat.
-// Överst finns ingången till Försäljning och marknad (förfrågningar, annonser och utfall). Utan
-// behörigheten Marknadsansvarig (profiles.can_view_marketing) syns där bara förfrågningarna, utan belopp.
+// Överst finns ingången till Försäljning och marknad (förfrågningar, annonser och utfall) för admin och
+// koordinator. Utan behörigheten Marknadsansvarig (profiles.can_view_marketing) syns där bara
+// förfrågningarna, utan belopp. Säljare har varken ingången eller sidan (Christians beslut 2026-12-03).
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useSearchParams } from 'react-router-dom'
@@ -41,7 +42,9 @@ export default function WebLeads() {
   const [searchParams] = useSearchParams()
   // Fliken Statistik finns i Försäljning och marknad (fliken Förfrågningar) sedan 2026-12-03
   if (searchParams.get('flik') === 'statistik') {
-    const base = location.pathname.startsWith('/koordinator') ? '/koordinator' : location.pathname.startsWith('/saljare') ? '/saljare' : '/admin'
+    // Säljare har inte sidan: den gamla länken visar Inkorg i stället
+    if (location.pathname.startsWith('/saljare')) return <Navigate to="/saljare/leads-webb" replace />
+    const base = location.pathname.startsWith('/koordinator') ? '/koordinator' : '/admin'
     return <Navigate to={adressFranGammal(base, 'forfragningar', searchParams)} replace />
   }
   return <WebLeadsSida />
@@ -253,8 +256,8 @@ function WebLeadsSida() {
           <p className="text-sm text-slate-400 mt-1">Förfrågningar från formulären på begone.se. B2B-leads finns under Leads (B2B).</p>
         </div>
 
-        {/* Ingången till Försäljning och marknad (förut Marknad och fliken Statistik) */}
-        <Link
+        {/* Ingången till Försäljning och marknad (förut Marknad och fliken Statistik). Inte för säljare. */}
+        {base !== '/saljare' && <Link
           to={`${base}/forsaljning-marknad${kanMarknad ? '' : '?flik=forfragningar'}`}
           className="group flex items-center gap-3 pl-3 pr-2 py-2 w-full sm:w-auto bg-slate-800/30 border border-slate-700 rounded-xl hover:border-[#20c58f]/60 hover:bg-slate-800/60 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
         >
@@ -268,7 +271,7 @@ function WebLeadsSida() {
             </span>
           </span>
           <ChevronRight className="w-4 h-4 text-slate-500 group-hover:text-[#20c58f] flex-none" />
-        </Link>
+        </Link>}
       </div>
 
       <div className="flex border-b border-slate-700/50" role="tablist">

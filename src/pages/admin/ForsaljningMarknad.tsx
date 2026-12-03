@@ -1,7 +1,8 @@
 // src/pages/admin/ForsaljningMarknad.tsx
 // Försäljning och marknad: en sida med fem flikar (Översikt, Förfrågningar, Offerter och avtal,
 // Annonser, Åtgärder) som ersätter fliken Statistik i Leads (Webb) och sidan Marknad.
-// Nås på /admin/forsaljning-marknad, /koordinator/forsaljning-marknad och /saljare/forsaljning-marknad.
+// Nås på /admin/forsaljning-marknad och /koordinator/forsaljning-marknad. Säljare har inte sidan
+// (Christians beslut 2026-12-03).
 //
 // Sidhuvudet gäller alla flikar: periodval, Jämför med föregående period, Avtal räknas med första året
 // eller hela avtalstiden, datakällornas läge och (i) med periodens förklaringar. Allt urval står i
