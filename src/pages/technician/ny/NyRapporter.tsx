@@ -8,7 +8,7 @@
 // (RapportForArende), aldrig för hela listan.
 //
 // Telefon: varje rad har Ladda ned och Skicka. Skicka öppnar valet till kunden
-// (adressen visas, bekräftas i ett ark) eller till mig.
+// (adressen visas, bekräftas och kan rättas i ett ark) eller till mig.
 // Dator: tabellik lista och vald rapport i en högerpanel med Ladda ned PDF
 // (stationskontroll även Excel), Skicka till kund med adressfält och bekräftelse,
 // Skicka till mig och Öppna ärendet.
@@ -311,10 +311,10 @@ function SkickaValArk({ rad, rapport, laddar, onStang }: {
     setSkickar(false)
     if (ok) onStang()
   }
-  const tillKund = async () => {
-    if (!rapport || !kundEpost) return
+  const tillKund = async (adress: string) => {
+    if (!rapport || !adress) return
     setSkickar(true)
-    const ok = await rapport.skickaTillKund(kundEpost)
+    const ok = await rapport.skickaTillKund(adress)
     setSkickar(false)
     if (ok) onStang()
   }
@@ -330,7 +330,7 @@ function SkickaValArk({ rad, rapport, laddar, onStang }: {
         tidigare={rapport.tidigareTillKund}
         skickar={skickar}
         onAvbryt={avbrytBekrafta}
-        onSkicka={() => { void tillKund() }}
+        onSkicka={adress => { void tillKund(adress) }}
       />
     )
   }
@@ -406,10 +406,10 @@ function Panel({ rad: r, idag, rapport, laddar, onOppna }: {
   const giltig = arGiltigEpost(mottagare)
   const andrad = !!mottagare.trim() && mottagare.trim().toLowerCase() !== (rapport?.kundEpost ?? '').toLowerCase()
 
-  const skicka = async () => {
-    if (!rapport || !giltig) return
+  const skicka = async (adress: string) => {
+    if (!rapport || !arGiltigEpost(adress)) return
     setSkickar(true)
-    const ok = await rapport.skickaTillKund(mottagare.trim())
+    const ok = await rapport.skickaTillKund(adress)
     setSkickar(false)
     if (ok) setBekrafta(false)
   }
@@ -491,7 +491,7 @@ function Panel({ rad: r, idag, rapport, laddar, onOppna }: {
           adressHjalp={andrad ? 'Adressen du skrev gäller bara det här utskicket.' : undefined}
           skickar={skickar}
           onAvbryt={avbryt}
-          onSkicka={() => { void skicka() }}
+          onSkicka={adress => { setMottagare(adress); void skicka(adress) }}
         />
       )}
     </section>

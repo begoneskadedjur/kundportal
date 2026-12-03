@@ -3,35 +3,45 @@
 // Bottenark i telefonen, ruta på datorn (samma mönster som SkapaArk).
 // Ligger i <Portal> med z-index över ärendemodalen (Modal.tsx använder 9999); yttersta
 // overlayn har pointer-events-auto eftersom #modal-root släpper igenom klick.
+// Adressen går att ändra i arket (felstavad adress i ärendet). Ändringen gäller bara
+// utskicket: onSkicka får adressen som står i fältet, ärendet ändras inte.
 //
 //   <SkickaTillKundArk oppen rapportNamn="Saneringsrapport" arendenummer="BE-1"
-//     epost="kund@exempel.se" onAvbryt={...} onSkicka={...} skickar={false} />
+//     epost="kund@exempel.se" onAvbryt={...} onSkicka={adress => ...} skickar={false} />
 
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import Portal from '../../../ui/Portal'
 import { Icon } from '../../../icons/Icon'
-import { bestamdForm } from './rapportLogik'
+import { arGiltigEpost, bestamdForm } from './rapportLogik'
 
 interface Props {
   oppen: boolean
   rapportNamn: string
   arendenummer: string | null
+  /** Adressen som står i fältet när arket öppnas */
   epost: string
   /** Text om ett tidigare utskick, till exempel "Rapporten skickades till kunden 2 dagar sedan." */
   tidigare?: string | null
-  /** Text under adressen. Utelämnad: hänvisning till ärendets kunduppgifter. */
+  /** Text under adressen. Utelämnad: att adressen kan ändras här och bara gäller utskicket. */
   adressHjalp?: string
   skickar: boolean
   onAvbryt: () => void
-  onSkicka: () => void
+  /** Får adressen som står i fältet (trimmad och giltig) */
+  onSkicka: (epost: string) => void
 }
 
 export function SkickaTillKundArk({ oppen, rapportNamn, arendenummer, epost, tidigare, adressHjalp, skickar, onAvbryt, onSkicka }: Props) {
   const avbrytRef = useRef<HTMLButtonElement>(null)
+  const [adress, setAdress] = useState(epost)
 
   useEffect(() => {
     if (oppen) avbrytRef.current?.focus()
   }, [oppen])
+
+  // Fältet börjar om från ärendets adress varje gång arket öppnas
+  useEffect(() => {
+    if (oppen) setAdress(epost)
+  }, [oppen, epost])
 
   useEffect(() => {
     if (!oppen) return
@@ -41,6 +51,8 @@ export function SkickaTillKundArk({ oppen, rapportNamn, arendenummer, epost, tid
   }, [oppen, skickar, onAvbryt])
 
   if (!oppen) return null
+
+  const giltig = arGiltigEpost(adress)
 
   return (
     <Portal>
@@ -59,8 +71,27 @@ export function SkickaTillKundArk({ oppen, rapportNamn, arendenummer, epost, tid
             {`${bestamdForm(rapportNamn).charAt(0).toUpperCase()}${bestamdForm(rapportNamn).slice(1)}`}
             {arendenummer ? <> för <span className="font-mono">{arendenummer}</span></> : null} skickas till:
           </p>
-          <p className="rounded-xl border border-slate-700 bg-slate-950/60 px-3.5 py-3 text-[15px] font-semibold text-white break-all">{epost}</p>
-          <p className="text-[13px] text-slate-400">{adressHjalp ?? 'Fel adress? Ändra den i ärendets kunduppgifter först.'}</p>
+          <label htmlFor="skicka-kund-adress" className="sr-only">Kundens e-postadress</label>
+          <input
+            id="skicka-kund-adress"
+            type="email"
+            inputMode="email"
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            value={adress}
+            onChange={e => setAdress(e.target.value)}
+            disabled={skickar}
+            aria-invalid={!giltig}
+            aria-describedby="skicka-kund-adress-hjalp"
+            placeholder="namn@foretag.se"
+            data-epost
+            className={`w-full rounded-xl border bg-slate-950/60 px-3.5 py-3 text-base font-semibold text-white placeholder-slate-500 disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#20c58f] ${giltig ? 'border-slate-700' : 'border-red-500/70'}`}
+          />
+          {giltig
+            ? <p id="skicka-kund-adress-hjalp" className="text-[13px] text-slate-400">{adressHjalp ?? 'Fel adress? Ändra den här. Ändringen gäller bara det här utskicket, ärendet ändras inte.'}</p>
+            : <p id="skicka-kund-adress-hjalp" className="text-[13px] text-red-400">Ange en giltig e-postadress.</p>}
           {tidigare && (
             <p className="flex items-start gap-2 text-[13px] text-amber-300">
               <Icon name="kund.info" size={16} className="mt-0.5 flex-shrink-0" />
@@ -79,8 +110,8 @@ export function SkickaTillKundArk({ oppen, rapportNamn, arendenummer, epost, tid
             </button>
             <button
               type="button"
-              onClick={onSkicka}
-              disabled={skickar}
+              onClick={() => onSkicka(adress.trim())}
+              disabled={skickar || !giltig}
               className="h-12 flex items-center justify-center gap-2 rounded-xl bg-[#20c58f] text-[#04281c] text-[15px] font-semibold hover:bg-[#1bb07f] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 focus-visible:ring-[#20c58f]"
             >
               {skickar ? <Icon name="allman.laddar" size={20} className="animate-spin" /> : <Icon name="rapport.skicka" size={20} />}

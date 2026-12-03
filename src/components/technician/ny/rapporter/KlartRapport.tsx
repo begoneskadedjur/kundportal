@@ -1,6 +1,6 @@
 // src/components/technician/ny/rapporter/KlartRapport.tsx
 // Rutan "Rapporten är klar" i Klart-steget när ärendet är avslutat (nya arbetsvyn).
-// Skicka till kund (adressen utskriven, bekräftas i ett ark), Ladda ned PDF
+// Skicka till kund (adressen utskriven, bekräftas och kan rättas i ett ark), Ladda ned PDF
 // (kontrollrapporten även Excel), Skicka till mig och Skicka inte nu.
 // Skicka inte nu fäller ihop rutan till "Rapporten skickades inte" med Visa val.
 // Inget skickas av sig självt, se hjälptexten.
@@ -28,13 +28,13 @@ export function KlartRapport({ rapport }: { rapport: RapportHandlingar }) {
   const stangArk = useCallback(() => setVisaArk(false), [])
   const avstangd = r.upptagen || !r.kanSkapas || skickar
 
-  const skickaKund = async () => {
-    if (!r.kundEpost) return
+  const skickaKund = async (adress: string) => {
+    if (!adress) return
     setSkickar(true)
     try {
-      const ok = await r.skickaTillKund(r.kundEpost)
+      const ok = await r.skickaTillKund(adress)
       if (ok) {
-        setSkickadTill(r.kundEpost)
+        setSkickadTill(adress)
         setLage('skickad')
         setVisaArk(false)
       }
@@ -151,7 +151,7 @@ export function KlartRapport({ rapport }: { rapport: RapportHandlingar }) {
         tidigare={r.tidigareTillKund}
         skickar={skickar}
         onAvbryt={stangArk}
-        onSkicka={() => { void skickaKund() }}
+        onSkicka={adress => { void skickaKund(adress) }}
       />
     </div>
   )

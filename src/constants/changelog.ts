@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.141.1',
+    date: '2026-12-03',
+    title: 'Adressen går att rätta när rapporten skickas',
+    items: [
+      { kind: 'buggfix', text: 'Nya teknikervyn: i frågan Skicka till kund? gick adressen inte att ändra. Nu är den ett fält, så en felstavad adress rättas direkt innan du trycker Skicka. Ändringen gäller bara det utskicket, ärendets kunduppgifter ändras inte.' },
+    ],
+  },
+  {
     version: '3.141.0',
     date: '2026-12-03',
     title: 'Formulären på begone.se i Försäljning och marknad',

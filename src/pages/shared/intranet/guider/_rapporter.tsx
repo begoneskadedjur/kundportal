@@ -9,8 +9,9 @@
 //    hopfälld till Rapporten skickades inte / Inte skickad / Visa val, eller
 //    <Rapporten> är skickad / Skickad till <adress>. Hjälptexten Rapporten skickas inte av
 //    sig själv med länken Gå till Rapporter.
-//  - SkickaTillKundArk.tsx: Skicka till kund?, <rapporten> för <nr> skickas till:, adressen,
-//    Fel adress? Ändra den i ärendets kunduppgifter först., Avbryt och Skicka.
+//  - SkickaTillKundArk.tsx: Skicka till kund?, <rapporten> för <nr> skickas till:, adressen
+//    (ett fält som går att ändra sedan 3.141.1), Fel adress? Ändra den här. Ändringen gäller
+//    bara det här utskicket, ärendet ändras inte., Avbryt och Skicka.
 //  - NyRapporter.tsx: Mina rapporter (Dina rapporter, Sök kund eller ärendenummer, 30 dagar,
 //    90 dagar, 12 mån/12 månader, Alla typer, månadsgrupper, raderna med Ladda ned och Skicka),
 //    arket Skicka rapporten (Till kunden, Till mig) och datorns panel (Ladda ned PDF,
@@ -126,7 +127,7 @@ export function SkickaKundArk({ rapportNamn, arendeNr, epost, adressHjalp, tidig
         <p className="text-[13px] font-semibold text-white">Skicka till kund?</p>
         <p className="text-[10.5px] text-slate-300">{bestamd(rapportNamn)} för <span className="font-mono">{arendeNr}</span> skickas till:</p>
         <p className="break-all rounded-lg border border-slate-700 bg-slate-950/60 px-2 py-1.5 text-[11.5px] font-semibold text-white">{epost}</p>
-        <p className="text-[9.5px] text-slate-400">{adressHjalp ?? 'Fel adress? Ändra den i ärendets kunduppgifter först.'}</p>
+        <p className="text-[9.5px] text-slate-400">{adressHjalp ?? 'Fel adress? Ändra den här. Ändringen gäller bara det här utskicket, ärendet ändras inte.'}</p>
         {tidigare && (
           <p className="flex items-start gap-1 text-[9.5px] text-amber-300"><Icon name="kund.info" size={16} className="h-3 w-3 flex-none" />{tidigare} Skickar du nu får kunden en ny version.</p>
         )}
