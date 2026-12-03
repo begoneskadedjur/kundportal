@@ -51,6 +51,44 @@ export interface ForfragningarTillagg {
   tid: Array<{ b: string; skrap: number; underlag: number; samtycke: number }>
 }
 
+// ---------- Formulären på begone.se (fm_formular_matning) ----------
+
+/** Antalen för en sida och en enhet ('mobil', 'dator' eller '' när enheten saknas) i perioden. */
+export interface FormularSidrad {
+  sida: string
+  enhet: string
+  visningar: number
+  starter: number
+  steg_1b: number
+  steg_2: number
+  steg_3: number
+  /** Tryck på Skicka med godkända fält (form_submit). */
+  skickade: number
+  /** Förfrågan sparad (form_submit_ok). */
+  sparade: number
+  misslyckade: number
+  avbrott: number
+  felmeddelanden: number
+  telefonklick: number
+}
+
+/** form_error per fält, form_submit_fail per feltyp, tel_click per plats, form_abandon per steg, form_start per formulärets plats. */
+export interface FormularDetaljrad {
+  sida: string
+  enhet: string
+  handelse: 'form_error' | 'form_submit_fail' | 'tel_click' | 'form_abandon' | 'form_start'
+  nyckel: string
+  antal: number
+}
+
+export interface FormularMatning {
+  /** Första och senaste dag med något räknat i hela tabellen, null när inget räknats. */
+  forsta_dag: string | null
+  sista_dag: string | null
+  sidor: FormularSidrad[]
+  detalj: FormularDetaljrad[]
+}
+
 // ---------- Annonser ----------
 
 export interface AnnonsKampanjUtfall {
@@ -129,6 +167,31 @@ export const forsaljningMarknadService = {
   },
 
   datakallor: () => anropa<Datakallor>('fm_datakallor', {}),
+
+  /** Räkningen av formulären på begone.se i perioden, summerad i databasen (admin och koordinator). */
+  async formularMatning(fran: string, till: string): Promise<FormularMatning> {
+    const d = await anropa<Partial<FormularMatning> | null>('fm_formular_matning', { p_fran: fran, p_till: till })
+    return {
+      forsta_dag: d?.forsta_dag ?? null,
+      sista_dag: d?.sista_dag ?? null,
+      sidor: (d?.sidor ?? []).map((r) => ({
+        sida: r.sida,
+        enhet: r.enhet ?? '',
+        visningar: n(r.visningar),
+        starter: n(r.starter),
+        steg_1b: n(r.steg_1b),
+        steg_2: n(r.steg_2),
+        steg_3: n(r.steg_3),
+        skickade: n(r.skickade),
+        sparade: n(r.sparade),
+        misslyckade: n(r.misslyckade),
+        avbrott: n(r.avbrott),
+        felmeddelanden: n(r.felmeddelanden),
+        telefonklick: n(r.telefonklick),
+      })),
+      detalj: (d?.detalj ?? []).map((r) => ({ sida: r.sida, enhet: r.enhet ?? '', handelse: r.handelse, nyckel: r.nyckel ?? '', antal: n(r.antal) })),
+    }
+  },
 
   /** Förfrågningar från befintliga avtalskunder (status Befintlig kund) skapade under perioden. */
   async befintliga(fran: string, till: string): Promise<WebInquiry[]> {

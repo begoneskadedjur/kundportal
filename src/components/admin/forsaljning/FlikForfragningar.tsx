@@ -51,6 +51,7 @@ import { Nyckeltalstabell, type Nyckeltalsrad } from './Nyckeltalstabell'
 import { GRAN_ORD } from './urval'
 import { medTillagg } from './forfragningar/forfragningarData'
 import VadHarDeBlivit from './forfragningar/VadHarDeBlivit'
+import FormularMatning from './forfragningar/FormularMatning'
 import type { FlikProps } from './typer'
 
 const kvot = (a: number, b: number) => (b ? a / b : null)
@@ -488,6 +489,8 @@ export default function FlikForfragningar({ urval, behorighet, omladdning }: Fli
           <VadHarDeBlivit rader={kohortRader} alla={kohortAlla} gran={kohortGran} fran={fran} till={till} />
         </>
       )}
+
+      <FormularMatning fran={fran} till={till} omladdning={omladdning} />
 
       <WebLeadsBefintliga befintliga={befintliga} />
     </div>

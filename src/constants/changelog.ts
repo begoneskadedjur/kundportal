@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.141.0',
+    date: '2026-12-03',
+    title: 'Formulären på begone.se i Försäljning och marknad',
+    items: [
+      { kind: 'nyhet', text: 'Under Förfrågningar i Försäljning och marknad ser du nu per landningssida hur många som såg formuläret, började fylla i, nådde varje steg och skickade, för mobil och dator var för sig. Välj en sida för att se var besökarna ger upp, vilka fält som ger felmeddelanden och var på sidan de ringer.' },
+    ],
+  },
+  {
     version: '3.140.0',
     date: '2026-12-03',
     title: 'Formulären på begone.se räknas steg för steg',
