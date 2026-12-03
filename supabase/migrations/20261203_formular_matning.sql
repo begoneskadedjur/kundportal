@@ -9,7 +9,8 @@
 -- Frånvarande dimension lagras som tom sträng (inte null), så att primärnyckeln fungerar för uppräkningen.
 --
 -- Skrivs bara av api/formularmatning.ts med service role via formular_matning_rakna. RLS på: ingen åtkomst för
--- anon, läsning för admin, koordinator och säljare (is_web_inquiry_staff), ingen skrivning för inloggade.
+-- anon, läsning bara för den som har marknadsbehörighet (har_marknadsbehorighet; säljare ska inte se statistik,
+-- Christian 2026-12-03), ingen skrivning för inloggade.
 -- Gallras efter 13 månader (en hel säsong att jämföra mot). Inga DROP-satser.
 
 create table if not exists public.formular_matning (
@@ -47,7 +48,7 @@ begin
   ) then
     create policy formular_matning_select_staff on public.formular_matning
       for select to authenticated
-      using (public.is_web_inquiry_staff());
+      using (public.har_marknadsbehorighet());
   end if;
 end $$;
 
