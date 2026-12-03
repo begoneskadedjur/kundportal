@@ -27,6 +27,9 @@ const DETALJ_NYCKLAR = new Set([
   // Om besökaren samtyckt till marknadsföringscookies (Google Ads) när förfrågan skickades. Styr om
   // klick-id:n får användas för att stämma av konverteringar i Ads.
   'samtycke_marknadsforing',
+  // Var på sidan formuläret stod när förfrågan skickades: hero, avslut (kopian längst ned i mall 2) eller sida.
+  // Säljprojektet docs/begone-se/salj/landningssida-rattor-2026-12, steg 1.
+  'form_plats',
 ])
 
 const EPOST = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/
