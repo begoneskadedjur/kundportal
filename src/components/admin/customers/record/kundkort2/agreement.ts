@@ -51,10 +51,11 @@ function isAddonLine(l: ContractLine): boolean {
   return !!l.is_addon_station_line || (!!l.station_type_id && ADDON_MODELS.has(l.billing_model ?? ''))
 }
 
-/** § 4 Ingår i premien: tjänsterna med billing_model premium, utan tilläggsrader. */
-export function includedServices(lines: ContractLine[]): string[] {
+/** § 4 Ingår i premien: tjänsterna med billing_model premium, utan tilläggsrader och delarnas premierader. */
+export function includedServices(lines: ContractLine[], partCarrierIds: Set<string> | null = null): string[] {
   const names = new Set<string>()
   for (const l of lines) {
+    if (partCarrierIds?.has(l.id) && !l.is_premium_carrier) continue
     if (l.item_type !== 'service') continue
     if ((l.billing_model ?? 'premium') !== 'premium') continue
     if (l.is_addon_station_line || l.is_addon_labour_line || l.station_type_id) continue

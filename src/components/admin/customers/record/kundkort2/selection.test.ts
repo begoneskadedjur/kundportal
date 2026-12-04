@@ -245,6 +245,9 @@ describe('avtalets rader', () => {
     is_addon_station_line: false,
     is_addon_labour_line: false,
     is_premium_carrier: false,
+    premium_share: null,
+    service_id: null,
+    service_code: null,
     ...extra,
   })
 

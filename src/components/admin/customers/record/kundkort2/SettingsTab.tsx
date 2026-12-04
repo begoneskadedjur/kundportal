@@ -18,9 +18,10 @@ import { tolkaAvtalstext } from '../../../../technician/ny/utrustning/avtaletsSt
 import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, type SettingsGroup } from '../contractCompleteness'
 import { partLabel } from './agreement'
 import { useUnitEffective } from './useUnitEffective'
+import type { OnSiteByType } from './useKundkortData'
 import type { TreeContract, TreePart, TreeUnit } from './selection'
 import { FALT, KNAPP_PRIMAR, KORT, kallText } from './styles'
-import { Paragraf, TomText } from './ui'
+import { Paragraf, StatusPunkt, TomText } from './ui'
 
 const SETTINGS_GROUP_HINT: Record<SettingsGroup, string> = {
   avtalet: 'Namn, typ, ramavtal, säljare och signering',
@@ -66,15 +67,23 @@ function usePriceLists() {
   return lists
 }
 
-let stationTypesCache: Promise<{ code: string; name: string }[]> | null = null
+interface StationTypeRow {
+  id: string
+  code: string
+  name: string
+  is_active: boolean | null
+}
+
+let stationTypesCache: Promise<StationTypeRow[]> | null = null
+/** Alla stationstyper (även inaktiva, för stationer som redan står ute). Redigeringen visar bara aktiva. */
 function useStationTypes() {
-  const [types, setTypes] = useState<{ code: string; name: string }[]>([])
+  const [types, setTypes] = useState<StationTypeRow[]>([])
   useEffect(() => {
     if (!stationTypesCache) {
       stationTypesCache = (async () => {
-        const { data, error } = await supabase.from('station_types').select('code, name, sort_order').eq('is_active', true).order('sort_order')
+        const { data, error } = await supabase.from('station_types').select('id, code, name, is_active, sort_order').order('sort_order')
         if (error) throw error
-        return ((data ?? []) as { code: string; name: string }[]).filter((t) => !!t.code)
+        return ((data ?? []) as StationTypeRow[]).filter((t) => !!t.code)
       })()
       stationTypesCache.catch(() => {
         stationTypesCache = null
@@ -107,7 +116,7 @@ function AgreedCountsEditor({
   onChange: (v: AgreedStationCounts) => void
   idPrefix: string
 }) {
-  const types = useStationTypes()
+  const types = useStationTypes().filter((t) => t.is_active !== false || value[t.code] != null)
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
       {types.map((t) => (
@@ -132,6 +141,75 @@ function AgreedCountsEditor({
           />
         </div>
       ))}
+    </div>
+  )
+}
+
+/**
+ * Avtalat antal mot aktiva stationer på plats per typ. Bara information:
+ * ingenting ändras automatiskt.
+ */
+function AvtalatMotPaPlats({ agreed, onSite }: { agreed: AgreedStationCounts; onSite: OnSiteByType | null }) {
+  const types = useStationTypes()
+  if (!onSite) return <p className="text-xs text-slate-500 pt-2">Räknar stationerna på plats.</p>
+  const byId = new Map(types.map((t) => [t.id, t]))
+  const byCode = new Map(types.map((t) => [t.code, t]))
+  const plats = new Map<string, number>()
+  let utanTyp = 0
+  for (const [k, n] of onSite) {
+    const code = k.startsWith('kod:') ? k.slice(4) : byId.get(k)?.code ?? null
+    if (!code) utanTyp += n
+    else plats.set(code, (plats.get(code) ?? 0) + n)
+  }
+  const codes = [...new Set([...Object.keys(agreed), ...plats.keys()])].sort((a, b) =>
+    (byCode.get(a)?.name ?? a).localeCompare(byCode.get(b)?.name ?? b, 'sv')
+  )
+  if (codes.length === 0 && utanTyp === 0) return <p className="text-xs text-slate-500 pt-2">Inga stationer på plats och inget avtalat antal.</p>
+  const sumAvtalat = Object.values(agreed).reduce((s, n) => s + Number(n || 0), 0)
+  const sumPlats = [...plats.values()].reduce((s, n) => s + n, 0) + utanTyp
+  return (
+    <div className="pt-3 mt-2 border-t border-slate-800">
+      <h4 className="text-sm font-semibold text-slate-200">Avtalat mot på plats</h4>
+      <p className="text-xs text-slate-500 pb-1">Bara information. Inget ändras automatiskt.</p>
+      <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 text-xs text-slate-500 py-1">
+        <span>Typ</span>
+        <span className="text-right">Avtalat</span>
+        <span className="text-right">På plats</span>
+        <span>Läge</span>
+      </div>
+      {codes.map((code) => {
+        const a = agreed[code]
+        const n = plats.get(code) ?? 0
+        const diff = a == null ? null : n - a
+        return (
+          <div key={code} className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm border-t border-slate-800/70">
+            <span className="text-slate-200 truncate">{byCode.get(code)?.name ?? code}</span>
+            <span className="text-right tabular-nums text-slate-300">{a ?? 'ej angivet'}</span>
+            <span className="text-right tabular-nums text-slate-100">{n}</span>
+            {diff == null ? (
+              <StatusPunkt ton="gra">inget avtalat antal</StatusPunkt>
+            ) : diff === 0 ? (
+              <StatusPunkt ton="gron">stämmer</StatusPunkt>
+            ) : (
+              <StatusPunkt ton="gul">{diff > 0 ? `${diff} fler på plats` : `${-diff} färre på plats`}</StatusPunkt>
+            )}
+          </div>
+        )
+      })}
+      {utanTyp > 0 && (
+        <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm border-t border-slate-800/70">
+          <span className="text-slate-400">Utan stationstyp</span>
+          <span />
+          <span className="text-right tabular-nums text-slate-100">{utanTyp}</span>
+          <span />
+        </div>
+      )}
+      <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm font-semibold border-t border-slate-700">
+        <span className="text-slate-100">Totalt</span>
+        <span className="text-right tabular-nums text-slate-100">{sumAvtalat}</span>
+        <span className="text-right tabular-nums text-slate-100">{sumPlats}</span>
+        <span />
+      </div>
     </div>
   )
 }
@@ -202,7 +280,18 @@ function draftFromPart(p: ContractPart, fallbackText: string | null | undefined)
   }
 }
 
-export function PartSettings({ tc, tp, onSaved }: { tc: TreeContract; tp: TreePart; onSaved: () => void }) {
+export function PartSettings({
+  tc,
+  tp,
+  onSite,
+  onSaved,
+}: {
+  tc: TreeContract
+  tp: TreePart
+  /** Aktiva stationer per typ på delens enheter, null innan de är räknade */
+  onSite: OnSiteByType | null
+  onSaved: () => void
+}) {
   const part = tp.part
   const priceLists = usePriceLists()
   const [draft, setDraft] = useState<PartDraft>(() => draftFromPart(part, tc.contract.agreement_text))
@@ -322,7 +411,7 @@ export function PartSettings({ tc, tp, onSaved }: { tc: TreeContract; tp: TreePa
       <Paragraf rubrik="Avtalat antal stationer">
         {prefilled && <p className="text-xs text-amber-400 pb-1">Förifyllt ur avtalstexten. Kontrollera och spara.</p>}
         <AgreedCountsEditor idPrefix={`${id}-antal`} value={draft.agreed_station_counts} onChange={(v) => set('agreed_station_counts', v)} />
-        {/* Etapp 3b: jämförelsen avtalat antal mot på plats kopplas in här. */}
+        <AvtalatMotPaPlats agreed={draft.agreed_station_counts} onSite={onSite} />
       </Paragraf>
       <div className="px-5 pb-5">
         <button type="button" disabled={busy} onClick={() => void save()} className={`${KNAPP_PRIMAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
@@ -341,6 +430,7 @@ export function UnitSettings({
   unit,
   customer,
   agreedCounts,
+  onSite,
   onSaved,
 }: {
   tc: TreeContract
@@ -348,6 +438,8 @@ export function UnitSettings({
   customer: RecordCustomer | null
   /** contract_sites.agreed_station_counts för enhetens rad */
   agreedCounts: AgreedStationCounts | null
+  /** Aktiva stationer per typ på enheten, null innan de är räknade */
+  onSite: OnSiteByType | null
   onSaved: () => void
 }) {
   const [reloadKey, setReloadKey] = useState(0)
@@ -533,7 +625,7 @@ export function UnitSettings({
               {agreedCounts ? 'eget värde' : eff?.agreed_station_counts.source === 'del' ? `ärvs från ${partName ?? 'delen'} tills du sparar` : 'Förifyllt ur avtalstexten när den anger antal. Kontrollera och spara.'}
             </p>
             <AgreedCountsEditor idPrefix={`${id}-antal`} value={counts} onChange={setCounts} />
-            {/* Etapp 3b: avtalat antal mot på plats visas här. */}
+            <AvtalatMotPaPlats agreed={counts} onSite={onSite} />
           </Paragraf>
           <div className="px-5 pb-5">
             <button

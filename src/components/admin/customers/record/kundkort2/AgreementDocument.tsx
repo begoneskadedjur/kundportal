@@ -43,6 +43,14 @@ export interface AgreementDocumentProps {
   onTab: (tab: RecordTab) => void
   onOpenSettings: (group: SettingsGroup) => void
   onOpenOldMap: () => void
+  /** Ny del i tre steg (saknas = ingen behörighet) */
+  onNewPart?: () => void
+  /** Dela upp i delar, bara på ett avtal utan delar */
+  onSplit?: () => void
+  /** Tillägg och utfall (Utrustning-fliken) */
+  onOpenAddons: () => void
+  /** Besluta tillägg (befintliga beslutsrutan i avtalskartan) */
+  onDecideAddons: () => void
 }
 
 const INDEX_SERIES: Record<string, string> = {
@@ -96,7 +104,8 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
     .filter(Boolean)
     .join(' · ')
 
-  const included = p.lines ? includedServices(p.lines) : null
+  const partCarrierIds = new Set(tc.parts.map((tp) => tp.part.carrier_item_id).filter((x): x is string => !!x))
+  const included = p.lines ? includedServices(p.lines, partCarrierIds) : null
   const addons = p.lines ? addonSummary(p.lines) : null
 
   const upcomingForContract = (p.upcoming ?? []).filter((e) => e.contractId === c.id && e.planned)
@@ -147,7 +156,13 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
             onClick={() => p.onSelect({ kind: 'avrop', contractId: c.id })}
           />
           <FaktaRad etikett="Premie per år" not={kr(premium)} stark />
-          {/* Etapp 3b: "Ny del" i tre steg kopplas in här (NyDel.dc.html). */}
+          {p.onNewPart && (
+            <div className="flex flex-wrap gap-4 pt-2">
+              <button type="button" className={LANK} onClick={p.onNewPart}>
+                Ny del
+              </button>
+            </div>
+          )}
         </Paragraf>
       ) : (
         <Paragraf nr={1} rubrik="Omfattning och pris" lank="Ändra" onLank={() => p.onOpenSettings('omfattning')}>
@@ -170,6 +185,20 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
             <FaktaRad etikett="Takt" varde={taktText(c.visit_frequency, c.visits_per_year, c.billing_frequency === 'on_demand')} />
           )}
           <FaktaRad etikett="Premie per år" not={premium > 0 ? kr(premium) : 'ingen fast premie'} stark />
+          {(p.onNewPart || p.onSplit) && (
+            <div className="flex flex-wrap gap-4 pt-2">
+              {p.onNewPart && (
+                <button type="button" className={LANK} onClick={p.onNewPart}>
+                  Ny del
+                </button>
+              )}
+              {p.onSplit && (
+                <button type="button" className={LANK} onClick={p.onSplit}>
+                  Dela upp i delar
+                </button>
+              )}
+            </div>
+          )}
         </Paragraf>
       )}
 
@@ -184,8 +213,8 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
         )}
       </Paragraf>
 
-      {/* § 3 Tillägg utöver avtalet. Etapp 3b: "Tillägg och utfall" per del och enhet kopplas in på länken. */}
-      <Paragraf nr={3} rubrik="Tillägg utöver avtalet" lank="Utrustning" onLank={() => p.onTab('utrustning')}>
+      {/* § 3 Tillägg utöver avtalet. Länken öppnar Tillägg och utfall per del och enhet. */}
+      <Paragraf nr={3} rubrik="Tillägg utöver avtalet" lank="Tillägg och utfall" onLank={p.onOpenAddons}>
         {addons == null ? (
           <TomText>Hämtar tilläggen.</TomText>
         ) : (
@@ -203,7 +232,7 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
         {p.pendingAddonStations > 0 && (
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
             <StatusPunkt ton="gul">{antal(p.pendingAddonStations, 'tilläggsstation', 'tilläggsstationer')} att besluta</StatusPunkt>
-            <button type="button" className={LANK} onClick={() => p.onOpenSettings('innehall')}>
+            <button type="button" className={LANK} onClick={p.onDecideAddons}>
               Besluta tillägg
             </button>
           </div>

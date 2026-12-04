@@ -61,7 +61,9 @@ import AttGora from './kundkort2/AttGora'
 import { buildTodos, type TodoItem } from './kundkort2/todos'
 import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
 import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
-import { useContractLines, useContractPartsFor, useStationInfo } from './kundkort2/useKundkortData'
+import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useStationInfo } from './kundkort2/useKundkortData'
+import NyDel from './kundkort2/NyDel'
+import TillaggUtfall from './kundkort2/TillaggUtfall'
 import { KORT } from './kundkort2/styles'
 import { Paragraf } from './kundkort2/ui'
 import {
@@ -119,6 +121,10 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   )
   /** Bumpas efter skrivningar i kundkortet så delar och avtalsrader läses om */
   const [reloadKey, setReloadKey] = useState(0)
+  /** Ny del eller Dela upp i delar, öppen för ett avtal */
+  const [partWizard, setPartWizard] = useState<{ contractId: string; mode: 'ny' | 'dela' } | null>(null)
+  /** Skrolla till Tillägg och utfall när Utrustning-fliken öppnats från § 3 */
+  const [scrollToAddons, setScrollToAddons] = useState(false)
   // Ärendet visas i en LÄSVY som hämtar sin egen data. Redigering sker i
   // ärendevyn — de fulla modalerna är arbetsverktyg med tabellspecifika
   // fältnamn och hör inte hemma här.
@@ -278,6 +284,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const partsByContract = useContractPartsFor(treeContractIds, reloadKey)
   const stationInfo = useStationInfo(familyIds)
   const contractLines = useContractLines(treeContractIds, reloadKey)
+  const addonData = useAddonData(familyIds, treeContractIds, full && activeTab === 'utrustning', reloadKey)
   const frameworks = useFrameworkAgreements(full ? root.id : null, liveContracts.map((c) => c.framework_id ?? null))
   const allWorkItems = useContractWorkItems()
   const workItems = useMemo(() => allWorkItems.filter((w) => w.root_customer_id === root.id), [allWorkItems, root.id])
@@ -345,6 +352,15 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     }
   }, [full, activeTab, rawUrval, showOldMap])
 
+  useEffect(() => {
+    if (!scrollToAddons || activeTab !== 'utrustning') return
+    const t = window.setTimeout(() => {
+      document.getElementById('tillagg-och-utfall')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      setScrollToAddons(false)
+    }, 200)
+    return () => window.clearTimeout(t)
+  }, [scrollToAddons, activeTab, addonData])
+
   const renderContractCards = (compact: boolean, list: RecordContract[] = realContracts) =>
     list.map((contract) => {
       const owner = customerById.get(contract.customer_id ?? '') ?? root
@@ -400,6 +416,16 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   // ---- Hela sidan: träd, brödsmulor, flikar ----
   const canEdit = profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin
+  const isAdmin = profile?.role === 'admin' || !!profile?.is_admin
+
+  /** Start på avtalets nästa premieperiod som inte gått till Fortnox (planeraren, annars nästa förlängning) */
+  const nextPeriodStartFor = (contractId: string): string | null => {
+    const e = (upcoming ?? []).find(
+      (x) => x.contractId === contractId && (x.kind ?? 'premium') === 'premium' && !!x.planned && !x.existingFortnoxNumber
+    )
+    if (e?.planned) return e.planned.periodStart
+    return beyond.find((b) => b.contract.id === contractId)?.periodStart ?? null
+  }
   const handleChanged = async () => {
     setReloadKey((k) => k + 1)
     await onDataChanged?.()
@@ -433,6 +459,14 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const openSettingsGroup = (contractId: string, group: SettingsGroup) => openOldMap({ panel: group, contract: contractId })
+  /** Besluta tillägg: samma väg som arbetslistans punkt (gamla avtalskartan öppnar beslutsrutan) */
+  const decideAddons = (contractId: string | null, unitId: string | null) =>
+    openOldMap({ panel: 'innehall', todo: 'addon_decide', contract: contractId, unit: unitId })
+  const openAddons = () => {
+    setShowOldMap(false)
+    setActiveTab('utrustning')
+    setScrollToAddons(true)
+  }
 
   const openTodo = (t: TodoItem) => {
     const w = t.workItem
@@ -495,15 +529,36 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     if (!tc) return null
     const owner = customerById.get(tc.contract.customer_id ?? '') ?? root
     const fw = tc.contract.framework_id ? frameworks.byId.get(tc.contract.framework_id) : undefined
+    const lines = contractLines ? contractLines.get(tc.contract.id) ?? [] : null
+    // Delar kräver avtalets bärande § 4-rad (avropsavtal har ingen)
+    const canPart = canEdit && !!onDataChanged && !!lines?.some((l) => l.is_premium_carrier)
+    const wizard = partWizard?.contractId === tc.contract.id ? partWizard : null
     return (
       <div key={tc.contract.id} className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+        <div className="flex flex-col gap-4 min-w-0">
+        {wizard && (
+          <NyDel
+            key={`${tc.contract.id}-${wizard.mode}`}
+            tc={tc}
+            lines={lines}
+            premiumEvents={premiumByContract.get(tc.contract.id) ?? []}
+            nextPeriodStart={nextPeriodStartFor(tc.contract.id)}
+            isAdmin={isAdmin}
+            mode={wizard.mode}
+            onClose={() => setPartWizard(null)}
+            onSaved={() => {
+              setPartWizard(null)
+              void handleChanged()
+            }}
+          />
+        )}
         <AgreementDocument
           tc={tc}
           owner={owner}
           frameworkName={fw ? fw.diary_number || fw.name : null}
           premiumEvents={premiumByContract.get(tc.contract.id) ?? []}
           contractSites={data.contractSites}
-          lines={contractLines ? contractLines.get(tc.contract.id) ?? [] : null}
+          lines={lines}
           upcoming={upcoming}
           beyond={beyond}
           adhocGrouping={customer.adhoc_invoice_grouping}
@@ -512,7 +567,12 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           onTab={setActiveTab}
           onOpenSettings={(g) => openSettingsGroup(tc.contract.id, g)}
           onOpenOldMap={() => openOldMap({ contract: tc.contract.id })}
+          onNewPart={canPart ? () => setPartWizard({ contractId: tc.contract.id, mode: 'ny' }) : undefined}
+          onSplit={canPart && tc.parts.length === 0 ? () => setPartWizard({ contractId: tc.contract.id, mode: 'dela' }) : undefined}
+          onOpenAddons={openAddons}
+          onDecideAddons={() => decideAddons(tc.contract.id, null)}
         />
+        </div>
         <AttGora items={buildTodos(tc, workItems, unitIds)} onOpen={openTodo} />
       </div>
     )
@@ -723,7 +783,14 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       ) : null
     }
     if (selection.kind === 'del' && selContract && selPart) {
-      return <PartSettings tc={selContract} tp={selPart} onSaved={() => void handleChanged()} />
+      return (
+        <PartSettings
+          tc={selContract}
+          tp={selPart}
+          onSite={sumOnSite(stationInfo?.byType ?? null, selPart.units.map((u) => u.unitId))}
+          onSaved={() => void handleChanged()}
+        />
+      )
     }
     if (selection.kind === 'avrop' && selContract) return <AvropSettings tc={selContract} />
     if (selection.kind === 'enhet' && selContract && selUnit) {
@@ -734,6 +801,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           unit={selUnit}
           customer={selUnitCustomer}
           agreedCounts={cs?.agreed_station_counts ?? null}
+          onSite={sumOnSite(stationInfo?.byType ?? null, [selUnit.unitId])}
           onSaved={() => void handleChanged()}
         />
       )
@@ -846,7 +914,19 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
               ) : (
                 <p className="text-sm text-slate-500">Inga enheter i urvalet.</p>
               )}
-              {/* Etapp 3b: Tillägg och utfall per del och enhet kopplas in här. */}
+              <div className="mt-6">
+                <TillaggUtfall
+                  data={addonData}
+                  model={model}
+                  scope={scope}
+                  unitName={(id) => {
+                    const c = customerById.get(id)
+                    return c ? customerRowName(c) : 'Okänd enhet'
+                  }}
+                  nextPeriodStart={nextPeriodStartFor}
+                  onDecide={decideAddons}
+                />
+              </div>
             </div>
           )}
 
