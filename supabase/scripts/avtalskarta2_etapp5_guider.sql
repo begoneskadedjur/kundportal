@@ -1,5 +1,5 @@
 -- Avtalskarta 2, etapp 5 (2026-12-04): guiderna för nya kundkortet, tilläggsbeslutet och avtalsdelar.
--- KÖRS INTE utan Christians ja. Ingen schemaändring, bara intranet_documents.
+-- KÖRD 2026-12-05 efter Christians ja. Ingen schemaändring, bara intranet_documents.
 --
 -- Nya guider (guidemallen 2026-10-16, modulerna i src/pages/shared/intranet/guider/):
 --   guide-kundkortet-avtalet-kontor  Hitta rätt i kundkortet och avtalet          admin, koordinator
@@ -168,7 +168,7 @@ values (
       "Premien är summan av delarna, och årspremiefakturan får en rad per del, till exempel Årspremie Pos. 2 Tryckstegringar. Ändras premien läggs ett nytt steg i premietrappan från nästa period. Tidigare perioder och fakturor ändras inte, utkast som inte gått till Fortnox räknas om.",
       "En del kan ha egen takt, prislista, Er referens och kontakt. Ett tomt fält ärvs från avtalet, kontakten från kunden. En enhet med eget värde går före delen.",
       "Avtalat antal stationer förifylls ur avtalstexten när den anger antal. Kontrollera och spara. Jämförelsen Avtalat mot på plats är bara information.",
-      "Premien räknas bara om i Ny del. Flyttar du en enhet till en annan del i enhetens Inställningar, eller ändrar delens pris i delens Inställningar, ändras inte premien."
+      "Flyttar du en enhet till en annan del i enhetens Inställningar, eller ändrar delens pris i delens Inställningar, visas samma konsekvens som i Ny del innan du sparar, och premien räknas om."
     ]},
     {"type":"interactive","component":"nyvy/ArvKedja"},
     {"type":"ovning","uppdrag":"Lägg till delen Pos. 2 Tryckstegringar med fast pris 12 000 kr per år. Enheten Exempel AB Pumphus ska ingå. Spara delen."},
@@ -225,7 +225,8 @@ where slug = 'guide-tillaggsstationer-koordinator'
 -- ─── 6. Betalningsspärr och Fakturaväg ligger under Inställningar ──────────
 
 update public.intranet_documents
-set content = replace(replace(replace(replace(content::text,
+set content = replace(replace(replace(replace(replace(content::text,
+      'Visa i Fakturering', 'Visa i Inställningar'),
       '"Kundkortet › Fakturering › Betalningsspärr"', '"Kundkortet › Inställningar › Betalningsspärr"'),
       'Spärren hävs bara på kundkortet, i fliken Fakturering,', 'Spärren hävs bara på kundkortet, i fliken Inställningar,'),
       'Fliken Fakturering öppnas. Under Betalningsspärr står', 'Fliken Inställningar öppnas med kunden vald. Under Betalningsspärr står'),

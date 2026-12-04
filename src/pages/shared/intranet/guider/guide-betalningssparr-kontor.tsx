@@ -2,7 +2,7 @@
 // Guidemodul: Häva en betalningsspärr, för kontoret (admin och koordinator, dator).
 // Efterbildning av betalningsspärren (3.128.0): den röda rutan i Skapa ärende
 // (PaymentBlockNotice), den röda raden på kundkortet (PaymentBlockStrip),
-// sektionen Betalningsspärr i fliken Fakturering och rutan Häv spärren
+// sektionen Betalningsspärr i fliken Inställningar och rutan Häv spärren
 // (PaymentBlockSection). Påhittad kund: Exempel AB.
 
 import { useState } from 'react'
@@ -68,8 +68,8 @@ function SkapaArende({ mk, tryck }: { mk: Mk; tryck: Tryck }) {
 
 function Kundkort({ l, mk, tryck }: { l: Lage; mk: Mk; tryck: Tryck }) {
   const havd = l.vy === 'klart'
-  const flikar = ['Översikt', 'Avtal (1)', 'Avtalskarta', 'Fakturering', 'Intäkter', 'Ärenden (12)']
-  const aktiv = l.vy === 'kort' ? 'Översikt' : 'Fakturering'
+  const flikar = ['Översikt', 'Ärenden', 'Utrustning', 'Fakturering', 'Intäkter', 'Inställningar', 'Åtkomst']
+  const aktiv = l.vy === 'kort' ? 'Översikt' : 'Inställningar'
   return (
     <div className="relative grid gap-2 p-3">
       <p className="text-[14px] font-semibold text-white">{KUND}</p>
@@ -78,13 +78,13 @@ function Kundkort({ l, mk, tryck }: { l: Lage; mk: Mk; tryck: Tryck }) {
           <span className="flex items-center gap-1.5 font-semibold text-red-300"><Icon name="allman.las" size={16} />Betalningsspärr</span>
           <span className="text-slate-300">Automatisk sedan {SEDAN}. {SAMMANFATTNING}</span>
           <Markor markor={mk('visa')}>
-            <button type="button" onClick={() => tryck('visa')} className="text-red-300 underline">Visa i Fakturering</button>
+            <button type="button" onClick={() => tryck('visa')} className="text-red-300 underline">Visa i Inställningar</button>
           </Markor>
         </div>
       )}
       <div className="flex flex-wrap gap-3 border-b border-slate-700 text-[11px]">
         {flikar.map(f => (
-          <button key={f} type="button" onClick={() => tryck(f === 'Fakturering' ? 'flik' : 'annan-flik')}
+          <button key={f} type="button" onClick={() => tryck(f === 'Inställningar' ? 'flik' : 'annan-flik')}
             className={`pb-1 ${f === aktiv ? 'border-b-2 border-[#20c58f] font-semibold text-white' : 'text-slate-400'}`}>{f}</button>
         ))}
       </div>
@@ -215,12 +215,12 @@ function ovningTryck(l: Lage, id: string): { lage?: Lage; svar: OvningSvar } | n
   const fel = (text: string) => ({ svar: { typ: 'fel' as const, titel: 'Inte där', text } })
   switch (l.vy) {
     case 'skapa':
-      if (id === 'kundkort') return { lage: { ...l, vy: 'kort' }, svar: { typ: 'tips', titel: 'Kundkortet', text: 'Den röda raden under sidhuvudet visar spärren i alla flikar. Tryck Visa i Fakturering.' } }
+      if (id === 'kundkort') return { lage: { ...l, vy: 'kort' }, svar: { typ: 'tips', titel: 'Kundkortet', text: 'Den röda raden under sidhuvudet visar spärren i alla flikar. Tryck Visa i Inställningar.' } }
       if (id === 'skapa') return fel('Skapa & Boka Ärende går inte att trycka på så länge kunden har betalningsspärr. Spärren hävs på kundkortet. Tryck Öppna kundkortet.')
       return fel('Tryck Öppna kundkortet i den röda rutan.')
     case 'kort':
-      if (id === 'visa' || id === 'flik') return { lage: { ...l, vy: 'fakt' }, svar: { typ: 'tips', titel: 'Fliken Fakturering', text: 'Under Betalningsspärr ser du spärren, den obetalda fakturan och historiken. Tryck Häv spärren.' } }
-      return fel('Spärren hanteras i fliken Fakturering. Tryck Visa i Fakturering på den röda raden.')
+      if (id === 'visa' || id === 'flik') return { lage: { ...l, vy: 'fakt' }, svar: { typ: 'tips', titel: 'Fliken Inställningar', text: 'Under Betalningsspärr ser du spärren, den obetalda fakturan och historiken. Tryck Häv spärren.' } }
+      return fel('Spärren hanteras i fliken Inställningar. Tryck Visa i Inställningar på den röda raden.')
     case 'fakt':
       if (id === 'hav') return { lage: { ...l, vy: 'dialog' }, svar: { typ: 'tips', titel: 'Häv spärren', text: `Datumet är ifyllt 14 dagar fram, ${PAUS}. Till dess spärras kunden inte igen. Skriv en kommentar.` } }
       if (id === 'pausa') return fel('Pausa automatiken används när kunden inte ska spärras under en period framöver. Nu ska spärren hävas. Tryck Häv spärren.')
