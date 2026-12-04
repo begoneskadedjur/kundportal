@@ -137,6 +137,10 @@ export interface RecordContractSite {
   /** Frekvens per enhet; saknas den gäller avtalets */
   visit_frequency?: string | null
   visits_per_year?: number | null
+  /** Avtalsdelen enheten ligger i (Avtalskarta 2). null = avrop eller ingen del */
+  part_id?: string | null
+  /** Avtalat antal stationer per stationstyp (kod), null = ärvs från delen */
+  agreed_station_counts?: Record<string, number> | null
 }
 
 // Avtalskartan: avtalshändelser utan egen tabell (prislistbyten, omfattningsläge)
@@ -203,6 +207,8 @@ export interface RecordInvoiceItem {
   quantity: number | null
   unit_price?: number | null
   total_price: number | null
+  /** Stationerna raden avser (tilläggsrader), för kundkortets urval per enhet */
+  station_ids?: string[] | null
 }
 
 /**
@@ -536,7 +542,7 @@ export function useCustomerRecord(customerId: string | undefined) {
         .order('effective_from', { ascending: true }),
       supabase
         .from('contract_sites')
-        .select('id, contract_id, customer_id, active_from, active_to, note, service_mode, visit_frequency, visits_per_year, contract:contracts!inner(customer_id)')
+        .select('id, contract_id, customer_id, active_from, active_to, note, service_mode, visit_frequency, visits_per_year, part_id, agreed_station_counts, contract:contracts!inner(customer_id)')
         .in('contract.customer_id', familyIds)
         .order('active_from', { ascending: true }),
       supabase
@@ -611,7 +617,7 @@ export function useCustomerRecord(customerId: string | undefined) {
             'subtotal, total_amount, billing_period_start, billing_period_end, ' +
             'is_historical, due_date, created_at, contract_invoice_kind, is_consolidated, invoice_marking, ' +
             'balance_due, fortnox_document_number, notes, vat_amount, sent_at, paid_at, ' +
-            'items:invoice_items(contract_id, article_name, line_kind, quantity, unit_price, total_price)'
+            'items:invoice_items(contract_id, article_name, line_kind, quantity, unit_price, total_price, station_ids)'
         )
         .in('customer_id', familyIds)
         .order('billing_period_start', { ascending: false }),

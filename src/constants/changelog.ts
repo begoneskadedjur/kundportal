@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.145.0',
+    date: '2026-12-05',
+    title: 'Nya kundkortet med avtalsträd',
+    items: [
+      { kind: 'nyhet', text: 'Kundkortet har ett träd till vänster med kunden, avtalen, delarna, enheterna och avropet. Orange punkt visar var något ska göras. Välj en nivå så visar alla flikar bara det som hör dit.' },
+      { kind: 'nyhet', text: 'Översikten läser som avtalet: omfattning och pris, vad som ingår i premien, tillägg, fakturering och löptid, med Att göra bredvid. En enhet visar sitt eget kort med del, takt, nästa kontroll, referens och stationer.' },
+      { kind: 'nyhet', text: 'Inställningar per nivå med varifrån varje värde kommer, till exempel "ärvd från Pos. 9" eller "eget värde". Delar och enheter går att ändra direkt, även avtalat antal stationer.' },
+      { kind: 'andring', text: 'Flikarna Avtal, Avtalskarta och Enheter finns inte längre som egna flikar. Gamla avtalskartan öppnas från länken längst ner i avtalet, och länkar från notiser och kundlistan fungerar som förut.' },
+    ],
+  },
+  {
     version: '3.144.0',
     date: '2026-12-05',
     title: 'Grunden för avtalsdelar',

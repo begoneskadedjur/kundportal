@@ -20,6 +20,10 @@ import {
   UpsertPriceListItemInput,
   QuantityTier
 } from '../types/articles'
+import { createTtlCache } from '../utils/ttlCache'
+
+/** Delens prislista per kund och avtal, fem minuter. */
+const partPriceListCache = createTtlCache<string | null>(5 * 60 * 1000)
 
 export class PriceListService {
   static async getAllPriceLists(): Promise<PriceList[]> {
@@ -357,19 +361,28 @@ export class PriceListService {
    * ligger i någon del (avrop, inget avtal) eller delen saknar prislista.
    */
   static async resolvePartPriceListId(customerId: string, contractId?: string | null): Promise<string | null> {
-    try {
-      const partId = await ContractPartsService.partIdForUnit(customerId, contractId)
-      if (!partId) return null
-      const { data } = await supabase
-        .from('contract_parts')
-        .select('price_list_id')
-        .eq('id', partId)
-        .maybeSingle()
-      return (data as { price_list_id?: string | null } | null)?.price_list_id ?? null
-    } catch (err) {
-      console.warn('[PriceListService] kunde inte läsa delens prislista:', err)
-      return null
-    }
+    // Cache per kund och avtal för sessionen (några minuter): utan den gjorde
+    // varje prisrad i en lista ett eget RPC-anrop för att hitta enhetens del.
+    return partPriceListCache.get(`${customerId}|${contractId ?? ''}`, async () => {
+      try {
+        const partId = await ContractPartsService.partIdForUnit(customerId, contractId)
+        if (!partId) return null
+        const { data } = await supabase
+          .from('contract_parts')
+          .select('price_list_id')
+          .eq('id', partId)
+          .maybeSingle()
+        return (data as { price_list_id?: string | null } | null)?.price_list_id ?? null
+      } catch (err) {
+        console.warn('[PriceListService] kunde inte läsa delens prislista:', err)
+        return null
+      }
+    })
+  }
+
+  /** Töm cachen för delarnas prislistor (efter att en del eller enhet ändrats). */
+  static clearPartPriceListCache(): void {
+    partPriceListCache.clear()
   }
 
   /**

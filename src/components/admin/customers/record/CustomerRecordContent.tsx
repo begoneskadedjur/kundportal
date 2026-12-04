@@ -1,12 +1,19 @@
 // src/components/admin/customers/record/CustomerRecordContent.tsx
 // Delat record-innehåll för kundsidan (density='full') och peek-panelen
 // (density='peek'). Sidan visar flikar (hidden-pattern); peek visar en kompakt
-// version: RecordHeader + avtalskorten (kollapsade). Ingen datahämtning här —
-// data kommer från useCustomerRecord via anroparen.
+// version: RecordHeader + avtalskorten (kollapsade). Kunddata kommer från
+// useCustomerRecord via anroparen.
+//
+// Avtalskarta 2, etapp 3a (3.145.0): sidan är ett träd till vänster (kund,
+// avtal, delar, enheter, avrop) och flikar överst som alla filtreras på
+// urvalet i trädet. ?tab= och ?urval= ligger i URL:en. Gamla länkar med
+// ?tab=avtalskarta öppnar Översikt på avtalet med gamla avtalskartan, som
+// själv läser ?panel=, ?todo=, ?contract= och ?unit=.
 
-import { useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Archive } from 'lucide-react'
 import {
+  contractDisplayName,
   contractEffectiveAnnualValue,
   customerRowName,
   isEndedContract,
@@ -33,7 +40,7 @@ import InvoiceDeliveryPanel from '../../invoicing/InvoiceDeliveryPanel'
 import AdhocGroupingRow from './AdhocGroupingRow'
 import { useAuth } from '../../../../contexts/AuthContext'
 import UnitsSection from './UnitsSection'
-import AccessAccountsSection, { countAccessPersons } from './AccessAccountsSection'
+import AccessAccountsSection from './AccessAccountsSection'
 import ContractMapSection from './ContractMapSection'
 import CustomerCasesSection from './CustomerCasesSection'
 import RevenueSection from './RevenueSection'
@@ -42,10 +49,48 @@ import CaseDetailPanel from './CaseDetailPanel'
 import CustomerEquipmentSection from './CustomerEquipmentSection'
 import PaymentBlockSection, { PaymentBlockStrip } from './PaymentBlockSection'
 import { EmptyContractsIllustration } from './ContractGlyphs'
-import { contractState } from '../../../../utils/contractLifecycle'
-
-
-type TabId = 'oversikt' | 'avtal' | 'avtalskarta' | 'fakturering' | 'intakter' | 'enheter' | 'arenden' | 'utrustning' | 'atkomst'
+import { contractState, todayKey } from '../../../../utils/contractLifecycle'
+import { useContractWorkItems } from '../../../../hooks/useContractWorkItems'
+import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
+import { Icon } from '../../../icons/Icon'
+import type { SettingsGroup } from './contractCompleteness'
+import ContractTree from './kundkort2/ContractTree'
+import { partLabel } from './kundkort2/agreement'
+import AgreementDocument from './kundkort2/AgreementDocument'
+import AttGora from './kundkort2/AttGora'
+import { buildTodos, type TodoItem } from './kundkort2/todos'
+import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
+import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
+import { useContractLines, useContractPartsFor, useStationInfo } from './kundkort2/useKundkortData'
+import { KORT } from './kundkort2/styles'
+import { Paragraf } from './kundkort2/ui'
+import {
+  KUND,
+  RECORD_TABS,
+  buildTree,
+  filterAccess,
+  filterAdditions,
+  filterBillingItems,
+  filterCases,
+  filterContractSites,
+  filterContracts,
+  filterInspections,
+  filterInvoices,
+  filterSchedules,
+  filterUnits,
+  filterWorkItems,
+  findContract,
+  findPart,
+  findUnit,
+  normalizeSelection,
+  parseSelection,
+  readInitialView,
+  resolveScope,
+  scopedFamily,
+  serializeSelection,
+  type RecordTab,
+  type Selection,
+} from './kundkort2/selection'
 
 function WhisperHeader({ children }: { children: React.ReactNode }) {
   return <h2 className="text-xs uppercase tracking-wide text-slate-500 mb-3">{children}</h2>
@@ -62,12 +107,18 @@ interface Props {
 }
 
 export default function CustomerRecordContent({ data, basePath, density, onDataChanged }: Props) {
-  // ?tab=avtalskarta öppnar rätt flik direkt (notiser och kundlistan länkar hit)
-  const [activeTab, setActiveTab] = useState<TabId>(() => {
-    const wanted = typeof window !== 'undefined' ? new URLSearchParams(window.location.search).get('tab') : null
-    const ids: TabId[] = ['oversikt', 'avtal', 'avtalskarta', 'fakturering', 'intakter', 'enheter', 'arenden', 'utrustning', 'atkomst']
-    return wanted && (ids as string[]).includes(wanted) ? (wanted as TabId) : 'oversikt'
-  })
+  // ?tab= och ?urval= öppnar rätt flik och urval direkt. Gamla länkar
+  // (?tab=avtalskarta från notiser och kundlistan) blir Översikt på avtalet
+  // med gamla avtalskartan öppen (readInitialView).
+  const [initialView] = useState(() => readInitialView(typeof window !== 'undefined' ? window.location.search : ''))
+  const [activeTab, setActiveTab] = useState<RecordTab>(initialView.tab)
+  const [showOldMap, setShowOldMap] = useState(initialView.oldMap && !!onDataChanged)
+  const [oldMapKey, setOldMapKey] = useState(0)
+  const [rawUrval, setRawUrval] = useState<string | null>(() =>
+    initialView.urval ?? (data.customer.id !== data.root.id ? `enhet:${data.customer.id}` : null)
+  )
+  /** Bumpas efter skrivningar i kundkortet så delar och avtalsrader läses om */
+  const [reloadKey, setReloadKey] = useState(0)
   // Ärendet visas i en LÄSVY som hämtar sin egen data. Redigering sker i
   // ärendevyn — de fulla modalerna är arbetsverktyg med tabellspecifika
   // fältnamn och hör inte hemma här.
@@ -191,7 +242,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     }
   }, [data])
 
-  const { customer, root, units, billingItems, caseCounts, access } = data
+  const { customer, root, units, caseCounts, access } = data
   const { profile } = useAuth()
   const {
     customerById,
@@ -199,7 +250,6 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     billingByCustomer,
     premiumByContract,
     sitesByContract,
-    sortedContracts,
     realContracts,
     liveContracts,
     endedContracts,
@@ -209,7 +259,6 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     familyAnnualValue,
     contractDistribution,
     baseTimelineEvents,
-    totalCases,
   } = derived
 
   // Kommande fakturor ur planeraren: utkast som väntar, perioder som skapas
@@ -221,6 +270,80 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     [baseTimelineEvents, upcoming, beyond, liveContracts]
   )
   const nextEvent = useMemo(() => nextUpcomingEvent(timelineEvents), [timelineEvents])
+
+  // ---- Avtalskarta 2: trädet, urvalet och filtren (bara hela sidan) ----
+  const full = density === 'full'
+  const treeContractIds = useMemo(() => (full ? liveContracts.map((c) => c.id) : []), [full, liveContracts])
+  const familyIds = useMemo(() => (full ? [root.id, ...units.map((u) => u.id)] : []), [full, root.id, units])
+  const partsByContract = useContractPartsFor(treeContractIds, reloadKey)
+  const stationInfo = useStationInfo(familyIds)
+  const contractLines = useContractLines(treeContractIds, reloadKey)
+  const frameworks = useFrameworkAgreements(full ? root.id : null, liveContracts.map((c) => c.framework_id ?? null))
+  const allWorkItems = useContractWorkItems()
+  const workItems = useMemo(() => allWorkItems.filter((w) => w.root_customer_id === root.id), [allWorkItems, root.id])
+  const pendingAddonUnits = useMemo(
+    () => new Set(workItems.filter((w) => w.kind === 'addon_decide' && w.unit_id).map((w) => w.unit_id as string)),
+    [workItems]
+  )
+  const pendingStationsFor = useCallback(
+    (contractId: string | null, unitIds: Set<string> | null) =>
+      workItems
+        .filter((w) => w.kind === 'addon_decide' && (!contractId || w.contract_id === contractId) && (!unitIds || unitIds.has(w.unit_id ?? '')))
+        .reduce((s, w) => s + w.station_count, 0),
+    [workItems]
+  )
+
+  const model = useMemo(
+    () =>
+      buildTree({
+        root,
+        units,
+        contracts: liveContracts,
+        contractSites: data.contractSites,
+        partsByContract,
+        stationsByUnit: stationInfo?.total ?? null,
+        schedules: data.schedules,
+        pendingAddonUnits,
+        today: todayKey(),
+      }),
+    [root, units, liveContracts, data.contractSites, partsByContract, stationInfo, data.schedules, pendingAddonUnits]
+  )
+  const selection = useMemo(() => parseSelection(rawUrval, model), [rawUrval, model])
+  const scope = useMemo(() => resolveScope(selection, model), [selection, model])
+
+  // Filtrerade underlag till de befintliga sektionerna (samma referens tills urvalet eller datan ändras)
+  const filtered = useMemo(
+    () => ({
+      casesF: filterCases(data.cases, scope),
+      inspectionsF: filterInspections(data.inspections, scope),
+      schedulesF: filterSchedules(data.schedules, scope),
+      invoicesF: filterInvoices(data.invoices, scope, stationInfo?.unitOf ?? null),
+      billingF: filterBillingItems(data.billingItems, scope),
+      additionsF: filterAdditions(data.additions, scope),
+      workF: filterWorkItems(data.workItems, scope),
+      contractsF: filterContracts(realContracts, scope),
+      sitesF: filterContractSites(data.contractSites, scope),
+      unitsF: filterUnits(units, scope),
+      accessF: filterAccess(access, scope),
+      equipmentFamily: scopedFamily(root, units, scope),
+    }),
+    [data, scope, stationInfo, realContracts, units, access, root]
+  )
+
+  // URL:en följer flik och urval (replaceState, routerns state behålls)
+  useEffect(() => {
+    if (!full || typeof window === 'undefined') return
+    const url = new URL(window.location.href)
+    const q = url.searchParams
+    q.set('tab', showOldMap ? 'avtalskarta' : activeTab)
+    if (rawUrval && rawUrval !== 'kund') q.set('urval', rawUrval)
+    else q.delete('urval')
+    if (!showOldMap) ['panel', 'todo', 'contract', 'unit'].forEach((k) => q.delete(k))
+    const next = `${url.pathname}?${q.toString()}${url.hash}`
+    if (next !== `${window.location.pathname}${window.location.search}${window.location.hash}`) {
+      window.history.replaceState(window.history.state, '', next)
+    }
+  }, [full, activeTab, rawUrval, showOldMap])
 
   const renderContractCards = (compact: boolean, list: RecordContract[] = realContracts) =>
     list.map((contract) => {
@@ -275,211 +398,300 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     )
   }
 
-  // Enheter-fliken syns för multisite-huvudkontor även utan enheter, så att den
-  // första enheten kan läggas till härifrån.
-  const showUnitsTab = units.length > 0 || (!!onDataChanged && !!root.is_multisite && root.site_type === 'huvudkontor')
-  const accessCount = countAccessPersons(access)
+  // ---- Hela sidan: träd, brödsmulor, flikar ----
+  const canEdit = profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin
+  const handleChanged = async () => {
+    setReloadKey((k) => k + 1)
+    await onDataChanged?.()
+  }
 
-  const tabs: { id: TabId; label: string; visible: boolean }[] = [
-    { id: 'oversikt', label: 'Översikt', visible: true },
-    { id: 'avtal', label: `Avtal (${realContracts.length})`, visible: true },
-    { id: 'avtalskarta', label: 'Avtalskarta', visible: !!onDataChanged },
-    { id: 'fakturering', label: 'Fakturering', visible: true },
-    { id: 'intakter', label: 'Intäkter', visible: true },
-    { id: 'enheter', label: `Enheter (${units.length})`, visible: showUnitsTab },
-    { id: 'arenden', label: `Ärenden (${totalCases})`, visible: true },
-    { id: 'utrustning', label: 'Utrustning', visible: true },
-    { id: 'atkomst', label: `Åtkomst & konton (${accessCount})`, visible: true },
+  const select = (sel: Selection) => {
+    const norm = normalizeSelection(sel, model)
+    setRawUrval(norm.kind === 'kund' ? null : serializeSelection(norm))
+    setShowOldMap(false)
+  }
+
+  /**
+   * Gamla avtalskartan med panelen öppen. Parametrarna skrivs till URL:en
+   * innan kartan monteras, eftersom den läser ?panel=, ?todo=, ?contract= och
+   * ?unit= när den startar (samma väg som notisernas länkar).
+   */
+  const openOldMap = (params: { panel?: string; todo?: string | null; contract?: string | null; unit?: string | null } = {}) => {
+    if (!onDataChanged) return
+    const url = new URL(window.location.href)
+    const q = url.searchParams
+    q.set('tab', 'avtalskarta')
+    for (const k of ['panel', 'todo', 'contract', 'unit'] as const) {
+      const v = params[k]
+      if (v) q.set(k, v)
+      else q.delete(k)
+    }
+    window.history.replaceState(window.history.state, '', `${url.pathname}?${q.toString()}${url.hash}`)
+    setActiveTab('oversikt')
+    setOldMapKey((k) => k + 1)
+    setShowOldMap(true)
+    window.scrollTo({ top: 0, behavior: 'smooth' })
+  }
+  const openSettingsGroup = (contractId: string, group: SettingsGroup) => openOldMap({ panel: group, contract: contractId })
+
+  const openTodo = (t: TodoItem) => {
+    const w = t.workItem
+    if (w) {
+      openOldMap({
+        panel: w.kind === 'anchor_verify' ? 'fakturering' : 'innehall',
+        todo: w.kind,
+        contract: w.contract_id,
+        unit: w.unit_id,
+      })
+      return
+    }
+    if (t.unitId) select({ kind: 'enhet', contractId: t.contractId, unitId: t.unitId })
+  }
+
+  const single = model.contracts.length <= 1
+  const customerName = root.company_name
+  const selContract = 'contractId' in selection ? findContract(model, selection.contractId) : null
+  const selPart = selection.kind === 'del' ? findPart(model, selection.partId)?.part ?? null : null
+  const selUnit = selection.kind === 'enhet' ? findUnit(model, selection.unitId, selection.contractId) : null
+  const selUnitCustomer = selection.kind === 'enhet' ? customerById.get(selection.unitId) ?? null : null
+
+  // Brödsmulor: kunden (ihop med avtalet när det är ensamt), avtal, del eller avrop, enhet
+  const crumbs: { label: string; sel: Selection }[] = [
+    { label: single && model.contracts[0] ? `${customerName} · ${contractDisplayName(model.contracts[0].contract)}` : customerName, sel: KUND },
   ]
+  if (!single && selContract) crumbs.push({ label: contractDisplayName(selContract.contract), sel: { kind: 'avtal', contractId: selContract.contract.id } })
+  if (selPart) crumbs.push({ label: partLabel(selPart.part), sel: selection })
+  if (selection.kind === 'avrop') crumbs.push({ label: 'Avrop', sel: selection })
+  if (selection.kind === 'enhet' && selContract && selUnit) {
+    const up = selContract.parts.find((p) => p.part.id === selUnit.partId)
+    if (up) crumbs.push({ label: partLabel(up.part), sel: { kind: 'del', contractId: selContract.contract.id, partId: up.part.id } })
+    else if (selContract.avrop.some((u) => u.unitId === selUnit.unitId)) crumbs.push({ label: 'Avrop', sel: { kind: 'avrop', contractId: selContract.contract.id } })
+  }
+  if (selection.kind === 'enhet') {
+    crumbs.push({ label: selUnit?.name ?? (selUnitCustomer ? customerRowName(selUnitCustomer) : 'Enhet'), sel: selection })
+  }
 
-  return (
-    <div>
-      {header}
+  const scopeText =
+    selection.kind === 'kund'
+      ? 'Visar allt för kunden.'
+      : selection.kind === 'avtal'
+        ? `Visar ${selContract ? contractDisplayName(selContract.contract) : 'avtalet'}.`
+        : selection.kind === 'del'
+          ? `Visar ${selPart ? partLabel(selPart.part) : 'delen'}.`
+          : selection.kind === 'avrop'
+            ? 'Visar enheterna på avrop.'
+            : `Visar bara ${crumbs[crumbs.length - 1].label}.`
 
-      <PaymentBlockStrip
-        customerId={customer.id}
-        version={paymentBlockVersion}
-        basePath={basePath}
-        onOpenBilling={() => setActiveTab('fakturering')}
-      />
+  const { casesF, inspectionsF, schedulesF, invoicesF, billingF, additionsF, workF, contractsF, sitesF, unitsF, accessF, equipmentFamily } = filtered
 
-      {/* Flikrad */}
-      <nav className="flex items-center gap-5 mt-6 border-b border-slate-800">
-        {tabs
-          .filter((t) => t.visible)
-          .map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`pb-2.5 text-sm border-b-2 -mb-px transition-colors tabular-nums ${
-                activeTab === tab.id
-                  ? 'border-[#20c58f] text-[#20c58f]'
-                  : 'border-transparent text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
-      </nav>
+  // Enheter i familjen som inte ligger i något levande avtal
+  const looseUnits = (() => {
+    const inTree = new Set(model.contracts.flatMap((c) => c.units.map((u) => u.unitId)))
+    return units.filter((u) => !inTree.has(u.id)).map((u) => ({ unitId: u.id, name: customerRowName(u) }))
+  })()
 
-      {/* Flikpaneler — göms med hidden, avmonteras aldrig */}
-      <div hidden={activeTab !== 'oversikt'} className="pt-6 space-y-8">
-        <CustomerPulseRow
-          contracts={realContracts}
-          annualValue={familyAnnualValue}
-          cases={data.cases}
-          inspections={data.inspections}
-          invoices={data.invoices}
+  const renderAgreement = (contractId: string, unitIds: Set<string> | null) => {
+    const tc = findContract(model, contractId)
+    if (!tc) return null
+    const owner = customerById.get(tc.contract.customer_id ?? '') ?? root
+    const fw = tc.contract.framework_id ? frameworks.byId.get(tc.contract.framework_id) : undefined
+    return (
+      <div key={tc.contract.id} className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+        <AgreementDocument
+          tc={tc}
+          owner={owner}
+          frameworkName={fw ? fw.diary_number || fw.name : null}
+          premiumEvents={premiumByContract.get(tc.contract.id) ?? []}
+          contractSites={data.contractSites}
+          lines={contractLines ? contractLines.get(tc.contract.id) ?? [] : null}
+          upcoming={upcoming}
+          beyond={beyond}
+          adhocGrouping={customer.adhoc_invoice_grouping}
+          pendingAddonStations={pendingStationsFor(tc.contract.id, null)}
+          onSelect={select}
+          onTab={setActiveTab}
+          onOpenSettings={(g) => openSettingsGroup(tc.contract.id, g)}
+          onOpenOldMap={() => openOldMap({ contract: tc.contract.id })}
         />
-
-        <section>
-          <div className="flex items-baseline gap-2 mb-3">
-            <h2 className="text-xs uppercase tracking-wide text-slate-500">
-              Avtal ({realContracts.length})
-              {familyAnnualValue > 0 && (
-                <span className="tabular-nums"> · {familyAnnualValue.toLocaleString('sv-SE')} kr/år</span>
-              )}
-            </h2>
-            {realContracts.length > 4 && (
-              <button
-                onClick={() => setActiveTab('avtal')}
-                className="ml-auto text-xs text-slate-400 hover:text-[#20c58f] transition-colors"
-              >
-                Visa alla i Avtal →
-              </button>
-            )}
-          </div>
-          {/* Två kolumner: kompakta kort är låga och en enkolumnslista lämnade
-              halva bredden tom. */}
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-            {renderContractCards(true, liveContracts.slice(0, 4))}
-          </div>
-          {realContracts.length === 0 && (
-            <div className="flex flex-col items-center text-center py-10 rounded-2xl border border-dashed border-slate-800">
-              <EmptyContractsIllustration className="mb-4" />
-              <p className="text-sm text-slate-300 font-medium">Inga avtal registrerade</p>
-              <p className="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
-                Skapa ett avtal i Avtalskartan så syns det här med omfattning, prislista och tidslinje.
-              </p>
-            </div>
-          )}
-        </section>
-
-        <section>
-          <WhisperHeader>Tidslinje</WhisperHeader>
-          <ContractTimeline events={timelineEvents} emptyText="Inga avtalshändelser ännu." />
-        </section>
+        <AttGora items={buildTodos(tc, workItems, unitIds)} onOpen={openTodo} />
       </div>
+    )
+  }
 
-      <div hidden={activeTab !== 'avtal'} className="pt-6">
-        {/* Levande avtal överst — uppsagt-men-löpande hör hit, det fungerar
-            fortfarande till slutdatumet. */}
-        <div className="space-y-3">{renderContractCards(false, liveContracts)}</div>
-        {realContracts.length === 0 && (
-          <div className="flex flex-col items-center text-center py-10 rounded-2xl border border-dashed border-slate-800">
-            <EmptyContractsIllustration className="mb-4" />
-            <p className="text-sm text-slate-300 font-medium">Inga avtal registrerade</p>
-            <p className="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
-              Skapa ett avtal i Avtalskartan så syns det här med omfattning, prislista och tidslinje.
-            </p>
-          </div>
-        )}
-        {endedContracts.length > 0 && (
-          <details className="mt-4 border border-slate-800 rounded-2xl">
-            <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
-              <Archive className="w-3.5 h-3.5 text-slate-500" />
-              Avslutade avtal ({endedContracts.length})
-              <span className="font-normal text-slate-500">— historik</span>
-            </summary>
-            <div className="px-4 pb-4 space-y-3">{renderContractCards(false, endedContracts)}</div>
-          </details>
-        )}
-        {/* Importrester som väntar på åtgärd — de har ännu inte konverterats
-            till riktiga avtal. */}
-        {importLeftovers.length > 0 && (
-          <details className="mt-4 border border-slate-700/50 rounded-2xl">
-            <summary className="cursor-pointer px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
-              <Archive className="w-3.5 h-3.5 text-slate-500" />
-              Importrester ({importLeftovers.length})
-              <span className="font-normal text-slate-500">
-                — behöver konverteras eller städas
-              </span>
-            </summary>
-            <div className="px-4 pb-4 space-y-3">
-              {renderContractCards(false, importLeftovers)}
-            </div>
-          </details>
-        )}
-        {/* Redan ersatta: konverteringen ÄR gjord och historiken ligger på det
-            nya avtalet. Raderna finns kvar bara för att bära Oneflow-id:t —
-            raderas de återskapar nattsynken dem som aktiva avtal. Ingen
-            åtgärd behövs, så de tonas ned ytterligare. */}
-        {replacedLeftovers.length > 0 && (
-          <details className="mt-3 border border-slate-800/60 rounded-2xl">
-            <summary className="cursor-pointer px-4 py-2.5 text-xs text-slate-500 select-none flex items-center gap-2 hover:text-slate-300 transition-colors">
-              <Archive className="w-3 h-3 text-slate-600" />
-              Ersatta av nyare avtal ({replacedLeftovers.length})
-              <span className="text-slate-600">— teknisk koppling till Oneflow, ingen åtgärd behövs</span>
-            </summary>
-            <div className="px-4 pb-4 space-y-3">
-              {renderContractCards(false, replacedLeftovers)}
-            </div>
-          </details>
-        )}
-      </div>
-
+  const emptyContracts = (
+    <div className="flex flex-col items-center text-center py-10 rounded-2xl border border-dashed border-slate-800">
+      <EmptyContractsIllustration className="mb-4" />
+      <p className="text-sm text-slate-300 font-medium">Inga aktiva avtal</p>
+      <p className="text-xs text-slate-500 mt-1 max-w-xs leading-relaxed">
+        Skapa ett avtal i gamla avtalskartan så syns det här med omfattning, pris och löptid.
+      </p>
       {onDataChanged && (
-        <div hidden={activeTab !== 'avtalskarta'} className="pt-6">
-          <ContractMapSection data={data} onChanged={onDataChanged} />
-        </div>
+        <button type="button" onClick={() => openOldMap()} className="mt-3 min-h-[44px] px-3 text-sm text-[#20c58f] hover:text-[#5eead4]">
+          Öppna avtalskartan
+        </button>
       )}
+    </div>
+  )
 
-      <div hidden={activeTab !== 'fakturering'} className="pt-6">
-        <PaymentBlockSection
-          customerId={customer.id}
-          customerName={customerRowName(customer)}
-          version={paymentBlockVersion}
-          onChanged={() => setPaymentBlockVersion((v) => v + 1)}
-          basePath={basePath}
-        />
-        {/* Fakturavägen: sätts automatiskt ur avtalet, ändras här vid behov
-            (sparas på kunden och Fortnox-kortet) */}
-        {density === 'full' && (
-          <InvoiceDeliveryPanel
-            className="mb-4"
-            customerId={customer.id}
-            canEdit={profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin}
-            actorName={profile?.display_name || profile?.email || 'Okänd'}
-            onSaved={() => onDataChanged?.()}
+  // Historik som inte hör till trädet: avslutade avtal och importrester
+  const contractHistory = (
+    <>
+      {endedContracts.length > 0 && (
+        <details className="border border-slate-800 rounded-2xl">
+          <summary className="cursor-pointer min-h-[44px] px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
+            <Archive className="w-3.5 h-3.5 text-slate-500" />
+            Avslutade avtal ({endedContracts.length})
+          </summary>
+          <div className="px-4 pb-4 space-y-3">{renderContractCards(false, endedContracts)}</div>
+        </details>
+      )}
+      {importLeftovers.length > 0 && (
+        <details className="border border-slate-700/50 rounded-2xl">
+          <summary className="cursor-pointer min-h-[44px] px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
+            <Archive className="w-3.5 h-3.5 text-slate-500" />
+            Importrester ({importLeftovers.length})
+            <span className="font-normal text-slate-500">behöver konverteras eller städas</span>
+          </summary>
+          <div className="px-4 pb-4 space-y-3">{renderContractCards(false, importLeftovers)}</div>
+        </details>
+      )}
+      {/* Redan ersatta importrester bär bara Oneflow-id:t. Raderas de återskapar
+          nattsynken dem som aktiva avtal, så de ligger kvar nedtonade. */}
+      {replacedLeftovers.length > 0 && (
+        <details className="border border-slate-800/60 rounded-2xl">
+          <summary className="cursor-pointer min-h-[44px] px-4 py-2.5 text-xs text-slate-500 select-none flex items-center gap-2 hover:text-slate-300 transition-colors">
+            <Archive className="w-3 h-3 text-slate-600" />
+            Ersatta av nyare avtal ({replacedLeftovers.length})
+            <span className="text-slate-600">teknisk koppling till Oneflow, ingen åtgärd behövs</span>
+          </summary>
+          <div className="px-4 pb-4 space-y-3">{renderContractCards(false, replacedLeftovers)}</div>
+        </details>
+      )}
+    </>
+  )
+
+  const renderOverview = () => {
+    if (showOldMap && onDataChanged) {
+      return (
+        <div className="space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-sm text-slate-400">Gamla avtalskartan, kvar under övergången.</p>
+            <button
+              type="button"
+              onClick={() => setShowOldMap(false)}
+              className="min-h-[44px] px-3 rounded-xl border border-slate-700 text-sm text-slate-200 hover:bg-slate-800"
+            >
+              Tillbaka till översikten
+            </button>
+          </div>
+          <ContractMapSection key={oldMapKey} data={data} onChanged={handleChanged} />
+        </div>
+      )
+    }
+    if (selection.kind === 'kund') {
+      return (
+        <div className="space-y-6">
+          <CustomerPulseRow
+            contracts={realContracts}
+            annualValue={familyAnnualValue}
+            cases={data.cases}
+            inspections={data.inspections}
+            invoices={data.invoices}
           />
-        )}
-        {/* Ärendefakturering (steg 12): per ärende eller samlat per månad */}
-        {density === 'full' && (
-          <AdhocGroupingRow
-            className="mb-4"
-            customerId={customer.id}
-            value={customer.adhoc_invoice_grouping}
-            canEdit={profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin}
-            onSaved={() => onDataChanged?.()}
+          {model.contracts.length === 0 ? emptyContracts : model.contracts.map((tc) => renderAgreement(tc.contract.id, null))}
+          {looseUnits.length > 0 && model.contracts.length > 0 && (
+            <p className="text-sm text-slate-500">
+              {looseUnits.length} {looseUnits.length === 1 ? 'enhet ligger' : 'enheter ligger'} inte i något avtal.
+            </p>
+          )}
+          {contractHistory}
+          <section>
+            <h2 className="text-sm font-semibold text-slate-300 mb-3">Tidslinje</h2>
+            <ContractTimeline events={timelineEvents} emptyText="Inga avtalshändelser ännu." />
+          </section>
+        </div>
+      )
+    }
+    if (selection.kind === 'avtal') return renderAgreement(selection.contractId, null)
+    if (selection.kind === 'del' && selContract && selPart) {
+      const unitIds = new Set(selPart.units.map((u) => u.unitId))
+      return (
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+          <PartOverview tc={selContract} tp={selPart} onSelect={select} />
+          <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />
+        </div>
+      )
+    }
+    if (selection.kind === 'avrop' && selContract) {
+      const unitIds = new Set(selContract.avrop.map((u) => u.unitId))
+      return (
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+          <AvropOverview tc={selContract} onSelect={select} />
+          <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />
+        </div>
+      )
+    }
+    if (selection.kind === 'enhet') {
+      const unitIds = new Set([selection.unitId])
+      return (
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+          <UnitCard
+            unit={selUnit}
+            unitName={crumbs[crumbs.length - 1].label}
+            tc={selContract}
+            inspections={data.inspections}
+            stations={stationInfo}
+            lines={selContract && contractLines ? contractLines.get(selContract.contract.id) ?? [] : null}
+            pendingAddonStations={pendingStationsFor(selContract?.contract.id ?? null, unitIds)}
           />
-        )}
-        <BillingChainSection root={root} units={units} contracts={realContracts} invoices={data.invoices} cases={data.cases} billingItems={data.billingItems} />
-      </div>
+          {selContract && <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />}
+        </div>
+      )
+    }
+    return selContract ? <ContractUnitsOverview units={selContract.units} onSelect={select} /> : null
+  }
 
-      <div hidden={activeTab !== 'intakter'} className="pt-6">
-        <RevenueSection
-          root={root}
-          units={units}
-          invoices={data.invoices}
-          additions={data.additions}
-          cases={data.cases}
-          billingItems={data.billingItems}
-          workItems={data.workItems}
-        />
-      </div>
+  // Enheterna (UnitsSection) syns för multisite-huvudkontor även utan enheter,
+  // så att den första enheten kan läggas till härifrån.
+  const showUnitsSection = units.length > 0 || (!!onDataChanged && !!root.is_multisite && root.site_type === 'huvudkontor')
 
-      {showUnitsTab && (
-        <div hidden={activeTab !== 'enheter'} className="pt-6">
+  const customerSettings = (
+    <div className="space-y-4">
+      <div className={KORT}>
+        <Paragraf rubrik="Kunden">
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-2 text-sm">
+            <div>
+              <p className="text-xs text-slate-500">Kundnummer</p>
+              <p className="text-slate-100 tabular-nums">{root.customer_number ?? 'saknas'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Org.nr</p>
+              <p className="text-slate-100 tabular-nums">{root.organization_number ?? 'saknas'}</p>
+            </div>
+            <div>
+              <p className="text-xs text-slate-500">Er referens</p>
+              <p className="text-slate-100">{root.billing_reference ?? 'saknas'}</p>
+            </div>
+          </div>
+        </Paragraf>
+      </div>
+      <InvoiceDeliveryPanel
+        customerId={customer.id}
+        canEdit={canEdit}
+        actorName={profile?.display_name || profile?.email || 'Okänd'}
+        onSaved={() => onDataChanged?.()}
+      />
+      <PaymentBlockSection
+        customerId={customer.id}
+        customerName={customerRowName(customer)}
+        version={paymentBlockVersion}
+        onChanged={() => setPaymentBlockVersion((v) => v + 1)}
+        basePath={basePath}
+      />
+      <AdhocGroupingRow customerId={customer.id} value={customer.adhoc_invoice_grouping} canEdit={canEdit} onSaved={() => onDataChanged?.()} />
+      {showUnitsSection && (
+        <section>
+          <h2 className="text-sm font-semibold text-slate-300 mb-3">Enheter ({units.length})</h2>
           <UnitsSection
             root={root}
             units={units}
@@ -489,35 +701,182 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             currentCustomerId={customer.id}
             onChanged={onDataChanged}
           />
-        </div>
+        </section>
       )}
+    </div>
+  )
 
-      <div hidden={activeTab !== 'arenden'} className="pt-6">
-        <CustomerCasesSection
-          root={root}
-          units={units}
-          cases={data.cases}
-          inspections={data.inspections}
-          schedules={data.schedules}
-          contracts={realContracts}
-          contractSites={data.contractSites}
-          invoices={data.invoices}
-          onOpenCase={setOpenCase}
+  const renderSettings = () => {
+    if (selection.kind === 'kund') {
+      return (
+        <div className="space-y-4">
+          {single && model.contracts[0] && onDataChanged && (
+            <ContractSettings tc={model.contracts[0]} onOpenGroup={(g) => openSettingsGroup(model.contracts[0].contract.id, g)} />
+          )}
+          {customerSettings}
+        </div>
+      )
+    }
+    if (selection.kind === 'avtal' && selContract) {
+      return onDataChanged ? (
+        <ContractSettings tc={selContract} onOpenGroup={(g) => openSettingsGroup(selContract.contract.id, g)} />
+      ) : null
+    }
+    if (selection.kind === 'del' && selContract && selPart) {
+      return <PartSettings tc={selContract} tp={selPart} onSaved={() => void handleChanged()} />
+    }
+    if (selection.kind === 'avrop' && selContract) return <AvropSettings tc={selContract} />
+    if (selection.kind === 'enhet' && selContract && selUnit) {
+      const cs = selUnit.contractSiteId ? data.contractSites.find((x) => x.id === selUnit.contractSiteId) : undefined
+      return (
+        <UnitSettings
+          tc={selContract}
+          unit={selUnit}
+          customer={selUnitCustomer}
+          agreedCounts={cs?.agreed_station_counts ?? null}
+          onSaved={() => void handleChanged()}
         />
-      </div>
+      )
+    }
+    return <p className="text-sm text-slate-500">Enheten ligger inte i något avtal. Välj kunden för kundens inställningar.</p>
+  }
 
-      {/* Utrustning hör till KUNDEN, inte till ärendet som råkade skapa den.
-          Hela FAMILJEN skickas in: på multisite ligger stationerna på
-          enheterna, aldrig på huvudkontoret. Renderas bara när fliken är vald
-          — kartan drar in Google Maps-scriptet. */}
-      {activeTab === 'utrustning' && (
-        <div className="pt-6">
-          <CustomerEquipmentSection root={root} units={units} inspections={data.inspections} />
+  return (
+    <div>
+      {header}
+
+      <PaymentBlockStrip
+        customerId={customer.id}
+        version={paymentBlockVersion}
+        basePath={basePath}
+        onOpenBilling={() => {
+          select(KUND)
+          setActiveTab('installningar')
+        }}
+      />
+
+      <div className="mt-6 grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-5 items-start">
+        <div className="lg:sticky lg:top-4">
+          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} />
         </div>
-      )}
 
-      <div hidden={activeTab !== 'atkomst'} className="pt-6">
-        <AccessAccountsSection access={access} customerById={customerById} units={units} />
+        <main className="min-w-0">
+          {/* Brödsmulor */}
+          <nav aria-label="Brödsmulor" className="flex flex-wrap items-center gap-1 mb-2">
+            {crumbs.map((c, i) => {
+              const last = i === crumbs.length - 1
+              return (
+                <span key={`${i}-${c.label}`} className="inline-flex items-center gap-1">
+                  <button
+                    type="button"
+                    onClick={() => select(c.sel)}
+                    aria-current={last ? 'page' : undefined}
+                    className={`min-h-[44px] px-1 text-sm ${last ? 'font-semibold text-slate-50' : 'text-slate-400 hover:text-slate-200'}`}
+                  >
+                    {c.label}
+                  </button>
+                  {!last && (
+                    <span className="text-slate-600">
+                      <Icon name="avtalskarta.stangd" size={16} />
+                    </span>
+                  )}
+                </span>
+              )
+            })}
+          </nav>
+
+          {/* Flikrad */}
+          <div role="tablist" aria-label="Flikar" className="flex items-center gap-5 border-b border-slate-800 overflow-x-auto">
+            {RECORD_TABS.map((tab) => {
+              const active = activeTab === tab.id
+              const label = tab.id === 'arenden' ? `${tab.label} (${casesF.length})` : tab.label
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={active}
+                  onClick={() => {
+                    setActiveTab(tab.id)
+                    if (tab.id !== 'oversikt') setShowOldMap(false)
+                  }}
+                  className={`min-h-[44px] text-sm border-b-2 -mb-px whitespace-nowrap transition-colors tabular-nums ${
+                    active ? 'border-[#20c58f] text-slate-50 font-semibold' : 'border-transparent text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  {label}
+                </button>
+              )
+            })}
+          </div>
+
+          {/* Flikpaneler: göms med hidden, avmonteras aldrig (utom Utrustning) */}
+          <div hidden={activeTab !== 'oversikt'} className="pt-5">
+            {renderOverview()}
+          </div>
+
+          <div hidden={activeTab !== 'arenden'} className="pt-5">
+            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+            <CustomerCasesSection
+              root={root}
+              units={unitsF}
+              cases={casesF}
+              inspections={inspectionsF}
+              schedules={schedulesF}
+              contracts={contractsF}
+              contractSites={sitesF}
+              invoices={invoicesF}
+              onOpenCase={setOpenCase}
+            />
+          </div>
+
+          {/* Utrustning hör till KUNDEN. På multisite ligger stationerna på
+              enheterna, så familjen i urvalet skickas in. Renderas bara när
+              fliken är vald: kartan drar in Google Maps-scriptet. */}
+          {activeTab === 'utrustning' && (
+            <div className="pt-5">
+              <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+              {equipmentFamily ? (
+                <CustomerEquipmentSection
+                  key={serializeSelection(selection)}
+                  root={equipmentFamily.root}
+                  units={equipmentFamily.units}
+                  inspections={inspectionsF}
+                />
+              ) : (
+                <p className="text-sm text-slate-500">Inga enheter i urvalet.</p>
+              )}
+              {/* Etapp 3b: Tillägg och utfall per del och enhet kopplas in här. */}
+            </div>
+          )}
+
+          <div hidden={activeTab !== 'fakturering'} className="pt-5">
+            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+            <BillingChainSection root={root} units={unitsF} contracts={contractsF} invoices={invoicesF} cases={casesF} billingItems={billingF} />
+          </div>
+
+          <div hidden={activeTab !== 'intakter'} className="pt-5">
+            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+            <RevenueSection
+              root={root}
+              units={unitsF}
+              invoices={invoicesF}
+              additions={additionsF}
+              cases={casesF}
+              billingItems={billingF}
+              workItems={workF}
+            />
+          </div>
+
+          <div hidden={activeTab !== 'installningar'} className="pt-5">
+            {renderSettings()}
+          </div>
+
+          <div hidden={activeTab !== 'atkomst'} className="pt-5">
+            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+            <AccessAccountsSection access={accessF} customerById={customerById} units={unitsF} />
+          </div>
+        </main>
       </div>
 
       {openCase && <CaseDetailPanel caseRow={openCase} onClose={() => setOpenCase(null)} />}

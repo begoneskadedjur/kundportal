@@ -23,6 +23,7 @@ import { utrustningIcons } from './utrustning'
 import { tillbudIcons } from './tillbud'
 import { kontoIcons } from './konto'
 import { franvaroIcons } from './franvaro'
+import { avtalskartaIcons } from './avtalskarta'
 
 export const ICONS = {
   ...allmanIcons,
@@ -46,6 +47,7 @@ export const ICONS = {
   ...tillbudIcons,
   ...kontoIcons,
   ...franvaroIcons,
+  ...avtalskartaIcons,
 }
 
 export type IconName = keyof typeof ICONS
