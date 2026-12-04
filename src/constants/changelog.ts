@@ -47,8 +47,10 @@ export const CHANGELOG: ChangelogEntry[] = [
   {
     version: '3.147.0',
     date: '2026-12-05',
-    title: 'Takten följer avtalsdelen',
+    title: 'FEV och WBAB har ett avtal var, takten följer delen',
     items: [
+      { kind: 'andring', text: 'Falu Energi & Vatten (FEV) och WessmanBarken Vatten & Återvinning (WBAB) har nu ett avtal var, "Skadedjursavtal GNU 2026/60", med de gamla avtalen som delar (FEV Pos. 6 till 9, WBAB Pos. 1 till 3). Ärenden, stationer, kontrollrundor, scheman och tilläggsrader ligger på det avtalet. Premien är densamma som förut.' },
+      { kind: 'andring', text: 'Nästa årspremiefaktura för de två kunderna får en rad per del, och 2027 års tilläggsfaktura är en faktura per kund. De fem tidigare tilläggsutkasten för de gamla avtalen är makulerade.' },
       { kind: 'andring', text: 'Besökstakten för en enhet hämtas nu från enheten, sedan från delen den ligger i och sist från avtalet. Det gäller kundens avtalsblad i kundportalen, ronden under Ärenden, uppföljningen i gamla avtalskartan och förvalet när du lägger upp ett schema.' },
     ],
   },
