@@ -41,8 +41,12 @@ export default function ScheduleFromFollowupPanel({
   onCreated?: () => void | Promise<void>
 }) {
   const needing = useMemo(() => units.filter((u) => u.serviceMode === 'inspection' && !u.nextVisitAt), [units])
-  const defaultFreq = (contract.visit_frequency && FREQUENCIES.includes(contract.visit_frequency as RecurringFrequency)
-    ? contract.visit_frequency
+  // Förval: enheternas takt (enhet → del → avtal) när alla som saknar schema
+  // har samma, annars avtalets.
+  const unitFreqs = [...new Set(needing.map((u) => u.frequency).filter(Boolean))]
+  const preferred = unitFreqs.length === 1 ? unitFreqs[0] : contract.visit_frequency
+  const defaultFreq = (preferred && FREQUENCIES.includes(preferred as RecurringFrequency)
+    ? preferred
     : 'semi_annual') as RecurringFrequency
   const [technicianId, setTechnicianId] = useState('')
   const [frequency, setFrequency] = useState<RecurringFrequency>(defaultFreq)

@@ -1104,7 +1104,9 @@ export default function ContractCasesSection({
       const r = ensure(s.customer_id)
       r.source = 'site'
       if (s.service_mode === 'on_demand') r.serviceMode = 'on_demand'
-      r.rhythm = rhythmFrom(s.visits_per_year, s.visit_frequency) ?? r.rhythm
+      // Takt: enhet → del → avtal (avtalet fylls i av applyContract)
+      r.rhythm =
+        rhythmFrom(s.visits_per_year ?? s.part?.visits_per_year, s.visit_frequency ?? s.part?.visit_frequency) ?? r.rhythm
       applyContract(r, contractById.get(s.contract_id))
     }
     // 2. Scheman

@@ -2338,9 +2338,11 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       const units: UnitFollowup[] = unitIdsForRows.map((unitId) => {
         const scope = scopeRows.find((cs) => cs.customer_id === unitId) ?? null
         const serviceMode: 'inspection' | 'on_demand' = scope?.service_mode === 'on_demand' ? 'on_demand' : 'inspection'
-        const frequency = scope?.visit_frequency ?? contract.visit_frequency ?? null
+        // Takt: enhet → del → avtal (samma ordning som contract_unit_effective)
+        const frequency = scope?.visit_frequency ?? scope?.part?.visit_frequency ?? contract.visit_frequency ?? null
         const plan =
           scope?.visits_per_year ??
+          scope?.part?.visits_per_year ??
           contract.visits_per_year ??
           (frequency ? (VISITS_PER_YEAR_BY_FREQUENCY[frequency] ?? null) : null)
         const unitVisits = visits.filter((s) => s.customer_id === unitId)
@@ -3712,8 +3714,16 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         <SitePlanModal
           unitName={customerRowName(customerById.get(sitePlanPrompt.unit.unitId) ?? root)}
           unit={sitePlanPrompt.unit}
-          contractFrequency={sitePlanPrompt.contract.visit_frequency ?? null}
-          contractVisits={sitePlanPrompt.contract.visits_per_year ?? null}
+          contractFrequency={
+            contractSites.find((cs) => cs.id === sitePlanPrompt.unit.scopeRowId)?.part?.visit_frequency ??
+            sitePlanPrompt.contract.visit_frequency ??
+            null
+          }
+          contractVisits={
+            contractSites.find((cs) => cs.id === sitePlanPrompt.unit.scopeRowId)?.part?.visits_per_year ??
+            sitePlanPrompt.contract.visits_per_year ??
+            null
+          }
           busy={busy}
           onClose={() => setSitePlanPrompt(null)}
           onSave={(input) => void saveSitePlan(sitePlanPrompt.contract, sitePlanPrompt.unit, input)}

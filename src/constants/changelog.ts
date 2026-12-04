@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.147.0',
+    date: '2026-12-05',
+    title: 'Takten följer avtalsdelen',
+    items: [
+      { kind: 'andring', text: 'Besökstakten för en enhet hämtas nu från enheten, sedan från delen den ligger i och sist från avtalet. Det gäller kundens avtalsblad i kundportalen, ronden under Ärenden, uppföljningen i gamla avtalskartan och förvalet när du lägger upp ett schema.' },
+    ],
+  },
+  {
     version: '3.146.0',
     date: '2026-12-05',
     title: 'Ny del, tillägg och utfall, avtalat antal',

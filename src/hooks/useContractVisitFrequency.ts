@@ -59,12 +59,12 @@ export function useContractVisitFrequency(
           })
           return
         }
-        // Reserv: enhetens egen takt i § 3 (contract_sites) vinner över avtalets förval.
+        // Reserv: enhetens egen takt i § 3 (contract_sites), sedan delens, sedan avtalets förval.
         const [{ data: contract }, { data: site }] = await Promise.all([
           supabase.from('contracts').select('visit_frequency, visits_per_year').eq('id', contractId).maybeSingle(),
           supabase
             .from('contract_sites')
-            .select('visit_frequency, visits_per_year')
+            .select('visit_frequency, visits_per_year, part:contract_parts(visit_frequency, visits_per_year)')
             .eq('contract_id', contractId)
             .eq('customer_id', customerId)
             .is('active_to', null)
@@ -72,10 +72,12 @@ export function useContractVisitFrequency(
         ])
         if (cancelled) return
         const row = contract as { visit_frequency?: string | null; visits_per_year?: number | null } | null
-        const unit = site as { visit_frequency?: string | null; visits_per_year?: number | null } | null
+        type Takt = { visit_frequency?: string | null; visits_per_year?: number | null }
+        const unit = site as (Takt & { part?: Takt | null }) | null
         setData({
-          frequency: ((unit?.visit_frequency ?? row?.visit_frequency) as RecurringFrequency | undefined) ?? null,
-          visitsPerYear: unit?.visits_per_year ?? row?.visits_per_year ?? null,
+          frequency:
+            ((unit?.visit_frequency ?? unit?.part?.visit_frequency ?? row?.visit_frequency) as RecurringFrequency | undefined) ?? null,
+          visitsPerYear: unit?.visits_per_year ?? unit?.part?.visits_per_year ?? row?.visits_per_year ?? null,
           contractId,
         })
       } catch (err) {

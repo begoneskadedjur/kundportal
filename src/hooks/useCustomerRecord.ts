@@ -139,6 +139,8 @@ export interface RecordContractSite {
   visits_per_year?: number | null
   /** Avtalsdelen enheten ligger i (Avtalskarta 2). null = avrop eller ingen del */
   part_id?: string | null
+  /** Delens takt. Takten följer enhet → del → avtal (samma ordning som contract_unit_effective) */
+  part?: { visit_frequency: string | null; visits_per_year: number | null } | null
   /** Avtalat antal stationer per stationstyp (kod), null = ärvs från delen */
   agreed_station_counts?: Record<string, number> | null
 }
@@ -542,7 +544,7 @@ export function useCustomerRecord(customerId: string | undefined) {
         .order('effective_from', { ascending: true }),
       supabase
         .from('contract_sites')
-        .select('id, contract_id, customer_id, active_from, active_to, note, service_mode, visit_frequency, visits_per_year, part_id, agreed_station_counts, contract:contracts!inner(customer_id)')
+        .select('id, contract_id, customer_id, active_from, active_to, note, service_mode, visit_frequency, visits_per_year, part_id, agreed_station_counts, part:contract_parts(visit_frequency, visits_per_year), contract:contracts!inner(customer_id)')
         .in('contract.customer_id', familyIds)
         .order('active_from', { ascending: true }),
       supabase
