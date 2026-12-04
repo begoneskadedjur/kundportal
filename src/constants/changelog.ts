@@ -53,6 +53,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Översikten läser som avtalet: omfattning och pris, vad som ingår i premien, tillägg, fakturering och löptid, med Att göra bredvid. En enhet visar sitt eget kort med del, takt, nästa kontroll, referens och stationer.' },
       { kind: 'nyhet', text: 'Inställningar per nivå med varifrån varje värde kommer, till exempel "ärvd från Pos. 9" eller "eget värde". Delar och enheter går att ändra direkt, även avtalat antal stationer.' },
       { kind: 'andring', text: 'Flikarna Avtal, Avtalskarta och Enheter finns inte längre som egna flikar. Gamla avtalskartan öppnas från länken längst ner i avtalet, och länkar från notiser och kundlistan fungerar som förut.' },
+      { kind: 'nyhet', text: 'Årspremiefakturan får en rad per avtalsdel, till exempel "Årspremie Pos. 6 Avfallsanläggning", i delarnas ordning. Avtal utan delar faktureras som förut.' },
     ],
   },
   {
