@@ -15,7 +15,6 @@ import type { StationScope } from '../../services/equipmentService'
 
 // Teknikerns valda omfång (Alla/Mina) på utrustningssidan, sparas per webbläsare
 const STATION_SCOPE_STORAGE_KEY = 'technician-equipment-station-scope'
-import { ContractService } from '../../services/contractService'
 import { EquipmentPlacementForm, type FormData as EquipmentFormData } from '../../components/shared/equipment/EquipmentPlacementForm'
 import type { ExistingStation } from '../../components/shared/equipment/MapLocationPicker'
 import {
@@ -471,9 +470,10 @@ export default function TechnicianEquipment() {
           resolvedContractId = resolvedContractCache.current.get(customerId) ?? null
         } else {
           try {
-            const contracts = await ContractService.getActiveContracts(customerId)
-            const real = contracts.filter(c => !c.id.startsWith('synth-'))
-            resolvedContractId = real[0]?.id ?? null
+            // Enhetens enda levande avtal, via RPC (tekniker läser inte contracts).
+            // Flera avtal ger null: ingen gissning.
+            const { data } = await supabase.rpc('contract_for_unit_unique', { p_unit_id: customerId })
+            resolvedContractId = (data as string | null) ?? null
           } catch {
             resolvedContractId = null
           }

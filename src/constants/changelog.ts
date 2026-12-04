@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.142.1',
+    date: '2026-12-04',
+    title: 'Ärenden och tillägg hittar rätt avtal',
+    items: [
+      { kind: 'buggfix', text: 'Tilläggsstationer som väntar på beslut syns i Kräver åtgärd, notisklockan och arbetslistan även när de redan fått avtalet från ärendet.' },
+      { kind: 'buggfix', text: 'Nya ärenden får enhetens avtal automatiskt när enheten bara har ett avtal. Gäller alla vägar: Skapa ärende, scheman, nattjobbet, rondering och egenkontroll.' },
+      { kind: 'buggfix', text: 'När ett ärende saknar avtal gissar teknikerns utsättning inte längre på kundens första avtal. Har enheten bara ett avtal används det, annars beslutas tillägget i avtalskartan.' },
+      { kind: 'buggfix', text: 'Glappfakturan för tillägg per år och per månad från samma dag blir en faktura. Raden per månad har sin egen period, så att månadsfaktureringen fortsätter som den ska.' },
+    ],
+  },
+  {
     version: '3.142.0',
     date: '2026-12-04',
     title: 'Månadens kontroller',

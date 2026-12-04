@@ -69,6 +69,12 @@ export interface InvoiceRowSpec {
   fastighetsbeteckning?: string | null
   /** Tilläggsstationerna raden avsåg när fakturan skapades (fryst kopia) */
   station_ids?: string[] | null
+  /**
+   * Radens egen period när den skiljer sig från fakturans (glappfaktura med
+   * per år och per månad från samma dag). Styr täckningen vid låsning.
+   */
+  period_from?: string | null
+  period_to?: string | null
 }
 
 /** Det radbyggaren behöver från avtalets källor. */
@@ -298,18 +304,20 @@ export function buildContractInvoiceRows(contractId: string, sources: ContractRo
   // stationstyp, dagarna från utsättningen till nästa periodstart
   if (planned.kind === 'equipment_gap') {
     for (const eq of planned.equipmentRows) {
+      const own = eq.billed_period
       rows.push({
         contract_id: contractId,
         line_kind: 'equipment_annual',
         case_billing_item_id: null,
         article_code: eq.code,
-        article_name: gapRowName(eq, period),
+        article_name: gapRowName(eq, own ? periodLabel({ periodStart: own.from, periodEnd: own.to }) : period),
         quantity: eq.quantity,
         unit_price: eq.unit_price,
         total_price: eq.total_price,
         vat_rate: eq.vat_rate,
         discount_percent: 0,
         station_ids: eq.station_ids ?? null,
+        ...(own ? { period_from: own.from, period_to: own.to } : {}),
       })
     }
     return rows
@@ -546,6 +554,8 @@ export function toInvoiceItemRows(invoiceId: string, rows: InvoiceRowSpec[]): Ar
     rot_rut_type: r.rot_rut_type ?? null,
     fastighetsbeteckning: r.fastighetsbeteckning ?? null,
     station_ids: r.station_ids ?? null,
+    // Bara när raden har egen period, så att alla andra rader skrivs som förut
+    ...(r.period_from || r.period_to ? { period_from: r.period_from ?? null, period_to: r.period_to ?? null } : {}),
   }))
 }
 

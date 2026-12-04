@@ -824,10 +824,18 @@ async function createCaseAndSession(
 
   const caseNumber = await CaseNumberService.generateUniqueCaseNumber()
 
+  // Ärendet och kontrollrundan bär samma avtal. Förut fick bara rundan
+  // avtalet, och ärendet sparades utan (avtalskarta 2, etapp 0). Saknas
+  // avtalet på schemat sätter databasen enhetens enda avtal på ärendet.
+  const sessionContractId =
+    (schedule as { contract_id?: string | null }).contract_id ??
+    (await resolveContractForCustomer(schedule.customer_id))
+
   const { data: createdCase, error: caseError } = await supabase
     .from('cases')
     .insert([{
       customer_id: schedule.customer_id,
+      contract_id: sessionContractId,
       created_despite_payment_block: ctx.paymentBlocked,
       title: caseNumber,
       description: 'Schemalagd stationskontroll',
@@ -858,10 +866,6 @@ async function createCaseAndSession(
     console.error('Error creating case for session:', caseError)
     return { success: false, error: `Kunde inte skapa ärende: ${caseError.message}` }
   }
-
-  const sessionContractId =
-    (schedule as { contract_id?: string | null }).contract_id ??
-    (await resolveContractForCustomer(schedule.customer_id))
 
   const { error: sessionError } = await supabase
     .from('station_inspection_sessions')

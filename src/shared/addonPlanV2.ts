@@ -572,10 +572,15 @@ export function planGapGroups(
     const groups = new Map<string, Slot>()
     for (const c of candidates) {
       const p = place(c, !noCase.has(c.station_id))
-      // Samma nyckel och ordning som före uppdelningen per ärende, ärendet sist
-      const base = c.billing_group_id ? `${p.key}|${c.gap_from}|${c.gap_to}|${c.billing_group_id}` : `${p.key}|${c.gap_from}|${c.gap_to}`
+      // En faktura per märkning, första dag, grupp och ärende. Sista dagen
+      // ingår inte i nyckeln: per år (till avtalsåret) och per månad (till
+      // nästa månadsperiod) från samma dag delar faktura, eftersom unika
+      // indexet bara tillåter en glappfaktura per startdag och märkning
+      // (avtalskarta 2, etapp 0). Raderna bär sin egen period.
+      const base = c.billing_group_id ? `${p.key}|${c.gap_from}|${c.billing_group_id}` : `${p.key}|${c.gap_from}`
       const k = p.caseId ? `${base}|case:${p.caseId}` : base
       const slot = groups.get(k) ?? { key: p.key, from: c.gap_from, to: c.gap_to, groupId: c.billing_group_id ?? undefined, caseId: p.caseId, caseMarking: p.caseMarking, list: [] }
+      if (c.gap_to > slot.to) slot.to = c.gap_to
       slot.list.push(c)
       groups.set(k, slot)
     }
@@ -602,7 +607,11 @@ export function planGapGroups(
     const rowsBy = new Map<string, GapCandidate[]>()
     for (const c of list) {
       if (!(Number(c.annual) > 0)) continue
-      const rk = `${c.unit_id}|${c.station_type_id ?? ''}|${Number(c.annual)}`
+      // Sista dagen bara i nyckeln när den skiljer sig från fakturans, så att
+      // vanliga glappfakturor får exakt samma rader som förut
+      const rk = c.gap_to === to
+        ? `${c.unit_id}|${c.station_type_id ?? ''}|${Number(c.annual)}`
+        : `${c.unit_id}|${c.station_type_id ?? ''}|${Number(c.annual)}|${c.gap_to}`
       rowsBy.set(rk, [...(rowsBy.get(rk) ?? []), c])
     }
     const rows: PlannedEquipmentRow[] = [...rowsBy.entries()]
@@ -611,7 +620,9 @@ export function planGapGroups(
         const annual = Number(cs[0].annual)
         const avgDays = cs.reduce((s, c) => s + c.days, 0) / cs.length
         const unit = round2((annual * avgDays) / GAP_YEAR_DAYS)
+        const rowTo = cs[0].gap_to
         return {
+          ...(rowTo !== to ? { billed_period: { from, to: rowTo } } : {}),
           source_id: `gap:${rk}`,
           contract_id: null,
           name: cs[0].type_name ?? 'Tilläggsstation',

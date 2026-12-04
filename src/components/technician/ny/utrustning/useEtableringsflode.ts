@@ -34,7 +34,6 @@ import toast from 'react-hot-toast'
 import { supabase } from '../../../../lib/supabase'
 import type { EquipmentPlacementInsert, EquipmentPlacementWithRelations, EquipmentType } from '../../../../types/database'
 import { EquipmentService, type CustomerStationSummary } from '../../../../services/equipmentService'
-import { ContractService } from '../../../../services/contractService'
 import type { FormData as EquipmentFormData } from '../../../shared/equipment/EquipmentPlacementForm'
 import type { ExistingStation } from '../../../shared/equipment/MapLocationPicker'
 import { getRecurringSchedulesByCustomer } from '../../../../services/recurringScheduleService'
@@ -324,9 +323,11 @@ export function useEtableringsflode({ technicianId, technicianName, fetchedEquip
           resolvedContractId = resolvedContractCache.current.get(customerId) ?? null
         } else {
           try {
-            const contracts = await ContractService.getActiveContracts(customerId)
-            const real = contracts.filter(c => !c.id.startsWith('synth-'))
-            resolvedContractId = real[0]?.id ?? null
+            // Enhetens enda levande avtal (eget, omfattning eller huvudkontorets).
+            // Flera avtal ger null: då gissar vi inte, beslutet tas i avtalskartan.
+            // Via RPC eftersom tekniker inte får läsa contracts direkt.
+            const { data } = await supabase.rpc('contract_for_unit_unique', { p_unit_id: customerId })
+            resolvedContractId = (data as string | null) ?? null
           } catch {
             resolvedContractId = null
           }

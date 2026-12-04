@@ -1390,6 +1390,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const { data: createdRondering, error } = await supabase.from('cases').insert([{
           customer_id: regionCustomerId,
           site_id: regionCustomerId,
+          contract_id: persistedContractId,
           title: caseNumber,
           description: formData.description || null,
           status: 'Bokad',
@@ -1420,6 +1421,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const { data: createdEgenkontroll, error } = await supabase.from('cases').insert([{
           customer_id: regionCustomerId,
           site_id: regionCustomerId,
+          contract_id: persistedContractId,
           title: caseNumber,
           description: formData.description || null,
           status: 'Bokad',

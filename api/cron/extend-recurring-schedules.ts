@@ -442,6 +442,9 @@ async function createCaseAndSessionPair(
     .from('cases')
     .insert([{
       customer_id: schedule.customer_id,
+      // Samma avtal som kontrollrundan. Null fylls av databasen med enhetens
+      // enda avtal (trg_cases_contract_from_unit).
+      contract_id: schedule.contract_id ?? null,
       title: caseNumber,
       description: 'Schemalagd stationskontroll',
       status: 'Bokad',

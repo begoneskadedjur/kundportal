@@ -312,6 +312,25 @@ describe('A6: glappfaktura', () => {
       ['2026-12-01', 1],
     ])
   })
+  it('per år och per månad från samma dag: en faktura, raden per månad bär sin egen period (Stensnäset 2026-12-04)', () => {
+    const groups = planGapGroups(
+      [
+        cand({ station_id: 'm1', type_name: 'Mekanisk fälla', station_type_id: 'MEK', annual: 2348, gap_from: '2026-11-25', gap_to: '2027-06-29', days: 217 }),
+        cand({ station_id: 'p1', type_name: 'Plåtstation', station_type_id: 'PLAT', model: 'per_month', annual: 2100, gap_from: '2026-11-25', gap_to: '2027-01-29', days: 66 }),
+      ],
+      { today: '2026-12-04', markingFor: (k) => k }
+    )
+    expect(groups).toHaveLength(1)
+    const p = groups[0].period
+    expect([p.periodStart, p.periodEnd]).toEqual(['2026-11-25', '2027-06-29'])
+    const mek = p.equipmentRows.find((r) => r.station_ids?.includes('m1'))!
+    const plat = p.equipmentRows.find((r) => r.station_ids?.includes('p1'))!
+    expect(mek.billed_period).toBeUndefined()
+    expect(mek.unit_price).toBe(1395.93)
+    expect(plat.billed_period).toEqual({ from: '2026-11-25', to: '2027-01-29' })
+    expect(plat.unit_price).toBe(379.73)
+    expect(p.subtotal).toBe(1775.66)
+  })
 })
 
 describe('Glappfakturor per ärende (Falu kommun 2026-10-27)', () => {
