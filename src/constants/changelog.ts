@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.143.0',
+    date: '2026-12-04',
+    title: 'Nya tilläggsstationer: tydlig notis och faktura direkt',
+    items: [
+      { kind: 'nyhet', text: 'Notisen säger vad som hänt: till exempel "6 tilläggsstationer att besluta · Falu kommun" med enhet, typer, vem som satte ut dem, ärendet och vad de kostar per år.' },
+      { kind: 'nyhet', text: 'Besluta tillägg visar Så faktureras det: från utsättningsdagen till dagen före nästa avtalsår, därefter beloppet per år enligt avtalet.' },
+      { kind: 'nyhet', text: 'Godkänn och skapa faktura skapar fakturan från utsättningsdagen direkt, i stället för vid nattens planering. Är etableringsärendet fortfarande öppet läggs beloppet på ärendet som förut.' },
+    ],
+  },
+  {
     version: '3.142.1',
     date: '2026-12-04',
     title: 'Ärenden och tillägg hittar rätt avtal',

@@ -94,7 +94,7 @@ import { PAPER_GEAR_CLASS } from './paperInk'
 import { adhocGroupingOf } from '../../../../services/customerBillingService'
 import { FOLD_THRESHOLD, FoldLink, FoldSummary, foldBodyClass, usePaperFold } from './paperFold'
 import LinkFortnoxInvoiceModal, { type LinkFortnoxTarget } from './LinkFortnoxInvoiceModal'
-import AddonDropPrompt, { type AddonDecisionMode, type AddonDropPromptState, type AddonPromptBrick } from './AddonDropPrompt'
+import AddonDropPrompt, { type AddonDecisionMode, type AddonDecisionSummary, type AddonDropPromptState, type AddonPromptBrick } from './AddonDropPrompt'
 import { useAddonPending } from '../../../../hooks/useAddonPending'
 import { refreshContractWorkItems } from '../../../../hooks/useContractWorkItems'
 import { parseWorkItemLink, type WorkItemTarget } from '../../../../shared/contractWorkItems'
@@ -1673,7 +1673,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   }
 
   /** Allt i beslutsdialogen klart: en toast, en omladdning */
-  const addonPromptDone = async (summary: { bricks: number; stations: number; annualKr: number; mode: AddonDecisionMode }) => {
+  const addonPromptDone = async (summary: AddonDecisionSummary) => {
     if (!addonPrompt) return
     const { contract } = addonPrompt
     const name = contractDisplayName(contract)
@@ -1683,7 +1683,14 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     if (summary.mode === 'included') {
       toastWithDraftSync(`${summary.stations} st tilläggsstationer tillagda i ${name}: årspremien höjs med ${formatKr(summary.annualKr)} per år.`, sync)
     } else {
-      toastWithDraftSync(`${summary.stations} st tilläggsstationer ligger nu som tillägg utöver ${name}, ${formatKr(summary.annualKr)} per år på egen faktura.`, sync)
+      const faktura = summary.gapInvoices
+        ? ` Faktura ${summary.gapInvoices.invoiceNumbers.join(', ')} är skapad, ${formatKr(summary.gapInvoices.subtotal)} exkl. moms, och väntar på attest.`
+        : summary.openCaseNumbers?.length
+          ? ` Beloppet fram till avtalsåret läggs på ärende ${summary.openCaseNumbers.join(', ')}.`
+          : summary.gapError
+            ? ` Fakturan kunde inte skapas direkt (${summary.gapError}), nattens planering skapar den.`
+            : ''
+      toastWithDraftSync(`${summary.stations} st tilläggsstationer ligger nu som tillägg utöver ${name}, ${formatKr(summary.annualKr)} per år.${faktura}`, sync)
     }
     setBusy(true)
     try {

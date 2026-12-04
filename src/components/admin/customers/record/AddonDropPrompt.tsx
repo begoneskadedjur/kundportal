@@ -18,11 +18,14 @@ import { Loader2 } from 'lucide-react'
 import DateField from '../../../ui/DateField'
 import Button from '../../../ui/Button'
 import { AddonStationBillingService } from '../../../../services/addonStationBillingService'
+import { ContractInvoiceGenerator } from '../../../../services/contractInvoiceGenerator'
+import { supabase } from '../../../../lib/supabase'
 import { AddonBillingGroupService, type GroupProrataPreview } from '../../../../services/addonBillingGroupService'
 import { addonInvoiceCadenceText, describeBillingGroup } from '../../../../shared/addonBillingGroups'
 import type { ContractAddonBillingGroup } from '../../../../types/database'
 import { todayKey } from '../../../../utils/contractLifecycle'
 import {
+  addDaysIso,
   computeAddonCalc,
   formatDateShortSv,
   formatHours,
@@ -64,10 +67,32 @@ interface Props {
   /** Arbetstiden per enhet, efter stationsbesluten. Kastar den stannar körningen. */
   onConfirmLabour: (unit: { unitId: string; unitName: string }, input: { hours: number; mode: AddonDecisionMode; effectiveFrom: string }) => Promise<void>
   /** Allt beslutat: en enda toast */
-  onAllDone: (summary: { bricks: number; stations: number; annualKr: number; mode: AddonDecisionMode }) => void
+  onAllDone: (summary: AddonDecisionSummary) => void
+}
+
+export interface AddonDecisionSummary {
+  bricks: number
+  stations: number
+  annualKr: number
+  mode: AddonDecisionMode
+  /** Glappfakturor som skapades direkt vid beslutet (tillägg utöver avtalet) */
+  gapInvoices?: { invoiceNumbers: string[]; subtotal: number }
+  /** Fakturan kunde inte skapas direkt; nattens planering tar den */
+  gapError?: string
+  /** Stationer på öppet ärende: beloppet läggs på ärendet i stället */
+  openCaseNumbers?: string[]
+}
+
+/** Stationernas utsättningsdag och ärende, för "Så faktureras det" */
+interface BrickStart {
+  startDay: string | null
+  openCases: string[]
 }
 
 export const brickKey = (b: AddonBrick) => `${b.unitId}|${b.stationTypeId ?? ''}|${b.model}`
+
+/** Svensk kalenderdag ur en tidsstämpel (aldrig rå toISOString, se tidszon-hantering) */
+const toLocalDay = (ts: string) => new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Stockholm' }).format(new Date(ts))
 const labourKey = (unitId: string) => `labour|${unitId}`
 
 const parseNum = (v: string | undefined) => Number((v ?? '').replace(/\s/g, '').replace(',', '.'))
@@ -142,6 +167,42 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
       .finally(() => {
         if (!cancelled) setLoading(false)
       })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [items.map(({ brick }) => brickKey(brick)).join(',')])
+
+  // Utsättningsdag och ärende per bricka: perioden räknas från utsättningen,
+  // inte från dagen beslutet tas. Öppet ärende = beloppet läggs på ärendet.
+  const [startByKey, setStartByKey] = useState<Record<string, BrickStart>>({})
+  useEffect(() => {
+    let cancelled = false
+    const outdoor = items.flatMap(({ brick }) => brick.outdoorIds)
+    const indoor = items.flatMap(({ brick }) => brick.indoorIds)
+    type Row = { id: string; addon_effective_from: string | null; placed_at: string | null; case: { case_number: string | null; status: string | null } | null }
+    const sel = 'id, addon_effective_from, placed_at, case:cases!placed_case_id(case_number, status)'
+    Promise.all([
+      outdoor.length ? supabase.from('equipment_placements').select(sel).in('id', outdoor) : Promise.resolve({ data: [] }),
+      indoor.length ? supabase.from('indoor_stations').select(sel).in('id', indoor) : Promise.resolve({ data: [] }),
+    ])
+      .then(([o, i]) => {
+        if (cancelled) return
+        const byId = new Map<string, Row>()
+        for (const r of [...((o.data ?? []) as unknown as Row[]), ...((i.data ?? []) as unknown as Row[])]) byId.set(r.id, r)
+        const next: Record<string, BrickStart> = {}
+        for (const { brick } of items) {
+          const rows = [...brick.outdoorIds, ...brick.indoorIds].map((id) => byId.get(id)).filter((r): r is Row => !!r)
+          const days = rows.map((r) => r.addon_effective_from ?? (r.placed_at ? toLocalDay(r.placed_at) : null)).filter((d): d is string => !!d).sort()
+          const open = rows
+            .filter((r) => r.case && !/avslutat|borttag/i.test(r.case.status ?? ''))
+            .map((r) => r.case!.case_number ?? '')
+            .filter(Boolean)
+          next[brickKey(brick)] = { startDay: days[0] ?? null, openCases: [...new Set(open)] }
+        }
+        setStartByKey(next)
+      })
+      .catch(() => undefined)
     return () => {
       cancelled = true
     }
@@ -311,6 +372,33 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nextStart, today, items, priceByKey, hoursByUnit, infoByUnit, groupView])
 
+  // "Så faktureras det": från utsättningsdagen till dagen före nästa
+  // periodstart (samma formel som glappfakturan), därefter per år enligt
+  // avtalet. Per månad visas för sig. Bara vanliga regler; med en
+  // faktureringsgrupp gäller gruppens takt (texten i radiovalet).
+  const billingView = useMemo(() => {
+    if (included || !nextStart || groupView) return null
+    let gapTotal = 0
+    let from: string | null = null
+    const monthly: { name: string; count: number; perMonth: number }[] = []
+    const open = new Set<string>()
+    for (const { brick } of items) {
+      const p = price(brickKey(brick))
+      if (!(p > 0)) continue
+      const st = startByKey[brickKey(brick)]
+      for (const c of st?.openCases ?? []) open.add(c)
+      const start = st?.startDay ?? today
+      if (!from || start < from) from = start
+      if (brick.model === 'per_month') {
+        monthly.push({ name: brick.stationTypeName, count: brick.count, perMonth: Math.round((p / 12) * 100) / 100 })
+        continue
+      }
+      gapTotal += timelineForProposal({ fromDate: start, startDate: nextStart, perUnitAnnual: p, quantityNow: brick.count, unit: 'station', model: 'per_year' }).totalNow
+    }
+    return { from, to: addDaysIso(nextStart, -1), gapTotal: Math.round(gapTotal * 100) / 100, monthly, openCases: [...open].sort() }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [included, nextStart, groupView, items, priceByKey, startByKey, today])
+
   // Första fakturan för tillägget: gruppens när en grupp är vald
   const firstInvoice = groupView ? (groupView.complete ? groupView.first : null) : nextStart
 
@@ -375,7 +463,28 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
         return
       }
     }
-    onAllDone({ bricks: items.length, stations, annualKr: included ? stationsAnnual + labourIncrease : perYear, mode })
+    // Tillägg utöver avtalet: fakturan från utsättningsdagen skapas direkt,
+    // inte vid nattens planering (avtalskarta 2, etapp 1). Misslyckas det
+    // står beslutet kvar och nattens planering skapar fakturan.
+    let gapInvoices: AddonDecisionSummary['gapInvoices']
+    let gapError: string | undefined
+    if (!included) {
+      try {
+        const r = await ContractInvoiceGenerator.createGapInvoicesNow(prompt.contractId)
+        if (r.createdIds.length > 0) gapInvoices = { invoiceNumbers: r.invoiceNumbers, subtotal: r.subtotal }
+      } catch (err) {
+        gapError = err instanceof Error ? err.message : 'Fakturan kunde inte skapas'
+      }
+    }
+    onAllDone({
+      bricks: items.length,
+      stations,
+      annualKr: included ? stationsAnnual + labourIncrease : perYear,
+      mode,
+      gapInvoices,
+      gapError,
+      openCaseNumbers: billingView?.openCases.length ? billingView.openCases : undefined,
+    })
     onClose()
   }
 
@@ -554,6 +663,58 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
           )}
         </section>
 
+        {/* Så faktureras det: från utsättningen, därefter enligt avtalet */}
+        {billingView && !busyLoading && (
+          <section className="p-3 bg-slate-800/30 border border-slate-700 rounded-xl">
+            <div className="text-xs font-medium text-slate-400 mb-2">Så faktureras det</div>
+            <div className="rounded-lg overflow-hidden border border-slate-700/60">
+              {billingView.gapTotal > 0 && billingView.from && (
+                <div className="flex items-start gap-3 px-3 py-2 bg-[#20c58f]/10 border-l-2 border-[#20c58f]">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-semibold text-slate-100 tabular-nums">
+                      Från {billingView.from} till och med {billingView.to}
+                    </span>
+                    <span className="block text-[11px] text-slate-400">
+                      {billingView.openCases.length > 0
+                        ? `Läggs på ärende ${billingView.openCases.join(', ')} och faktureras när det stängs`
+                        : 'Faktureras direkt när du godkänner'}
+                    </span>
+                  </span>
+                  <span className="text-right shrink-0">
+                    <span className="block text-sm font-bold text-slate-100 tabular-nums">{formatKr(billingView.gapTotal)}</span>
+                    <span className="block text-[11px] text-slate-500">en gång</span>
+                  </span>
+                </div>
+              )}
+              {billingView.monthly.map((m) => (
+                <div key={m.name} className="flex items-start gap-3 px-3 py-2 border-t border-slate-700/60 first:border-t-0">
+                  <span className="flex-1 min-w-0">
+                    <span className="block text-xs font-semibold text-slate-100">
+                      {m.name}, {m.count} st per månad
+                    </span>
+                    <span className="block text-[11px] text-slate-400">Från {billingView.from} på samma faktura till nästa månadsperiod, sedan varje månad</span>
+                  </span>
+                  <span className="text-right shrink-0">
+                    <span className="block text-sm font-bold text-slate-100 tabular-nums">{formatKr(m.perMonth * m.count)}</span>
+                    <span className="block text-[11px] text-slate-500">per månad</span>
+                  </span>
+                </div>
+              ))}
+              <div className="flex items-start gap-3 px-3 py-2 border-t border-slate-700/60">
+                <span className="flex-1 min-w-0">
+                  <span className="block text-xs font-semibold text-slate-100 tabular-nums">Därefter enligt avtal, från {nextStart}</span>
+                  <span className="block text-[11px] text-slate-400">Med årsfakturan för tilläggen, varje avtalsår</span>
+                </span>
+                <span className="text-right shrink-0">
+                  <span className="block text-sm font-bold text-slate-100 tabular-nums">{formatKr(perYear)}</span>
+                  <span className="block text-[11px] text-slate-500">per år</span>
+                </span>
+              </div>
+            </div>
+            <p className="mt-1.5 text-[11px] text-slate-500">Belopp exklusive moms. Perioden räknas från utsättningsdagen, inte från dagen beslutet tas.</p>
+          </section>
+        )}
+
         {/* Hur ska tillägget faktureras? */}
         <fieldset className="p-3 bg-slate-800/30 border border-slate-700 rounded-xl" disabled={saving || (progress?.failedKey != null && progress.done > 0)}>
           <legend className="sr-only">Hur ska tillägget faktureras?</legend>
@@ -567,11 +728,11 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
               <span className="block text-slate-300 mt-0.5">
                 {addonInvoiceCadenceText(groupView?.cadence)}
                 {firstInvoice ? `, första ${formatDateShortSv(firstInvoice)}` : ''}.
-                {firstPeriod && firstPeriod.total > 0 && (
+                {groupView && firstPeriod && firstPeriod.total > 0 && (
                   <>
                     {' '}
                     Nu faktureras <span className="tabular-nums">{formatKr(firstPeriod.total)}</span>
-                    {firstPeriod.months != null ? ` för ${monthsLabel(firstPeriod.months)}` : ''} på etableringsärendet.
+                    {firstPeriod.months != null ? ` för ${monthsLabel(firstPeriod.months)}` : ''}.
                   </>
                 )}
                 {groupView && groupPreviewLoading && (
@@ -653,7 +814,13 @@ export default function AddonDropPrompt({ prompt, onClose, onConfirmBrick, onCon
           {progress?.failedKey ? 'Stäng' : 'Avbryt'}
         </Button>
         <Button variant="primary" size="sm" onClick={() => void confirm()} disabled={!valid || saving} loading={saving}>
-          {saving ? `Sparar ${Math.min(progress!.done + 1, totalSteps)} av ${totalSteps}` : progress?.failedKey ? 'Försök igen' : 'Besluta'}
+          {saving
+            ? `Sparar ${Math.min(progress!.done + 1, totalSteps)} av ${totalSteps}`
+            : progress?.failedKey
+              ? 'Försök igen'
+              : !included && billingView && billingView.gapTotal > 0 && billingView.openCases.length === 0
+                ? 'Godkänn och skapa faktura'
+                : 'Godkänn'}
         </Button>
       </div>
     </div>

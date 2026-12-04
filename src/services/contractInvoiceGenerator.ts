@@ -1341,6 +1341,29 @@ export class ContractInvoiceGenerator {
    * Applicera plan: skapa/uppdatera/radera invoices + invoice_items.
    * 'uncovered' och 'consolidated' rörs aldrig.
    */
+  /**
+   * Glappfakturorna för ett avtal direkt, efter beslut om tilläggsstationer
+   * (avtalskarta 2, etapp 1). Samma plan som Planera fakturor och nattjobbet,
+   * men bara nya glappfakturor skapas: inga andra utkast rörs, inget raderas.
+   * Perioden räknas från utsättningsdagen, så summan blir densamma oavsett när
+   * beslutet tas. Stationer på ett öppet ärende får pro rata på ärendet i
+   * stället (addon_gap_candidates kräver stängt ärende) och ger ingen faktura här.
+   */
+  static async createGapInvoicesNow(contractId: string): Promise<{ createdIds: string[]; invoiceNumbers: string[]; subtotal: number }> {
+    const plan = await this.planForContract(contractId)
+    const gaps = plan.entries.filter((e) => e.kind === 'equipment_gap' && e.action === 'create')
+    if (gaps.length === 0) return { createdIds: [], invoiceNumbers: [], subtotal: 0 }
+    const result = await this.apply({ ...plan, entries: gaps, summary: summarize(gaps) })
+    const createdIds = result.createdIds
+    let invoiceNumbers: string[] = []
+    if (createdIds.length > 0) {
+      const { data } = await supabase.from('invoices').select('invoice_number').in('id', createdIds)
+      invoiceNumbers = ((data ?? []) as { invoice_number: string | null }[]).map((r) => r.invoice_number ?? '').filter(Boolean)
+    }
+    const subtotal = gaps.reduce((s, e) => s + (e.planned?.subtotal ?? 0), 0)
+    return { createdIds, invoiceNumbers, subtotal }
+  }
+
   static async apply(plan: BillingPlan, opts: { protectHandEdited?: boolean } = {}): Promise<ApplyResult> {
     const customer = await this.loadCustomer(plan.customerId)
 
