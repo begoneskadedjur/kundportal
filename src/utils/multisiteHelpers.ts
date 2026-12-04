@@ -208,9 +208,25 @@ export interface SiteContactFields {
   billing_reference?: string | null
 }
 
+/**
+ * Avtalsdelens uppgifter som kan ärvas till enheterna i delen (Avtalskarta 2).
+ * Delens invoice_reference motsvarar enhetens billing_reference.
+ */
+export interface PartContactFields {
+  contact_person?: string | null
+  contact_phone?: string | null
+  contact_email?: string | null
+  invoice_reference?: string | null
+}
+
+/** Varifrån ett kontaktfält kom: enhetens eget, avtalsdelen eller huvudkontoret. */
+export type SiteContactSource = 'enhet' | 'del' | 'kund'
+
 export interface ResolvedSiteContact extends SiteContactFields {
-  /** Fälten som saknades på enheten och därför hämtades från huvudkontoret. */
+  /** Fälten som saknades på enheten och därför hämtades från delen eller huvudkontoret. */
   inheritedFields: (keyof SiteContactFields)[]
+  /** Källa per fält som fick ett värde. Fält utan värde saknas. */
+  sources: Partial<Record<keyof SiteContactFields, SiteContactSource>>
 }
 
 /**
@@ -224,10 +240,14 @@ export interface ResolvedSiteContact extends SiteContactFields {
  *
  * Synkron eftersom både enheten och huvudkontoret redan finns i minnet när
  * ärendet skapas. Samma mönster som inheritOrgNr ovan.
+ *
+ * Avtalskarta 2: en valfri avtalsdel ligger mellan enheten och huvudkontoret
+ * (enhet → del → kund). Utan del är resultatet detsamma som tidigare.
  */
 export function resolveSiteContact(
   site: SiteContactFields,
-  parent?: SiteContactFields | null
+  parent?: SiteContactFields | null,
+  part?: PartContactFields | null
 ): ResolvedSiteContact {
   const keys: (keyof SiteContactFields)[] = [
     'contact_person',
@@ -239,16 +259,43 @@ export function resolveSiteContact(
     'billing_reference',
   ]
 
-  const out: ResolvedSiteContact = { inheritedFields: [] }
+  const partValue = (key: keyof SiteContactFields): string | null => {
+    if (!part) return null
+    switch (key) {
+      case 'contact_person':
+        return part.contact_person || null
+      case 'contact_phone':
+        return part.contact_phone || null
+      case 'contact_email':
+        return part.contact_email || null
+      case 'billing_reference':
+        return part.invoice_reference || null
+      default:
+        return null
+    }
+  }
+
+  const out: ResolvedSiteContact = { inheritedFields: [], sources: {} }
   for (const key of keys) {
     const own = site[key]
     if (own) {
       out[key] = own
+      out.sources[key] = 'enhet'
+      continue
+    }
+    const fromPart = partValue(key)
+    if (fromPart) {
+      out[key] = fromPart
+      out.sources[key] = 'del'
+      out.inheritedFields.push(key)
       continue
     }
     const inherited = parent?.[key] ?? null
     out[key] = inherited
-    if (inherited) out.inheritedFields.push(key)
+    if (inherited) {
+      out.inheritedFields.push(key)
+      out.sources[key] = 'kund'
+    }
   }
   return out
 }

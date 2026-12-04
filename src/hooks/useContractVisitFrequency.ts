@@ -5,10 +5,12 @@
 //
 // Avtalet löses med samma prioritet som resten av systemet
 // (contractResolver: eget avtal → contract_sites-täckning → HK:s covers_all_sites).
+// Takten följer enhet → avtalsdel → avtal.
 
 import { useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import { resolveContractForCustomer } from '../services/contractResolver'
+import { ContractPartsService } from '../services/contractPartsService'
 import type { RecurringFrequency } from '../types/recurringSchedule'
 
 export interface ContractVisitFrequency {
@@ -42,8 +44,22 @@ export function useContractVisitFrequency(
           if (!cancelled) setData(EMPTY)
           return
         }
-        // Enhetens egen takt i § 3 (contract_sites) vinner över avtalets förval:
-        // samma avtal kan omfatta enheter med olika frekvens.
+        // Ordning enhet → del → avtal (Avtalskarta 2). Läses via RPC
+        // contract_unit_effective eftersom tekniker saknar läsrätt på contracts.
+        const effective = await ContractPartsService.effectiveForUnit(customerId, contractId).catch((err) => {
+          console.warn('Kunde inte läsa enhetens takt via RPC, läser tabellerna:', err)
+          return null
+        })
+        if (cancelled) return
+        if (effective) {
+          setData({
+            frequency: (effective.visit_frequency?.value as RecurringFrequency | null) ?? null,
+            visitsPerYear: effective.visit_frequency?.visits_per_year ?? null,
+            contractId,
+          })
+          return
+        }
+        // Reserv: enhetens egen takt i § 3 (contract_sites) vinner över avtalets förval.
         const [{ data: contract }, { data: site }] = await Promise.all([
           supabase.from('contracts').select('visit_frequency, visits_per_year').eq('id', contractId).maybeSingle(),
           supabase

@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.144.0',
+    date: '2026-12-05',
+    title: 'Grunden för avtalsdelar',
+    items: [
+      { kind: 'nyhet', text: 'Grunden för avtalsdelar: ett avtal kan delas upp i delar med eget pris, egen takt, egen prislista och egen referens och kontakt. Enheter utan del ligger på avrop. Ingenting ändras för befintliga avtal.' },
+      { kind: 'andring', text: 'Ärenden får avtalets del från enheten, oavsett hur ärendet skapas.' },
+      { kind: 'andring', text: 'Skapa ärende visar delen och vad som ingår i avtalet under avtalsvalet när enheten ligger i en del, och referens och kontakt ärvs från delen före huvudkontoret.' },
+    ],
+  },
+  {
     version: '3.143.0',
     date: '2026-12-04',
     title: 'Nya tilläggsstationer: tydlig notis och faktura direkt',

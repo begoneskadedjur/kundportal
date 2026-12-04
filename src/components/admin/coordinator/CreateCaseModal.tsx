@@ -25,6 +25,9 @@ import { resolveContractCandidates } from '../../../services/contractResolver';
 import type { ContractCandidateInfo } from '../../../services/contractResolver';
 import ContractCandidateSelector from '../../shared/ContractCandidateSelector';
 import { resolveSiteContact } from '../../../utils/multisiteHelpers';
+import { ContractPartsService } from '../../../services/contractPartsService';
+import { ContractCoverageService } from '../../../services/contractCoverageService';
+import type { ContractPart } from '../../../types/contractParts';
 
 import Modal from '../../ui/Modal';
 import Button from '../../ui/Button';
@@ -168,6 +171,10 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
   // får aldrig sparas till cases.contract_id — vi filtrerar bort dem vid insert.
   const [contractCandidates, setContractCandidates] = useState<ContractCandidateInfo[]>([]);
   const [selectedContractId, setSelectedContractId] = useState<string | null>(null);
+  // Avtalskarta 2: avtalsdelen som vald enhet ligger i (null = avrop eller
+  // ingen del) och tjänsterna som ingår i avtalets premie, för raden under avtalsvalet.
+  const [selectedPart, setSelectedPart] = useState<{ unitId: string; part: ContractPart } | null>(null);
+  const [coveredServiceNames, setCoveredServiceNames] = useState<string[]>([]);
   const [multisiteRoles, setMultisiteRoles] = useState<any[]>([]);
   const [timeSlotDuration, setTimeSlotDuration] = useState(60);
   const [loading, setLoading] = useState(false);
@@ -635,7 +642,8 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         // Enhetens egna uppgifter går först, huvudkontoret fyller bara luckor.
         // 16 av 65 enheter saknar egen adress, så arvet behövs — men det ska
         // synas i gränssnittet när det sker.
-        const resolved = resolveSiteContact(site, customer);
+        const sitePart = selectedPart?.unitId === selectedSiteId ? selectedPart.part : null;
+        const resolved = resolveSiteContact(site, customer, sitePart);
         addressInherited = resolved.inheritedFields.includes('contact_address');
 
         // VIKTIGT: Använd SITE som bas, inte customer
@@ -728,7 +736,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         });
       }
     }
-  }, [selectedContractCustomer, selectedSiteId, contractCustomers, multisiteRoles, caseType]);
+  }, [selectedContractCustomer, selectedSiteId, contractCustomers, multisiteRoles, caseType, selectedPart]);
 
   // Hämtar de avtal som täcker vald kund eller enhet. Enheten går först —
   // avtalet hänger normalt på siten för multisite-kunder.
@@ -761,6 +769,49 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
       });
     return () => { cancelled = true; };
   }, [selectedContractCustomer, selectedSiteId]);
+
+  // Avtalskarta 2: delen som enheten ligger i inom valt avtal, och vad som
+  // ingår i avtalets premie (§ 4). Inga delar = inget visas och inget ändras.
+  useEffect(() => {
+    const unitId = selectedSiteId || selectedContractCustomer;
+    const contractId = selectedContractId && !selectedContractId.startsWith('synth-') ? selectedContractId : null;
+    if (!unitId || !contractId) {
+      setSelectedPart(null);
+      setCoveredServiceNames([]);
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      const part = await ContractPartsService.partForUnit(unitId, contractId);
+      if (cancelled) return;
+      setSelectedPart(part ? { unitId, part } : null);
+      if (!part) {
+        setCoveredServiceNames([]);
+        return;
+      }
+      try {
+        const coverage = await ContractCoverageService.forContract(contractId);
+        const ids = [...coverage.coveredServiceIds];
+        if (ids.length === 0) {
+          if (!cancelled) setCoveredServiceNames([]);
+          return;
+        }
+        const { data } = await supabase.from('services').select('id, name').in('id', ids);
+        if (!cancelled) {
+          setCoveredServiceNames(
+            ((data ?? []) as { id: string; name: string | null }[])
+              .map(r => r.name ?? '')
+              .filter(Boolean)
+              .sort((a, b) => a.localeCompare(b, 'sv'))
+          );
+        }
+      } catch (err) {
+        console.warn('Kunde inte hämta vad som ingår i avtalet:', err);
+        if (!cancelled) setCoveredServiceNames([]);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [selectedContractCustomer, selectedSiteId, selectedContractId]);
 
   // Click-outside och Escape för kundselektor-dropdown
   useEffect(() => {
@@ -1191,7 +1242,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
       : null;
     const contactFallback =
       submitSite && caseType !== 'rondering' && caseType !== 'egenkontroll'
-        ? resolveSiteContact(submitSite, customer)
+        ? resolveSiteContact(submitSite, customer, selectedPart?.unitId === submitSite.id ? selectedPart?.part ?? null : null)
         : customer;
 
     // Ärendemärkning: obligatoriska fält per kundinställning
@@ -1221,6 +1272,13 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
       const persistedContractId = selectedContractId && !selectedContractId.startsWith('synth-')
         ? selectedContractId
         : null;
+      // Avtalskarta 2: ärendets del när enheten ligger i en del av valt avtal.
+      // Utan del sparas ingenting här (triggern fyller i från enheten).
+      const partFieldsFor = (unitId: string | null | undefined) =>
+        selectedPart && persistedContractId && unitId &&
+        selectedPart.unitId === unitId && selectedPart.part.contract_id === persistedContractId
+          ? { contract_part_id: selectedPart.part.id }
+          : {};
 
       if (caseType === 'inspection') {
         // Hantera stationskontroll-ärenden
@@ -1240,6 +1298,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const caseData = {
           customer_id: actualCustomerId!,
           contract_id: persistedContractId,
+          ...partFieldsFor(actualCustomerId),
           site_id: customer?.is_multisite ? selectedSiteId : null,
           title: caseNumber,
           description: formData.description || 'Schemalagd stationskontroll',
@@ -1344,6 +1403,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const { data: createdEstablishment, error } = await supabase.from('cases').insert([{
           customer_id: actualCustomerId!,
           contract_id: persistedContractId ?? null,
+          ...partFieldsFor(actualCustomerId),
           site_id: customer?.is_multisite ? selectedSiteId : null,
           title: caseNumber,
           description: formData.description || null,
@@ -1391,6 +1451,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
           customer_id: regionCustomerId,
           site_id: regionCustomerId,
           contract_id: persistedContractId,
+          ...partFieldsFor(regionCustomerId),
           title: caseNumber,
           description: formData.description || null,
           status: 'Bokad',
@@ -1422,6 +1483,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
           customer_id: regionCustomerId,
           site_id: regionCustomerId,
           contract_id: persistedContractId,
+          ...partFieldsFor(regionCustomerId),
           title: caseNumber,
           description: formData.description || null,
           status: 'Bokad',
@@ -1461,6 +1523,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const caseData = {
           customer_id: actualCustomerId, // Använd rätt customer_id (site eller huvudkund)
           contract_id: persistedContractId,
+          ...partFieldsFor(actualCustomerId),
           site_id: customer?.is_multisite ? selectedSiteId : null,
           title: caseNumber,
           description: formData.description || '',
@@ -2072,6 +2135,18 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
                   value={selectedContractId}
                   onChange={setSelectedContractId}
                 />
+              )}
+
+              {/* Avtalskarta 2: delen som enheten ligger i och vad som ingår i avtalet */}
+              {selectedPart && (caseType === 'contract' || caseType === 'inspection' || caseType === 'establishment') && (
+                <p className="text-xs text-slate-400 -mt-1">
+                  <span className="text-slate-200">
+                    {[selectedPart.part.position ? `Pos. ${selectedPart.part.position}` : null, selectedPart.part.name]
+                      .filter(Boolean)
+                      .join(' ')}
+                  </span>
+                  {coveredServiceNames.length > 0 && <> · ingår: {coveredServiceNames.join(', ')}</>}
+                </p>
               )}
 
               {/* Offertinnehåll (visas om ärendet har Oneflow-koppling) */}

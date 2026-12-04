@@ -8,6 +8,7 @@
 
 import { supabase } from '../lib/supabase'
 import { isLiveContract, todayKey } from '../utils/contractLifecycle'
+import { ContractPartsService } from './contractPartsService'
 import {
   PriceList,
   CreatePriceListInput,
@@ -282,7 +283,7 @@ export class PriceListService {
   static async getEffectiveServicePrice(
     serviceId: string,
     customerId?: string | null
-  ): Promise<{ price: number; source: 'contract_list' | 'customer_list' | 'default' } | null> {
+  ): Promise<{ price: number; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
     // 0. Avtalets prislista (avtal som bor på/täcker kundraden)
     if (customerId) {
       const contractListId = await this.resolveContractPriceListId(customerId)
@@ -295,6 +296,23 @@ export class PriceListService {
           .maybeSingle()
 
         if (priceItem) return { price: priceItem.custom_price, source: 'contract_list' }
+      }
+    }
+
+    // 0b. Avtalsdelens prislista (Avtalskarta 2), samma plats som i SQL-uppslaget
+    // addon_service_price: efter avtalets lista, före kundens. Bara när enheten
+    // ligger i en del som har en egen prislista.
+    if (customerId) {
+      const partListId = await this.resolvePartPriceListId(customerId)
+      if (partListId) {
+        const { data: priceItem } = await supabase
+          .from('price_list_items')
+          .select('custom_price')
+          .eq('price_list_id', partListId)
+          .eq('service_id', serviceId)
+          .maybeSingle()
+
+        if (priceItem) return { price: priceItem.custom_price, source: 'part_list' }
       }
     }
 
@@ -332,6 +350,26 @@ export class PriceListService {
     }
 
     return null
+  }
+
+  /**
+   * Prislistan på avtalsdelen som enheten ligger i. Null när enheten inte
+   * ligger i någon del (avrop, inget avtal) eller delen saknar prislista.
+   */
+  static async resolvePartPriceListId(customerId: string, contractId?: string | null): Promise<string | null> {
+    try {
+      const partId = await ContractPartsService.partIdForUnit(customerId, contractId)
+      if (!partId) return null
+      const { data } = await supabase
+        .from('contract_parts')
+        .select('price_list_id')
+        .eq('id', partId)
+        .maybeSingle()
+      return (data as { price_list_id?: string | null } | null)?.price_list_id ?? null
+    } catch (err) {
+      console.warn('[PriceListService] kunde inte läsa delens prislista:', err)
+      return null
+    }
   }
 
   /**

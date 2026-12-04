@@ -179,7 +179,7 @@ export class CaseBillingService {
   static async getEffectiveServicePrice(
     serviceId: string,
     customerId?: string | null
-  ): Promise<{ price: number; source: 'contract_list' | 'customer_list' | 'default' } | null> {
+  ): Promise<{ price: number; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
     return PriceListService.getEffectiveServicePrice(serviceId, customerId)
   }
 
