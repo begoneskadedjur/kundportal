@@ -38,9 +38,11 @@ import {
   consolidatedInvoiceMarking,
   contractSourcesFromRows,
   CONTRACT_SOURCE_ITEM_COLUMNS,
+  CONTRACT_SOURCE_PART_COLUMNS,
   periodLabel,
   premiumLabel,
   toInvoiceItemRows,
+  type ContractPartSource,
   type ContractSourceItemRow,
   type ContractSourceLedgerRow,
   type ContractSourceStepRow,
@@ -1174,7 +1176,7 @@ export class ContractInvoiceGenerator {
     } catch (err) {
       console.warn('[ContractInvoiceGenerator] Antalssynk av tilläggsstationer misslyckades:', err)
     }
-    const [{ data: contract }, { data: steps }, { data: items }, { data: ledgerRows }] = await Promise.all([
+    const [{ data: contract }, { data: steps }, { data: items }, { data: ledgerRows }, { data: parts }] = await Promise.all([
       supabase
         .from('contracts')
         .select(`label, contract_type, display_name, invoice_reference, diary_number, ${INDEX_CONTRACT_COLUMNS}`)
@@ -1189,6 +1191,8 @@ export class ContractInvoiceGenerator {
         .eq('item_type', 'service')
         .neq('status', 'cancelled'),
       supabase.rpc('contract_addon_ledger', { p_contract_id: contractId }),
+      // Avtalets delar (Avtalskarta 2): en premierad per del
+      supabase.from('contract_parts').select(CONTRACT_SOURCE_PART_COLUMNS).eq('contract_id', contractId),
     ])
     // Prisjustering (2026-12-01): årets automatiska indexsteg räknas in i
     // minnet om det ska läggas in men inte finns än. Förhandsvisningen visar
@@ -1223,7 +1227,7 @@ export class ContractInvoiceGenerator {
       stepRows as ContractSourceStepRow[],
       itemRows,
       (ledgerRows ?? []) as ContractSourceLedgerRow[],
-      { addonIndexDays, addonUplifts }
+      { addonIndexDays, addonUplifts, parts: (parts ?? []) as ContractPartSource[] }
     )
     return {
       ...sources,

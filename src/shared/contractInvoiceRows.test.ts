@@ -140,3 +140,51 @@ describe('premiumLabel', () => {
     expect(premiumLabel({ periodStart: '2026-11-04', periodEnd: '2027-02-28' })).toBe('Premie')
   })
 })
+
+describe('Avtalskarta 2: en premierad per avtalsdel', () => {
+  const premium = { ...period, amount: 10000, annualInForce: 10000 }
+  const third = 1 / 3
+  const premiumItems = [
+    item('bar', { display_name: 'Skadedjursavtal generell', is_premium_carrier: true }),
+    item('a', { display_name: 'Skadedjursavtal generell, Pos. 6', is_premium_carrier: false, premium_share: third }),
+    item('b', { display_name: 'Skadedjursavtal generell, Pos. 7', is_premium_carrier: false, premium_share: third }),
+  ]
+  const base = { premiumItems, equipment: [], additionNotes: [], label: 'Reningsverk', diaryNumber: 'GNU 2026/60' }
+  const parts = [
+    { id: 'p9', position: '9', name: 'Reningsverk', carrier_item_id: 'bar', sort_order: 3 },
+    { id: 'p7', position: '7', name: 'Kraftvärmeverket', carrier_item_id: 'b', sort_order: 2 },
+    { id: 'p6', position: '6', name: 'Avfallsanläggning', carrier_item_id: 'a', sort_order: 1 },
+  ]
+
+  it('tre delar ger tre rader i delarnas ordning med rätt text', () => {
+    const rows = buildContractInvoiceRows('c1', { ...base, parts }, premium)
+    expect(rows.map((r) => r.article_name)).toEqual([
+      'Årspremie Pos. 6 Avfallsanläggning, 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)',
+      'Årspremie Pos. 7 Kraftvärmeverket, 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)',
+      'Årspremie Pos. 9 Reningsverk, 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)',
+    ])
+    expect(rows.map((r) => r.line_kind)).toEqual(['premium', 'premium', 'premium'])
+    expect(rows.map((r) => r.case_billing_item_id)).toEqual(['a', 'b', 'bar'])
+  })
+
+  it('beloppen summerar till premien, öresavrundningen mot bärande raden', () => {
+    const rows = buildContractInvoiceRows('c1', { ...base, parts }, premium)
+    expect(rows.map((r) => r.total_price)).toEqual([3333.33, 3333.33, 3333.34])
+    expect(invoiceTotals(rows).subtotal).toBe(10000)
+  })
+
+  it('del utan position: ingen "Pos." i texten', () => {
+    const rows = buildContractInvoiceRows('c1', { ...base, parts: [{ ...parts[0], position: null }, parts[1], parts[2]] }, premium)
+    expect(rows[2].article_name).toBe('Årspremie Reningsverk, 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)')
+  })
+
+  it('avtal utan delar: samma rader som förut', () => {
+    const rows = buildContractInvoiceRows('c1', base, premium)
+    expect(buildContractInvoiceRows('c1', { ...base, parts: [] }, premium)).toEqual(rows)
+    expect(rows.map((r) => [r.article_name, r.total_price])).toEqual([
+      ['Årspremie Reningsverk, 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)', 3333.33],
+      ['Skadedjursavtal generell, Pos. 6, andel av årspremien 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)', 3333.33],
+      ['Skadedjursavtal generell, Pos. 7, andel av årspremien 2026-10-01 t.o.m. 2027-09-30 (GNU 2026/60)', 3333.34],
+    ])
+  })
+})

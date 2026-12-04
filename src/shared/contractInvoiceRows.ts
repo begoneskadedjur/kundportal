@@ -100,6 +100,45 @@ export interface ContractRowSources {
   addonIndexNotes?: Array<{ effective_from: string; text: string }>
   label: string | null
   diaryNumber: string | null
+  /**
+   * Avtalets delar (Avtalskarta 2, contract_parts). En del vars
+   * carrier_item_id pekar på en § 4-rad ger premieraden texten
+   * "Årspremie Pos. N Namn, period". Saknas eller tom = rader som förut.
+   */
+  parts?: ContractPartSource[]
+}
+
+/** En avtalsdel som radbyggaren läser (contract_parts) */
+export interface ContractPartSource {
+  id: string
+  position: string | null
+  name: string
+  carrier_item_id: string | null
+  sort_order: number | null
+}
+
+/** Kolumnerna på contract_parts som källorna läser */
+export const CONTRACT_SOURCE_PART_COLUMNS = 'id, position, name, carrier_item_id, sort_order'
+
+/** Delarnas ordning: sort_order, sedan position (numeriskt där det går), sedan namn */
+function comparePartOrder(a: ContractPartSource, b: ContractPartSource): number {
+  const sa = a.sort_order ?? Number.MAX_SAFE_INTEGER
+  const sb = b.sort_order ?? Number.MAX_SAFE_INTEGER
+  if (sa !== sb) return sa - sb
+  const pa = (a.position ?? '').trim()
+  const pb = (b.position ?? '').trim()
+  if (pa !== pb) {
+    if (!pa) return 1
+    if (!pb) return -1
+    return pa.localeCompare(pb, 'sv', { numeric: true })
+  }
+  return a.name.localeCompare(b.name, 'sv')
+}
+
+/** Delens premierad: "Årspremie Pos. 9 Reningsverk, period (diarienr)" */
+function partPremiumRowName(part: ContractPartSource, planned: PlannedPeriod, period: string, diary: string): string {
+  const pos = (part.position ?? '').trim()
+  return `${premiumLabel(planned)} ${pos ? `Pos. ${pos} ` : ''}${part.name.trim()}, ${period}${diary}`
 }
 
 // ------- Källor -------
@@ -198,6 +237,8 @@ export function contractSourcesFromRows(
      * prissätts med priset före uppräkningen (EquipmentLine.price_history).
      */
     addonUplifts?: ReadonlyArray<AddonUpliftRow>
+    /** Avtalets delar (contract_parts). Tom eller saknas = inga delar. */
+    parts?: ReadonlyArray<ContractPartSource>
   } = {}
 ): ContractSourcesData {
   // Stationerna bakom varje § 6-rad (enhet + stationstyp), fryses på fakturaraden
@@ -269,6 +310,8 @@ export function contractSourcesFromRows(
     snapIndexSteps: contract?.billing_anchor_mode === 'start_day' && !!contract?.contract_start_date,
     exactStartDate: contract?.billing_anchor_mode === 'start_day' && contract?.contract_start_date ? contract.contract_start_date.slice(0, 10) : null,
     label: contractRowLabel(contract),
+    // Bara när avtalet har delar: dumparna för övriga avtal är oförändrade
+    ...(opts.parts && opts.parts.length > 0 ? { parts: [...opts.parts] } : {}),
     invoiceReference: contract?.invoice_reference ?? null,
     diaryNumber: contract?.diary_number ?? null,
   }
@@ -380,13 +423,27 @@ export function buildContractInvoiceRows(contractId: string, sources: ContractRo
       total_price: it.total_price,
     }))
   )
-  const order = [...sources.premiumItems]
+  // Delarna (Avtalskarta 2): § 4-raden som bär en dels andel får delens namn
+  const partByItem = new Map<string, ContractPartSource>()
+  for (const part of sources.parts ?? []) {
+    if (part.carrier_item_id && !partByItem.has(part.carrier_item_id)) partByItem.set(part.carrier_item_id, part)
+  }
+  const hasParts = sources.premiumItems.some((it) => partByItem.has(it.case_billing_item_id))
+  let order = [...sources.premiumItems]
     .sort((a, b) => Number(!!b.is_premium_carrier) - Number(!!a.is_premium_carrier))
     .map((it) => it.case_billing_item_id)
+  // Med delar: öresavrundningen mot bärande raden (sist i fördelningen) och
+  // raderna i delarnas ordning, övriga § 4-rader efter i samma ordning som förut
+  let allocationOrder = order
+  if (hasParts) {
+    allocationOrder = [...order.filter((id) => id !== shareResult.carrierId), ...order.filter((id) => id === shareResult.carrierId)]
+    const partIds = order.filter((id) => partByItem.has(id)).sort((a, b) => comparePartOrder(partByItem.get(a)!, partByItem.get(b)!))
+    order = [...partIds, ...order.filter((id) => !partByItem.has(id))]
+  }
   const anyShare = order.some((id) => (shareResult.shares.get(id) ?? 0) > 0)
 
   if (sources.premiumItems.length > 0 && anyShare && planned.amount > 0) {
-    const amounts = allocateByShares(planned.amount, order, shareResult.shares)
+    const amounts = allocateByShares(planned.amount, allocationOrder, shareResult.shares)
     for (const id of order) {
       const it = sources.premiumItems.find((x) => x.case_billing_item_id === id)!
       const total = amounts.get(id) ?? 0
@@ -416,7 +473,9 @@ export function buildContractInvoiceRows(contractId: string, sources: ContractRo
         case_billing_item_id: it.case_billing_item_id,
         article_id: null,
         article_code: it.display_code,
-        article_name: isCarrier
+        article_name: partByItem.has(id)
+          ? partPremiumRowName(partByItem.get(id)!, planned, period, diary)
+          : isCarrier
           ? `${premiumLabel(planned)} ${sources.label ?? it.display_name}, ${period}${diary}`
           : `${it.display_name}, andel av ${premiumLabel(planned).toLowerCase()}n ${period}${diary}`,
         quantity,

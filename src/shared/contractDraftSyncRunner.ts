@@ -37,10 +37,12 @@ import {
   buildContractInvoiceRows,
   contractSourcesFromRows,
   CONTRACT_SOURCE_ITEM_COLUMNS,
+  CONTRACT_SOURCE_PART_COLUMNS,
   CONTRACT_SOURCE_STEP_COLUMNS,
   invoiceTotals,
   toInvoiceItemRows,
   type ContractSourceItemRow,
+  type ContractPartSource,
   type ContractSourceLedgerRow,
   type ContractSourcesData,
   type ContractSourceStepRow,
@@ -81,6 +83,8 @@ export interface DraftSourcesRaw {
   steps: ContractSourceStepRow[]
   items: ContractSourceItemRow[]
   ledger: ContractSourceLedgerRow[]
+  /** Avtalets delar (contract_parts). Saknas eller tom = inga delar. */
+  parts?: ContractPartSource[]
 }
 
 /** Ett automatiskt indexsteg i minnet (torrkörning, förhandsvisning): steget plus uppräkningen av tilläggen. */
@@ -139,7 +143,7 @@ const PAGE = 1000
 
 /** Läser trappan, § 4- och § 6-raderna och tilläggsstationerna (läser bara). */
 export async function loadDraftSourcesRaw(sb: AnyClient, contractId: string): Promise<DraftSourcesRaw> {
-  const [{ data: steps, error: e1 }, { data: items, error: e2 }, { data: ledger, error: e3 }] = await Promise.all([
+  const [{ data: steps, error: e1 }, { data: items, error: e2 }, { data: ledger, error: e3 }, { data: parts, error: e4 }] = await Promise.all([
     sb.from('contract_premium_events').select(CONTRACT_SOURCE_STEP_COLUMNS).eq('contract_id', contractId),
     sb
       .from('case_billing_items')
@@ -149,14 +153,17 @@ export async function loadDraftSourcesRaw(sb: AnyClient, contractId: string): Pr
       .eq('item_type', 'service')
       .neq('status', 'cancelled'),
     sb.rpc('contract_addon_ledger', { p_contract_id: contractId }),
+    sb.from('contract_parts').select(CONTRACT_SOURCE_PART_COLUMNS).eq('contract_id', contractId),
   ])
   if (e1) throw new Error(`Kunde inte läsa premietrappan: ${e1.message}`)
   if (e2) throw new Error(`Kunde inte läsa avtalsraderna: ${e2.message}`)
   if (e3) throw new Error(`Kunde inte läsa tilläggsstationerna: ${e3.message}`)
+  if (e4) throw new Error(`Kunde inte läsa avtalets delar: ${e4.message}`)
   return {
     steps: (steps ?? []) as ContractSourceStepRow[],
     items: (items ?? []) as unknown as ContractSourceItemRow[],
     ledger: (ledger ?? []) as ContractSourceLedgerRow[],
+    parts: (parts ?? []) as ContractPartSource[],
   }
 }
 
@@ -322,7 +329,7 @@ export async function buildDraftContext(sb: AnyClient, contract: SyncContractRow
   const nowUplifts = [...uplifts, ...(useVirtual ? virtualUpliftRows(raw.items, v!.percent, v!.effective_from) : [])]
   const days = addonUpliftDays(nowUplifts)
   const toSources = (steps: ContractSourceStepRow[], items: ContractSourceItemRow[], addonDays: string[], addonUplifts: AddonUpliftRow[] = []): Sources => ({
-    ...contractSourcesFromRows(contract.id, contract, steps, items, raw.ledger, { addonIndexDays: addonDays, addonUplifts }),
+    ...contractSourcesFromRows(contract.id, contract, steps, items, raw.ledger, { addonIndexDays: addonDays, addonUplifts, parts: raw.parts }),
     equipmentInvoiceMode: 'separate',
   })
   const isV2 = isAddonRulesV2(contract)

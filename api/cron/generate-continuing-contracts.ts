@@ -95,10 +95,12 @@ import {
   consolidatedInvoiceMarking,
   contractSourcesFromRows,
   CONTRACT_SOURCE_ITEM_COLUMNS,
+  CONTRACT_SOURCE_PART_COLUMNS,
   CONTRACT_SOURCE_STEP_COLUMNS,
   invoiceTotals,
   premiumLabel,
   toInvoiceItemRows,
+  type ContractPartSource,
   type ContractSourceItemRow,
   type ContractSourceLedgerRow,
   type ContractSourceStepRow,
@@ -282,7 +284,7 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
       console.warn('Antalssynk av tilläggsstationer misslyckades:', err)
     }
   }
-  const [{ data: steps }, { data: items }, { data: ledger }] = await Promise.all([
+  const [{ data: steps }, { data: items }, { data: ledger }, { data: parts }] = await Promise.all([
     supabase.from('contract_premium_events').select(CONTRACT_SOURCE_STEP_COLUMNS).eq('contract_id', contract.id),
     supabase
       .from('case_billing_items')
@@ -292,6 +294,7 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
       .eq('item_type', 'service')
       .neq('status', 'cancelled'),
     supabase.rpc('contract_addon_ledger', { p_contract_id: contract.id }),
+    supabase.from('contract_parts').select(CONTRACT_SOURCE_PART_COLUMNS).eq('contract_id', contract.id),
   ])
   // Körningens automatiska indexsteg: i torrkörning finns det inte i
   // databasen och läggs till i minnet; trappan före steget sparas för
@@ -299,7 +302,8 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
   const stepRows = (steps ?? []) as ContractSourceStepRow[]
   const itemRows = (items ?? []) as unknown as ContractSourceItemRow[]
   const ledgerRows = (ledger ?? []) as ContractSourceLedgerRow[]
-  const raw: DraftSourcesRaw = { steps: stepRows, items: itemRows, ledger: ledgerRows }
+  const partRows = (parts ?? []) as ContractPartSource[]
+  const raw: DraftSourcesRaw = { steps: stepRows, items: itemRows, ledger: ledgerRows, parts: partRows }
   ctx.syncRaw?.set(contract.id, raw)
   // Körningens automatiska indexsteg i minnet (torrkörning: finns inte i
   // databasen). Steget och uppräkningen av tilläggen räknas då i minnet, som
@@ -313,7 +317,7 @@ async function loadSources(ctx: RunCtx, contract: ContractRow): Promise<Sources>
   const addonUplifts = [...(ctx.uplifts?.get(contract.id) ?? []), ...(virtual ? virtualUpliftRows(itemRows, idx!.percent, idx!.effective_from) : [])]
   const addonIndexDays = addonUpliftDays(addonUplifts)
   return {
-    ...contractSourcesFromRows(contract.id, contract, withSteps, withItems, ledgerRows, { addonIndexDays, addonUplifts }),
+    ...contractSourcesFromRows(contract.id, contract, withSteps, withItems, ledgerRows, { addonIndexDays, addonUplifts, parts: partRows }),
     // Tillägg ligger bredvid avtalet och faktureras ALLTID på en egen faktura
     // i samband med årsfakturan (beslut 2026-09-30). customers.addon_invoice_mode
     // läses inte längre, kolumnen finns kvar som historik.

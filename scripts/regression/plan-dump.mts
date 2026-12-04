@@ -43,7 +43,13 @@ import {
   type PlanningContract,
   type PremiumStep,
 } from '../../src/shared/contractPlanner.ts'
-import { buildContractInvoiceRows, contractSourcesFromRows, type ContractSourcesData } from '../../src/shared/contractInvoiceRows.ts'
+import {
+  buildContractInvoiceRows,
+  contractSourcesFromRows,
+  CONTRACT_SOURCE_PART_COLUMNS,
+  type ContractPartSource,
+  type ContractSourcesData,
+} from '../../src/shared/contractInvoiceRows.ts'
 import {
   buildContractDiff,
   consolidationGroupKey,
@@ -251,7 +257,12 @@ const contractIds = contracts.map((c) => c.id).sort(byStr)
 
 const steps: StepRow[] = []
 const items: BillingItem[] = []
+// Avtalets delar (Avtalskarta 2): en premierad per del
+const parts: Array<ContractPartSource & { contract_id: string }> = []
 for (const ids of chunks(contractIds, 100)) {
+  parts.push(
+    ...(await selectAll<ContractPartSource & { contract_id: string }>('contract_parts', `contract_id, ${CONTRACT_SOURCE_PART_COLUMNS}`, (q) => q.in('contract_id', ids)))
+  )
   steps.push(
     ...(await selectAll<StepRow>('contract_premium_events', 'id, contract_id, effective_from, annual_value, event_type, note', (q) =>
       q.in('contract_id', ids)
@@ -320,6 +331,8 @@ const itemsByContract = new Map<string, BillingItem[]>()
 for (const it of items) itemsByContract.set(it.case_id, [...(itemsByContract.get(it.case_id) ?? []), it])
 
 const contractById = new Map(contracts.map((c) => [c.id, c]))
+const partsByContract = new Map<string, ContractPartSource[]>()
+for (const { contract_id, ...part } of parts) partsByContract.set(contract_id, [...(partsByContract.get(contract_id) ?? []), part])
 
 function sourcesFor(contractId: string): Sources {
   const st = (stepsByContract.get(contractId) ?? []).slice().sort((a, b) => byStr(a.effective_from, b.effective_from) || byStr(String(a.annual_value), String(b.annual_value)))
@@ -362,7 +375,9 @@ function sourcesFor(contractId: string): Sources {
         billing_start_date: r.billing_start_date ?? null,
         station_ids: r.site_customer_id ? (stationIdsByRow.get(`${r.site_customer_id}|${r.station_type_id ?? ''}`) ?? null) : null,
       })),
-    rowSources: contractSourcesFromRows(contractId, contractById.get(contractId), st, rows, ledgerByContract.get(contractId) ?? []),
+    rowSources: contractSourcesFromRows(contractId, contractById.get(contractId), st, rows, ledgerByContract.get(contractId) ?? [], {
+      parts: partsByContract.get(contractId) ?? [],
+    }),
   }
 }
 
