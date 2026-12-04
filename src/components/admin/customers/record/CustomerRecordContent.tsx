@@ -782,6 +782,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         <ContractSettings tc={selContract} onOpenGroup={(g) => openSettingsGroup(selContract.contract.id, g)} />
       ) : null
     }
+    // Underlaget för premien när delens pris eller enhetens del ändras
+    const premieFor = (contractId: string) => ({
+      lines: contractLines ? contractLines.get(contractId) ?? [] : null,
+      premiumEvents: premiumByContract.get(contractId) ?? [],
+      nextPeriodStart: nextPeriodStartFor(contractId),
+      isAdmin,
+    })
     if (selection.kind === 'del' && selContract && selPart) {
       return (
         <PartSettings
@@ -789,6 +796,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           tp={selPart}
           onSite={sumOnSite(stationInfo?.byType ?? null, selPart.units.map((u) => u.unitId))}
           onSaved={() => void handleChanged()}
+          premie={premieFor(selContract.contract.id)}
         />
       )
     }
@@ -803,6 +811,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           agreedCounts={cs?.agreed_station_counts ?? null}
           onSite={sumOnSite(stationInfo?.byType ?? null, [selUnit.unitId])}
           onSaved={() => void handleChanged()}
+          premie={premieFor(selContract.contract.id)}
         />
       )
     }

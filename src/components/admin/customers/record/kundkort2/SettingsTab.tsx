@@ -3,7 +3,10 @@
 // CustomerRecordContent av befintliga paneler. Här: avtalets grupper (öppnar
 // befintliga ContractSettingsDrawer i gamla avtalskartan), delens fält
 // (ContractPartsService.update) och enhetens fält med källa per fält ur
-// contract_unit_effective ("ärvd från Pos. 9", "eget värde").
+// contract_unit_effective ("ärvd från Pos. 9", "eget värde"). Delens
+// prismodell och pris och enhetens del påverkar premien och går samma väg som
+// Ny del: konsekvensen visas först och sparandet sker i en transaktion
+// (ContractPartWizardService, RPC contract_part_apply_change).
 
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import toast from 'react-hot-toast'
@@ -13,12 +16,22 @@ import { ContractScopeService } from '../../../../../services/contractScopeServi
 import { PriceListService } from '../../../../../services/priceListService'
 import type { PriceList } from '../../../../../types/articles'
 import type { AgreedStationCounts, ContractPart, PricingModel } from '../../../../../types/contractParts'
-import { VISIT_FREQUENCY_LABEL, VISITS_PER_YEAR_BY_FREQUENCY, contractDisplayName, type RecordCustomer } from '../../../../../hooks/useCustomerRecord'
+import {
+  VISIT_FREQUENCY_LABEL,
+  VISITS_PER_YEAR_BY_FREQUENCY,
+  contractDisplayName,
+  type RecordCustomer,
+  type RecordPremiumEvent,
+} from '../../../../../hooks/useCustomerRecord'
+import { ContractPartWizardService, NEW_PART_ROW } from '../../../../../services/contractPartWizardService'
+import { planPartChange } from '../../../../../utils/contractPartPremium'
 import { tolkaAvtalstext } from '../../../../technician/ny/utrustning/avtaletsStationer'
 import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, type SettingsGroup } from '../contractCompleteness'
 import { partLabel } from './agreement'
 import { useUnitEffective } from './useUnitEffective'
-import type { OnSiteByType } from './useKundkortData'
+import type { ContractLine, OnSiteByType } from './useKundkortData'
+import { PremieAndring } from './PremieKonsekvens'
+import { carrierRow, medFlytt, premieUnderlag, sparHinder, underlagHinder, useDelSparande } from './premieUnderlag'
 import type { TreeContract, TreePart, TreeUnit } from './selection'
 import { FALT, KNAPP_PRIMAR, KORT, kallText } from './styles'
 import { Paragraf, StatusPunkt, TomText } from './ui'
@@ -280,54 +293,123 @@ function draftFromPart(p: ContractPart, fallbackText: string | null | undefined)
   }
 }
 
+/** Underlaget för premien: avtalets rader, premietrappan, nästa period och rollen. */
+export interface PremieProps {
+  lines: ContractLine[] | null
+  premiumEvents: RecordPremiumEvent[]
+  /** Start på nästa premieperiod som inte gått till Fortnox */
+  nextPeriodStart: string | null
+  isAdmin: boolean
+}
+
+function parsePrice(v: string): number | null {
+  const t = v.replace(/\s/g, '').replace(',', '.')
+  return t === '' ? null : Number(t)
+}
+
 export function PartSettings({
   tc,
   tp,
   onSite,
   onSaved,
+  premie,
 }: {
   tc: TreeContract
   tp: TreePart
   /** Aktiva stationer per typ på delens enheter, null innan de är räknade */
   onSite: OnSiteByType | null
   onSaved: () => void
+  premie: PremieProps
 }) {
   const part = tp.part
   const priceLists = usePriceLists()
   const [draft, setDraft] = useState<PartDraft>(() => draftFromPart(part, tc.contract.agreement_text))
   const [busy, setBusy] = useState(false)
+  const [visaPremie, setVisaPremie] = useState(false)
+  const sparande = useDelSparande(() => {
+    setVisaPremie(false)
+    onSaved()
+  })
   useEffect(() => {
     setDraft(draftFromPart(part, tc.contract.agreement_text))
   }, [part, tc.contract.agreement_text])
   const prefilled = !part.agreed_station_counts && Object.keys(draft.agreed_station_counts).length > 0
   const set = <K extends keyof PartDraft>(k: K, v: PartDraft[K]) => setDraft((d) => ({ ...d, [k]: v }))
 
+  // Prismodell och pris påverkar premien: samma konsekvens och väg som Ny del
+  const price = parsePrice(draft.unit_price)
+  const newPrice = draft.pricing_model === 'none' ? null : price
+  const oldPrice = part.pricing_model === 'none' || part.unit_price == null ? null : Number(part.unit_price)
+  const premiumChanged = draft.pricing_model !== part.pricing_model || newPrice !== oldPrice
+  const underlag = premieUnderlag({ tc, lines: premie.lines, premiumEvents: premie.premiumEvents, nextPeriodStart: premie.nextPeriodStart })
+  const createRow = draft.pricing_model !== 'none' && !part.carrier_item_id
+  const plan =
+    premiumChanged && (newPrice == null || Number.isFinite(newPrice))
+      ? planPartChange({
+          premiumBefore: underlag.premiumBefore,
+          rows: underlag.premiumRows,
+          partsBefore: underlag.partsBefore,
+          partsAfter: underlag.partsBefore.map((pp) =>
+            pp.id === part.id
+              ? { ...pp, pricing_model: draft.pricing_model, unit_price: newPrice, carrier_item_id: pp.carrier_item_id ?? (createRow ? NEW_PART_ROW : null) }
+              : pp
+          ),
+        })
+      : null
+  const premieHinder = [...underlagHinder(underlag, premie.lines), ...sparHinder(plan, premie.isAdmin, underlag.effectiveFrom)]
+
+  const ovrigaFalt = () => ({
+    name: draft.name.trim(),
+    position: draft.position.trim() || null,
+    visit_frequency: draft.visit_frequency || null,
+    visits_per_year: draft.visits_per_year ? Number(draft.visits_per_year) : draft.visit_frequency ? VISITS_PER_YEAR_BY_FREQUENCY[draft.visit_frequency] ?? null : null,
+    price_list_id: draft.price_list_id || null,
+    invoice_reference: draft.invoice_reference.trim() || null,
+    contact_person: draft.contact_person.trim() || null,
+    contact_email: draft.contact_email.trim() || null,
+    contact_phone: draft.contact_phone.trim() || null,
+    agreed_station_counts: Object.keys(draft.agreed_station_counts).length > 0 ? draft.agreed_station_counts : null,
+  })
+
+  const sparaPremie = () => {
+    if (!plan || !underlag.carrier) return
+    const requestId = ContractPartWizardService.newRequestId()
+    const falt = ovrigaFalt()
+    const input = {
+      contractId: tc.contract.id,
+      carrier: carrierRow(underlag.carrier),
+      partId: part.id,
+      label: partLabel({ position: falt.position, name: falt.name }),
+      createRow,
+      pricing_model: draft.pricing_model,
+      unit_price: newPrice,
+      plan,
+      effectiveFrom: underlag.effectiveFrom,
+    }
+    return sparande.kor(async () => {
+      await ContractPartsService.update(part.id, falt)
+      PriceListService.clearPartPriceListCache()
+      await ContractPartWizardService.changePartPrice(requestId, input)
+    }, 'Delen sparad')
+  }
+
   const save = async () => {
     if (!draft.name.trim()) {
       toast.error('Delen behöver ett namn')
       return
     }
-    const price = draft.unit_price.trim() === '' ? null : Number(draft.unit_price.replace(/\s/g, '').replace(',', '.'))
     if (price != null && !Number.isFinite(price)) {
       toast.error('Priset måste vara ett tal')
       return
     }
+    if (premiumChanged) {
+      setVisaPremie(true)
+      return
+    }
     setBusy(true)
     try {
-      await ContractPartsService.update(part.id, {
-        name: draft.name.trim(),
-        position: draft.position.trim() || null,
-        pricing_model: draft.pricing_model,
-        unit_price: price,
-        visit_frequency: draft.visit_frequency || null,
-        visits_per_year: draft.visits_per_year ? Number(draft.visits_per_year) : draft.visit_frequency ? VISITS_PER_YEAR_BY_FREQUENCY[draft.visit_frequency] ?? null : null,
-        price_list_id: draft.price_list_id || null,
-        invoice_reference: draft.invoice_reference.trim() || null,
-        contact_person: draft.contact_person.trim() || null,
-        contact_email: draft.contact_email.trim() || null,
-        contact_phone: draft.contact_phone.trim() || null,
-        agreed_station_counts: Object.keys(draft.agreed_station_counts).length > 0 ? draft.agreed_station_counts : null,
-      })
+      // Prismodell och pris sparas bara via sparaPremie (samma väg som Ny del)
+      await ContractPartsService.update(part.id, ovrigaFalt())
       PriceListService.clearPartPriceListCache()
       toast.success('Delen sparad')
       onSaved()
@@ -414,9 +496,27 @@ export function PartSettings({
         <AvtalatMotPaPlats agreed={draft.agreed_station_counts} onSite={onSite} />
       </Paragraf>
       <div className="px-5 pb-5">
-        <button type="button" disabled={busy} onClick={() => void save()} className={`${KNAPP_PRIMAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
-          {busy ? 'Sparar' : 'Spara delen'}
-        </button>
+        {visaPremie && premiumChanged ? (
+          <PremieAndring
+            rubrik="Priset ändrar premien"
+            plan={plan}
+            effectiveFrom={underlag.effectiveFrom}
+            hinder={premieHinder}
+            busy={sparande.busy}
+            stegTvaFel={sparande.stegTva?.fel ?? null}
+            onAvbryt={() => {
+              if (sparande.stegTva) onSaved()
+              sparande.nollstall()
+              setVisaPremie(false)
+            }}
+            onSpara={() => void sparaPremie()}
+            onForsokIgen={() => void sparande.forsokIgen()}
+          />
+        ) : (
+          <button type="button" disabled={busy} onClick={() => void save()} className={`${KNAPP_PRIMAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
+            {busy ? 'Sparar' : premiumChanged ? 'Visa vad som ändras' : 'Spara delen'}
+          </button>
+        )}
       </div>
     </div>
   )
@@ -432,9 +532,11 @@ export function UnitSettings({
   agreedCounts,
   onSite,
   onSaved,
+  premie,
 }: {
   tc: TreeContract
   unit: TreeUnit
+  premie: PremieProps
   customer: RecordCustomer | null
   /** contract_sites.agreed_station_counts för enhetens rad */
   agreedCounts: AgreedStationCounts | null
@@ -471,6 +573,45 @@ export function UnitSettings({
   }, [agreedCounts, customer?.agreement_text])
 
   const siteId = unit.contractSiteId
+
+  // Byte av del påverkar premie och andelar: samma konsekvens och väg som Ny del
+  const [visaFlytt, setVisaFlytt] = useState(false)
+  const flyttSparande = useDelSparande(() => {
+    setVisaFlytt(false)
+    PriceListService.clearPartPriceListCache()
+    setReloadKey((k) => k + 1)
+    onSaved()
+  })
+  const flyttas = partId !== (unit.partId ?? '')
+  const underlag = premieUnderlag({ tc, lines: premie.lines, premiumEvents: premie.premiumEvents, nextPeriodStart: premie.nextPeriodStart })
+  const flyttPlan = flyttas
+    ? planPartChange({
+        premiumBefore: underlag.premiumBefore,
+        rows: underlag.premiumRows,
+        partsBefore: underlag.partsBefore,
+        partsAfter: medFlytt(underlag.partsBefore, unit.partId, partId || null),
+      })
+    : null
+  const flyttHinder = [...underlagHinder(underlag, premie.lines), ...sparHinder(flyttPlan, premie.isAdmin, underlag.effectiveFrom)]
+  const tillNamn = (() => {
+    const tp = tc.parts.find((x) => x.part.id === partId)
+    return tp ? partLabel(tp.part) : 'avrop'
+  })()
+  const sparaFlytt = () => {
+    if (!flyttPlan || !siteId) return
+    const requestId = ContractPartWizardService.newRequestId()
+    const input = {
+      contractId: tc.contract.id,
+      contractSiteId: siteId,
+      toPartId: partId || null,
+      unitName: unit.name,
+      toLabel: tillNamn,
+      plan: flyttPlan,
+      effectiveFrom: underlag.effectiveFrom,
+    }
+    return flyttSparande.kor(() => ContractPartWizardService.moveUnit(requestId, input), 'Enheten flyttad')
+  }
+
   const run = async (key: string, fn: () => Promise<void>, ok: string) => {
     setBusy(key)
     try {
@@ -509,7 +650,16 @@ export function UnitSettings({
         {siteId && tc.parts.length > 0 && (
           <Falt etikett="Del" kalla={unit.partId ? 'eget värde' : 'avrop'} htmlFor={`${id}-del`}>
             <div className="flex gap-2">
-              <select id={`${id}-del`} className={FALT} value={partId} onChange={(e) => setPartId(e.target.value)}>
+              <select
+                id={`${id}-del`}
+                className={FALT}
+                value={partId}
+                disabled={flyttSparande.busy || !!flyttSparande.stegTva}
+                onChange={(e) => {
+                  setPartId(e.target.value)
+                  setVisaFlytt(false)
+                }}
+              >
                 {tc.parts.map((p) => (
                   <option key={p.part.id} value={p.part.id}>
                     {partLabel(p.part)}
@@ -517,12 +667,35 @@ export function UnitSettings({
                 ))}
                 <option value="">Avrop</option>
               </select>
-              {sparaKnapp(
-                'del',
-                () => void run('del', () => ContractPartsService.assignSites(partId || null, [siteId]), 'Enheten flyttad'),
-                partId === (unit.partId ?? '')
+              {!visaFlytt && (
+                <button
+                  type="button"
+                  onClick={() => setVisaFlytt(true)}
+                  disabled={!flyttas || busy != null}
+                  className="h-11 px-4 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0"
+                >
+                  Flytta
+                </button>
               )}
             </div>
+            {visaFlytt && flyttas && (
+              <PremieAndring
+                rubrik={`${unit.name} flyttas till ${tillNamn}`}
+                plan={flyttPlan}
+                effectiveFrom={underlag.effectiveFrom}
+                hinder={flyttHinder}
+                busy={flyttSparande.busy}
+                stegTvaFel={flyttSparande.stegTva?.fel ?? null}
+                onAvbryt={() => {
+                  if (flyttSparande.stegTva) onSaved()
+                  flyttSparande.nollstall()
+                  setVisaFlytt(false)
+                  setPartId(unit.partId ?? '')
+                }}
+                onSpara={() => void sparaFlytt()}
+                onForsokIgen={() => void flyttSparande.forsokIgen()}
+              />
+            )}
           </Falt>
         )}
 

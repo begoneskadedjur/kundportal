@@ -6,31 +6,28 @@
 // flytt från en annan del syns. Konsekvensen (ny premie och nästa årsfakturas
 // rader) visas innan något sparas. Inga befintliga datum ändras.
 
-import { useMemo, useState } from 'react'
-import toast from 'react-hot-toast'
+import { useState } from 'react'
 import { Icon } from '../../../../icons/Icon'
 import {
   VISIT_FREQUENCY_LABEL,
   VISITS_PER_YEAR_BY_FREQUENCY,
   contractDisplayName,
-  contractEffectiveAnnualValue,
   type RecordPremiumEvent,
 } from '../../../../../hooks/useCustomerRecord'
-import { annualValueInForce } from '../../../../../shared/contractPlanner'
 import {
   ContractPartWizardService,
+  NEW_PART_ID,
   NEW_PART_ROW,
   SPLIT_PART_ID,
 } from '../../../../../services/contractPartWizardService'
 import type { PricingModel } from '../../../../../types/contractParts'
-import { planPartChange, type PlanPart, type PlanPremiumRow } from '../../../../../utils/contractPartPremium'
-import { antal, includedServices, isoDate, kr, partLabel, taktText } from './agreement'
+import { planPartChange, type PlanPart } from '../../../../../utils/contractPartPremium'
+import { antal, includedServices, kr, partLabel, taktText } from './agreement'
 import type { TreeContract, TreeUnit } from './selection'
 import type { ContractLine } from './useKundkortData'
-import { FALT, KNAPP_PRIMAR, KNAPP_TYST, KORT } from './styles'
-import { StatusPunkt } from './ui'
-
-const NEW_PART_ID = 'ny-del'
+import { FALT, KORT } from './styles'
+import { Hinder, Knappar, Konsekvens } from './PremieKonsekvens'
+import { carrierRow, premieUnderlag, sparHinder, underlagHinder, useDelSparande } from './premieUnderlag'
 
 const MODELLER: { key: PricingModel; namn: string; text: string }[] = [
   { key: 'fixed', namn: 'Fast pris per år', text: 'Ett belopp för hela delen, oavsett antal enheter.' },
@@ -71,12 +68,6 @@ function placeText(u: TreeUnit, tc: TreeContract): string {
 export default function NyDel(p: NyDelProps) {
   const { tc } = p
   const c = tc.contract
-  const events = useMemo(() => p.premiumEvents.filter((e) => e.contract_id === c.id), [p.premiumEvents, c.id])
-  const carrier = p.lines?.find((l) => l.is_premium_carrier && l.item_type === 'service') ?? null
-  const splitFirst = tc.parts.length === 0
-  const premiumToday = contractEffectiveAnnualValue(c, events)
-  const inspectionUnits = tc.units.filter((u) => u.contractSiteId && u.serviceMode !== 'on_demand')
-
   const [steg, setSteg] = useState(1)
   const [namn, setNamn] = useState('')
   const [position, setPosition] = useState('')
@@ -86,47 +77,15 @@ export default function NyDel(p: NyDelProps) {
   const [q, setQ] = useState('')
   const [valda, setValda] = useState<Set<string>>(new Set())
   const [del1Namn, setDel1Namn] = useState(contractDisplayName(c))
-  const [busy, setBusy] = useState(false)
+  const { busy, stegTva, kor, forsokIgen } = useDelSparande(p.onSaved)
 
-  const premiumRows: PlanPremiumRow[] = useMemo(
-    () =>
-      (p.lines ?? [])
-        .filter(
-          (l) =>
-            l.item_type === 'service' &&
-            (l.billing_model ?? 'premium') === 'premium' &&
-            !l.station_type_id &&
-            !l.is_addon_station_line &&
-            !l.is_addon_labour_line
-        )
-        .map((l) => ({
-          id: l.id,
-          name: (l.service_name ?? l.article_name ?? '').trim() || 'Rad',
-          is_premium_carrier: l.is_premium_carrier,
-          premium_share: l.premium_share == null ? null : Number(l.premium_share),
-        })),
-    [p.lines]
-  )
-
-  const effectiveFrom = p.nextPeriodStart
-  const premiumBefore = annualValueInForce(
-    { annual_value: (c as { annual_value?: number | null }).annual_value ?? 0 },
-    events.map((e) => ({ effective_from: e.effective_from, annual_value: e.annual_value, event_type: e.event_type })),
-    effectiveFrom ?? isoDate(new Date().toISOString())
-  )
-
-  const partsBefore: PlanPart[] = splitFirst
-    ? carrier
-      ? [{ id: SPLIT_PART_ID, label: del1Namn || 'Del 1', pricing_model: 'fixed', unit_price: premiumToday, carrier_item_id: carrier.id, units: inspectionUnits.length }]
-      : []
-    : tc.parts.map((tp) => ({
-        id: tp.part.id,
-        label: partLabel(tp.part),
-        pricing_model: tp.part.pricing_model,
-        unit_price: tp.part.unit_price,
-        carrier_item_id: tp.part.carrier_item_id,
-        units: tp.units.length,
-      }))
+  const { carrier, premiumRows, premiumToday, premiumBefore, effectiveFrom, splitFirst, inspectionUnits, partsBefore } = premieUnderlag({
+    tc,
+    lines: p.lines,
+    premiumEvents: p.premiumEvents,
+    nextPeriodStart: p.nextPeriodStart,
+    del1Namn,
+  })
 
   const selectable = tc.units.filter((u) => !!u.contractSiteId)
   const selectedUnits = selectable.filter((u) => valda.has(u.unitId))
@@ -156,60 +115,44 @@ export default function NyDel(p: NyDelProps) {
   })()
 
   // ---- Hinder ----
-  const blockers: string[] = []
-  if (!carrier) blockers.push('Avtalet saknar avtalstyp i § 4 (bärande raden). Sätt avtalstypen i gamla avtalskartan först.')
-  if (p.lines == null) blockers.push('Avtalets rader hämtas.')
-  const saveBlockers: string[] = []
-  if (plan && plan.delta !== 0) {
-    if (!p.isAdmin) saveBlockers.push('Premien ändras. Bara admin kan ändra premien.')
-    if (!effectiveFrom) saveBlockers.push('Nästa period är inte känd, premien kan inte ändras härifrån.')
-  }
-  if (plan?.overAllocated) saveBlockers.push('Delarna blir dyrare än premien. Kontrollera priserna.')
+  const blockers = underlagHinder({ carrier }, p.lines)
+  const saveBlockers = sparHinder(plan, p.isAdmin, effectiveFrom)
 
   const step1Ok = namn.trim().length > 0 && (modell === 'none' || (priceNum != null && priceNum > 0))
 
-  const save = async () => {
+  const save = () => {
     if (!carrier) return
-    setBusy(true)
-    try {
-      if (p.mode === 'dela') {
-        await ContractPartWizardService.split({
-          contractId: c.id,
-          name: del1Namn,
-          premium: premiumToday,
-          carrierItemId: carrier.id,
-          siteIds: inspectionUnits.map((u) => u.contractSiteId as string),
-        })
-        toast.success('Avtalet är delat. Del 1 bär premien.')
-      } else if (plan) {
-        await ContractPartWizardService.createPart(
-          {
-            contractId: c.id,
-            contractCustomerId: c.customer_id ?? '',
-            carrier: { id: carrier.id, service_id: carrier.service_id, service_code: carrier.service_code },
-            splitFirst: splitFirst ? { name: del1Namn, premium: premiumToday, siteIds: inspectionUnits.map((u) => u.contractSiteId as string) } : null,
-            part: {
-              name: namn,
-              position: position.trim() || null,
-              pricing_model: modell,
-              unit_price: modell === 'none' ? null : priceNum,
-              visit_frequency: takt || null,
-              visits_per_year: takt ? VISITS_PER_YEAR_BY_FREQUENCY[takt] ?? null : null,
-            },
-            siteIds: selectedUnits.map((u) => u.contractSiteId as string),
-            plan,
-            effectiveFrom,
-          },
-          tc.parts.map((tp) => tp.part)
-        )
-        toast.success(`${newLabel} är skapad`)
+    // Id skapas här och fångas av anropet, så att Försök igen inte sparar två gånger
+    const requestId = ContractPartWizardService.newRequestId()
+    if (p.mode === 'dela') {
+      const input = {
+        contractId: c.id,
+        name: del1Namn,
+        premium: premiumToday,
+        carrierItemId: carrier.id,
+        siteIds: inspectionUnits.map((u) => u.contractSiteId as string),
       }
-      p.onSaved()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte spara delen')
-    } finally {
-      setBusy(false)
+      return kor(() => ContractPartWizardService.split(requestId, input), 'Avtalet är delat. Del 1 bär premien.')
     }
+    if (!plan) return
+    const input = {
+      contractId: c.id,
+      carrier: carrierRow(carrier),
+      splitFirst: splitFirst ? { name: del1Namn, premium: premiumToday, siteIds: inspectionUnits.map((u) => u.contractSiteId as string) } : null,
+      part: {
+        name: namn,
+        position: position.trim() || null,
+        pricing_model: modell,
+        unit_price: modell === 'none' ? null : priceNum,
+        visit_frequency: takt || null,
+        visits_per_year: takt ? VISITS_PER_YEAR_BY_FREQUENCY[takt] ?? null : null,
+      },
+      siteIds: selectedUnits.map((u) => u.contractSiteId as string),
+      plan,
+      effectiveFrom,
+    }
+    const sortOrder = tc.parts.reduce((m, tp) => Math.max(m, tp.part.sort_order ?? 0), 0)
+    return kor(() => ContractPartWizardService.createPart(requestId, input, sortOrder), `${newLabel} är skapad`)
   }
 
   // ---- Dela upp i delar ----
@@ -234,12 +177,13 @@ export default function NyDel(p: NyDelProps) {
             </div>
           </>
         )}
+        {stegTva && <Hinder items={[stegTva.fel]} />}
         <Knappar
           bak="Avbryt"
-          onBak={p.onClose}
-          fram={busy ? 'Sparar' : 'Dela upp'}
-          onFram={() => void save()}
-          framAv={busy || blockers.length > 0 || !del1Namn.trim()}
+          onBak={stegTva ? p.onSaved : p.onClose}
+          fram={busy ? 'Sparar' : stegTva ? 'Försök igen' : 'Dela upp'}
+          onFram={() => void (stegTva ? forsokIgen() : save())}
+          framAv={busy || (!stegTva && (blockers.length > 0 || !del1Namn.trim()))}
         />
       </section>
     )
@@ -400,16 +344,29 @@ export default function NyDel(p: NyDelProps) {
         </div>
       )}
 
-      {plan && steg === 3 && <Konsekvens plan={plan} effectiveFrom={effectiveFrom} modell={modell} antalValda={selectedUnits.length} priceNum={priceNum} />}
-      {steg === 3 && saveBlockers.length > 0 && <Hinder items={saveBlockers} />}
+      {plan && steg === 3 && (
+        <Konsekvens
+          plan={plan}
+          effectiveFrom={effectiveFrom}
+          excludeId={NEW_PART_ID}
+          changedText="ändras när enheter flyttas"
+          head={<NyDelsPremie plan={plan} modell={modell} antalValda={selectedUnits.length} priceNum={priceNum} />}
+        />
+      )}
+      {steg === 3 && !stegTva && saveBlockers.length > 0 && <Hinder items={saveBlockers} />}
+      {stegTva && <Hinder items={[stegTva.fel]} />}
 
-      <Knappar
-        bak={steg === 1 ? 'Avbryt' : 'Tillbaka'}
-        onBak={() => (steg === 1 ? p.onClose() : setSteg((s) => s - 1))}
-        fram={steg === 3 ? (busy ? 'Sparar' : 'Spara del') : 'Nästa'}
-        onFram={() => (steg === 3 ? void save() : setSteg((s) => s + 1))}
-        framAv={busy || blockers.length > 0 || (steg === 1 && !step1Ok) || (steg === 3 && saveBlockers.length > 0)}
-      />
+      {stegTva ? (
+        <Knappar bak="Stäng" onBak={p.onSaved} fram={busy ? 'Sparar' : 'Försök igen'} onFram={() => void forsokIgen()} framAv={busy} />
+      ) : (
+        <Knappar
+          bak={steg === 1 ? 'Avbryt' : 'Tillbaka'}
+          onBak={() => (steg === 1 ? p.onClose() : setSteg((s) => s - 1))}
+          fram={steg === 3 ? (busy ? 'Sparar' : 'Spara del') : 'Nästa'}
+          onFram={() => (steg === 3 ? void save() : setSteg((s) => s + 1))}
+          framAv={busy || blockers.length > 0 || (steg === 1 && !step1Ok) || (steg === 3 && saveBlockers.length > 0)}
+        />
+      )}
     </section>
   )
 }
@@ -428,91 +385,29 @@ function Rubrik({ titel, text }: { titel: string; text: string }) {
   )
 }
 
-function Hinder({ items }: { items: string[] }) {
-  return (
-    <div className="flex flex-col gap-1">
-      {items.map((t) => (
-        <StatusPunkt key={t} ton="rod">
-          {t}
-        </StatusPunkt>
-      ))}
-    </div>
-  )
-}
-
-function Knappar({ bak, onBak, fram, onFram, framAv }: { bak: string; onBak: () => void; fram: string; onFram: () => void; framAv: boolean }) {
-  return (
-    <div className="flex flex-col-reverse sm:flex-row sm:justify-end gap-2 pt-1">
-      <button type="button" onClick={onBak} className={`${KNAPP_TYST} sm:min-w-[9rem]`}>
-        {bak}
-      </button>
-      <button type="button" onClick={onFram} disabled={framAv} className={`${KNAPP_PRIMAR} sm:min-w-[9rem] disabled:opacity-50 disabled:cursor-not-allowed`}>
-        {fram}
-      </button>
-    </div>
-  )
-}
-
-function Konsekvens({
+/** Den nya delens premie, första raden i konsekvensen */
+function NyDelsPremie({
   plan,
-  effectiveFrom,
   modell,
   antalValda,
   priceNum,
 }: {
   plan: NonNullable<ReturnType<typeof planPartChange>>
-  effectiveFrom: string | null
   modell: PricingModel
   antalValda: number
   priceNum: number | null
 }) {
-  const changed = plan.partPremiums.filter((x) => x.id !== NEW_PART_ID && Math.abs(x.after - x.before) > 0.004)
   const ny = plan.partPremiums.find((x) => x.id === NEW_PART_ID)
   return (
-    <div className="rounded-xl bg-slate-950 border border-slate-800 p-4 flex flex-col gap-3 text-sm" aria-live="polite">
-      <div className="flex items-baseline justify-between gap-3">
-        <span className="text-slate-300">
-          {modell === 'per_unit'
-            ? `${antal(antalValda, 'enhet', 'enheter')} × ${kr(priceNum)}`
-            : modell === 'fixed'
-              ? `Fast pris, ${antal(antalValda, 'enhet', 'enheter')} valda`
-              : `Ingen egen premie, ${antal(antalValda, 'enhet', 'enheter')} valda`}
-        </span>
-        <span className="font-semibold text-slate-100 tabular-nums">{ny && ny.after > 0 ? `${kr(ny.after)}/år` : 'ingen egen premie'}</span>
-      </div>
-      {changed.map((x) => (
-        <div key={x.id} className="flex items-baseline justify-between gap-3">
-          <span className="text-amber-400">{x.label} ändras när enheter flyttas</span>
-          <span className="tabular-nums text-slate-300">
-            {kr(x.before)} till {kr(x.after)}
-          </span>
-        </div>
-      ))}
-      <div className="flex items-baseline justify-between gap-3 border-t border-slate-800 pt-3">
-        <span className="text-slate-200">Premie per år</span>
-        <span className="font-semibold text-slate-50 tabular-nums">
-          {plan.delta === 0 ? `${kr(plan.premiumAfter)}, oförändrad` : `${kr(plan.premiumBefore)} till ${kr(plan.premiumAfter)}`}
-        </span>
-      </div>
-      {plan.delta !== 0 && (
-        <p className="text-slate-400">
-          Gäller från {effectiveFrom ?? 'nästa period'}. Ett nytt steg läggs i premietrappan; tidigare perioder och fakturor ändras inte.
-        </p>
-      )}
-      <div className="flex flex-col gap-1">
-        <p className="text-slate-300">Nästa årsfaktura{effectiveFrom ? ` (period från ${effectiveFrom})` : ''} får raderna</p>
-        {plan.rows.length === 0 ? (
-          <p className="text-slate-500">Inga premierader.</p>
-        ) : (
-          plan.rows.map((r) => (
-            <div key={r.id} className="flex items-baseline justify-between gap-3">
-              <span className="text-slate-200 truncate">{r.label}</span>
-              <span className="tabular-nums text-slate-300">{kr(r.amount)}</span>
-            </div>
-          ))
-        )}
-      </div>
-      <p className="text-xs text-slate-500">Inga befintliga datum ändras. Utkast som inte gått till Fortnox räknas om.</p>
+    <div className="flex items-baseline justify-between gap-3">
+      <span className="text-slate-300">
+        {modell === 'per_unit'
+          ? `${antal(antalValda, 'enhet', 'enheter')} × ${kr(priceNum)}`
+          : modell === 'fixed'
+            ? `Fast pris, ${antal(antalValda, 'enhet', 'enheter')} valda`
+            : `Ingen egen premie, ${antal(antalValda, 'enhet', 'enheter')} valda`}
+      </span>
+      <span className="font-semibold text-slate-100 tabular-nums">{ny && ny.after > 0 ? `${kr(ny.after)}/år` : 'ingen egen premie'}</span>
     </div>
   )
 }

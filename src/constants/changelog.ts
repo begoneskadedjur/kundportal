@@ -52,6 +52,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Ny del i tre steg från § 1 i avtalet: namn och pris, takt och vilka enheter som hör dit. Innan du sparar syns den nya premien och vilka rader nästa årsfaktura får. Ett avtal utan delar kan delas upp, del 1 får dagens premie oförändrad.' },
       { kind: 'nyhet', text: 'Tillägg och utfall under Utrustning (och från § 3): tilläggsstationerna per del, enhet och typ med pris per år, intäkt, fakturerat, inköp och när de är återbetalda, och hur många som är utsatta, att besluta, glappfakturerade och med i årsfakturan.' },
       { kind: 'nyhet', text: 'Under Inställningar för en del eller enhet jämförs avtalat antal stationer med stationerna på plats per typ. Det är bara information, inget ändras automatiskt.' },
+      { kind: 'andring', text: 'Ändrat pris på en del eller en enhet som flyttas till en annan del under Inställningar visar först samma sak som Ny del: premien före och efter, delar som ändras och nästa årsfakturas rader. Ny del, uppdelning och dessa ändringar sparas nu i ett svep, så att inget blir halvsparat. Om bara omräkningen av premien misslyckas står det tydligt, och Försök igen gör om just den.' },
     ],
   },
   {
