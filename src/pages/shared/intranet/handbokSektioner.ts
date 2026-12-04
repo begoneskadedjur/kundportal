@@ -48,6 +48,7 @@ export const HANDBOK_SEKTIONER: HandbokSektion[] = [
     ikon: 'arende.station',
     slugs: [
       'guide-stationskontroll', 'guide-kontrollrapport', 'guide-placera-stationer',
+      'guide-kundkortet-avtalet-kontor',
       'guide-tillaggsstationer', 'guide-tillaggsstationer-koordinator',
       'guide-stationer-sidan', 'guide-aterbesok-avtal', 'guide-aterkommande-schema', 'guide-manadens-kontroller',
       'guide-specialrapporter', 'guide-specialrapporter-kontor',
@@ -60,7 +61,7 @@ export const HANDBOK_SEKTIONER: HandbokSektion[] = [
     ikon: 'sok.faktura',
     slugs: [
       'guide-prissattning', 'guide-delfakturering', 'guide-provision',
-      'guide-fakturering-kontor', 'guide-avtalsfakturor-kontor', 'guide-merforsaljning-avtal-kontor', 'guide-fakturaarkiv-kontor', 'guide-betalningssparr-kontor','guide-prissattning-kontor', 'guide-tillaggsstationer-fakturering',
+      'guide-fakturering-kontor', 'guide-avtalsfakturor-kontor', 'guide-avtal-i-delar-kontor', 'guide-merforsaljning-avtal-kontor', 'guide-fakturaarkiv-kontor', 'guide-betalningssparr-kontor','guide-prissattning-kontor', 'guide-besluta-tillagg-kontor', 'guide-tillaggsstationer-fakturering',
     ],
   },
   {
