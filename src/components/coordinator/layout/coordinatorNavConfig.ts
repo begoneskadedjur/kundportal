@@ -27,6 +27,7 @@ import {
   BookCheck,
   BadgeCheck,
   LineChart,
+  ClipboardCheck,
 } from 'lucide-react'
 import type { NavItem, NavGroup } from '../../admin/layout/adminNavConfig'
 
@@ -45,6 +46,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Specialrapporter', icon: FileText, path: '/koordinator/specialrapporter' },
       { label: 'Ordlistan', icon: BookCheck, path: '/koordinator/ordlista' },
       { label: 'Rondering & Schema', icon: CalendarRange, path: '/koordinator/rondering-schema' },
+      { label: 'Månadens kontroller', icon: ClipboardCheck, path: '/koordinator/manadens-kontroller' },
       { label: 'Schemaoptimerare', icon: Wand2, path: '/koordinator/booking-assistant' },
       { label: 'Tickets', icon: MessageSquareText, path: '/koordinator/tickets', badgeKey: 'tickets' },
       { label: 'Tillbud & Avvikelser', icon: AlertTriangle, path: '/koordinator/tillbud-avvikelser', badgeKey: 'incidents' },
@@ -141,6 +143,7 @@ export const breadcrumbMap: Record<string, string> = {
   // Planering (koordinator-specifik)
   '/koordinator/schema': 'Schema & Planering',
   '/koordinator/rondering-schema': 'Rondering & Schema',
+  '/koordinator/manadens-kontroller': 'Månadens kontroller',
   '/koordinator/booking-assistant': 'Schemaoptimerare',
 
   // Ärenden (koordinator-specifik)

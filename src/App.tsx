@@ -128,6 +128,8 @@ import { AppLayout } from './components/shared/AppLayout';
 import ProcurementLayout from './pages/admin/procurement/ProcurementLayout';
 // Följ index (prisjustering, 2026-12-01): lat inladdning, diagrammet drar in Recharts
 const IndexPage = lazy(() => import('./pages/admin/IndexPage'));
+// Månadens kontroller (2026-12-03): lat inladdning, bara admin och koordinator
+const ManadensKontrollerPage = lazy(() => import('./pages/coordinator/ManadensKontrollerPage'));
 const ProcurementMarket = lazy(() => import('./pages/admin/procurement/MarketPage'));
 const ProcurementWatch = lazy(() => import('./pages/admin/procurement/WatchPage'));
 const ProcurementAds = lazy(() => import('./pages/admin/procurement/AdsPage'));
@@ -215,6 +217,7 @@ function App() {
               <Route path="befintliga-kunder/:id" element={<ProtectedRoute requiredRole="admin"><CustomerRecordPage /></ProtectedRoute>} />
               <Route path="egenkontroll" element={<ProtectedRoute requiredRole="admin"><EgenkontrollPage /></ProtectedRoute>} />
               <Route path="rondering-schema" element={<ProtectedRoute requiredRole="admin"><RonderingSchedulePage /></ProtectedRoute>} />
+              <Route path="manadens-kontroller" element={<ProtectedRoute requiredRole="admin"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><ManadensKontrollerPage /></Suspense></ProtectedRoute>} />
               <Route path="kundprognos" element={<ProtectedRoute requiredRole="admin"><CustomerAnalytics /></ProtectedRoute>} />
               <Route path="manadsrapport" element={<ProtectedRoute requiredRole="admin"><MonthlyReport /></ProtectedRoute>} />
               <Route path="leads" element={<ProtectedRoute requiredRole={["admin", "koordinator", "technician"] as unknown as "admin"}><Leads /></ProtectedRoute>} />
@@ -374,6 +377,7 @@ function App() {
               {/* Planering (koordinator-specifik) */}
               <Route path="schema" element={<ProtectedRoute requiredRole="koordinator"><CoordinatorSchedule /></ProtectedRoute>} />
               <Route path="rondering-schema" element={<ProtectedRoute requiredRole="koordinator"><RonderingSchedulePage /></ProtectedRoute>} />
+              <Route path="manadens-kontroller" element={<ProtectedRoute requiredRole="koordinator"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><ManadensKontrollerPage /></Suspense></ProtectedRoute>} />
               <Route path="booking-assistant" element={<ProtectedRoute requiredRole="koordinator"><ScheduleOptimizer /></ProtectedRoute>} />
 
               {/* Ärenden (koordinator-specifik) */}

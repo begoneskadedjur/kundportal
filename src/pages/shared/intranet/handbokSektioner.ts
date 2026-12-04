@@ -49,7 +49,7 @@ export const HANDBOK_SEKTIONER: HandbokSektion[] = [
     slugs: [
       'guide-stationskontroll', 'guide-kontrollrapport', 'guide-placera-stationer',
       'guide-tillaggsstationer', 'guide-tillaggsstationer-koordinator',
-      'guide-stationer-sidan', 'guide-aterbesok-avtal', 'guide-aterkommande-schema',
+      'guide-stationer-sidan', 'guide-aterbesok-avtal', 'guide-aterkommande-schema', 'guide-manadens-kontroller',
       'guide-specialrapporter', 'guide-specialrapporter-kontor',
     ],
   },

@@ -130,9 +130,13 @@ export type Database = {
           invoice_delivery_source?: 'kund' | 'ekonomi' | 'fortnox' | 'upplaggning' | null
           invoice_delivery_confirmed_at?: string | null
           invoice_delivery_confirmed_by_name?: string | null
+
+          // Testkund eller övningskund, räknas inte i uppföljning (Månadens kontroller)
+          is_test_customer: boolean
         }
-        Insert: Omit<Database['public']['Tables']['customers']['Row'], 'id' | 'created_at' | 'updated_at'> & {
+        Insert: Omit<Database['public']['Tables']['customers']['Row'], 'id' | 'created_at' | 'updated_at' | 'is_test_customer'> & {
           contract_status?: 'signed' | 'active' | 'terminated' | 'expired'
+          is_test_customer?: boolean
         }
         Update: Partial<Database['public']['Tables']['customers']['Insert']>
       }

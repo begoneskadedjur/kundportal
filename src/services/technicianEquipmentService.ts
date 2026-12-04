@@ -55,6 +55,22 @@ export function frequencyLabel(frequency: string | null): string | null {
   return FREQUENCY_LABELS[frequency] || frequency
 }
 
+/**
+ * Försenad kontroll: bokad (scheduled) och sluttiden, eller starttiden när
+ * sluttid saknas, har passerat. Påbörjade och utförda är aldrig försenade.
+ * Samma regel i teknikerns flik Kontroller och på sidan Månadens kontroller.
+ */
+export function arForsenad(
+  status: string,
+  scheduledAt: string | null,
+  scheduledEnd: string | null,
+  nuMs: number
+): boolean {
+  const deadline = scheduledEnd || scheduledAt
+  if (!deadline) return false
+  return status === 'scheduled' && new Date(deadline).getTime() < nuMs
+}
+
 export class TechnicianEquipmentService {
   /**
    * Hämta teknikerns inbokade stationskontroller fram till `horizon`
@@ -107,7 +123,6 @@ export class TechnicianEquipmentService {
     const nowMs = now.getTime()
     const rows = (openRes.data || []) as unknown as SessionRow[]
     const open: BookedInspection[] = rows.map(row => {
-      const deadline = row.scheduled_end || row.scheduled_at
       return {
         id: row.id,
         customer_id: row.customer_id,
@@ -120,8 +135,7 @@ export class TechnicianEquipmentService {
         total_stations:
           (row.total_outdoor_stations || 0) + (row.total_indoor_stations || 0),
         frequency: row.recurring_schedule?.frequency || null,
-        isOverdue:
-          row.status === 'scheduled' && new Date(deadline).getTime() < nowMs,
+        isOverdue: arForsenad(row.status, row.scheduled_at, row.scheduled_end, nowMs),
         case_id: row.case_id ?? null
       }
     })

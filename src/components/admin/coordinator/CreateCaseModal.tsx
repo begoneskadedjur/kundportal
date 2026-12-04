@@ -1312,6 +1312,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
           contract_id: persistedContractId ?? null,
           technician_id: formData.primary_assignee_id,
           scheduled_at: formData.start_date,
+          scheduled_end: formData.due_date || null,
           status: 'scheduled' as const,
           total_outdoor_stations: outdoorCount,
           total_indoor_stations: indoorCount,

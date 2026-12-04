@@ -36,6 +36,7 @@ import {
   Inbox,
   BookCheck,
   LineChart,
+  ClipboardCheck,
 } from 'lucide-react'
 import { PROCUREMENT_PORTAL_URL } from '../../../lib/procurementPortal'
 
@@ -71,6 +72,7 @@ export const navGroups: NavGroup[] = [
       { label: 'Befintliga kunder', icon: Users, path: '/admin/befintliga-kunder', badgeKey: 'addons' },
       { label: 'Egenkontroller', icon: Map, path: '/admin/egenkontroll' },
       { label: 'Rondering & Schema', icon: CalendarRange, path: '/admin/rondering-schema' },
+      { label: 'Månadens kontroller', icon: ClipboardCheck, path: '/admin/manadens-kontroller' },
       { label: 'Trafikljusöversikt', icon: Activity, path: '/admin/trafikljusoversikt' },
       { label: 'Kundprognos', icon: BarChart3, path: '/admin/kundprognos' },
       { label: 'Användarkonton (Kund)', icon: KeyRound, path: '/admin/anvandarkonton-kund' },
@@ -168,6 +170,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/admin/befintliga-kunder': 'Befintliga kunder',
   '/admin/egenkontroll': 'Egenkontroller',
   '/admin/rondering-schema': 'Rondering & Schema',
+  '/admin/manadens-kontroller': 'Månadens kontroller',
   '/admin/leads': 'Leads (B2B)',
   '/admin/leads-webb': 'Leads (Webb)',
   '/admin/forsaljning-marknad': 'Försäljning och marknad',

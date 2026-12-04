@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.142.0',
+    date: '2026-12-04',
+    title: 'Månadens kontroller',
+    items: [
+      { kind: 'nyhet', text: 'Ny sida Månadens kontroller i menyn, direkt under Rondering & Schema. Den visar per tekniker hur många stationskontroller som är utförda, kvar och försenade i månaden, dag för dag. Bläddra bakåt för att se utfallet för en avslutad månad.' },
+      { kind: 'nyhet', text: 'Tryck på en tekniker för att se kunderna. Öppna öppnar ärendet, där du flyttar tiden eller byter tekniker. Schemaikonen öppnar kundens schema. Att reda ut samlar kontroller utan tekniker, utan ärende eller som inte följer sitt ärende, och kunder som saknar schema.' },
+      { kind: 'buggfix', text: 'En stationskontroll som bokas från Skapa ärende får nu samma sluttid som ärendet.' },
+    ],
+  },
+  {
     version: '3.141.2',
     date: '2026-12-04',
     title: 'Slagfälla och rätt pris på tilläggsstationer',
