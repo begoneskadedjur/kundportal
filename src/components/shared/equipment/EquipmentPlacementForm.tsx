@@ -339,6 +339,26 @@ export function EquipmentPlacementForm({
     }
   }, [isEditing, loadingTypes, dynamicStationTypes])
 
+  // Tilläggspriserna för den stationstyp som är vald just nu. Föräldern skickar
+  // priser för en tidigare typ (eller ingen typ alls) i flera flöden, och då
+  // visades fel årspris (BE-0010020, 2026-12-04). Förälderns priser gäller bara
+  // tills formulärets egna har laddats.
+  const [typePrices, setTypePrices] = useState<{ typeId: string; prices: AddonPrices } | null>(null)
+  const [typePricesLoading, setTypePricesLoading] = useState(false)
+  const selectedTypeId = dynamicStationTypes.find(t => t.code === formData.equipment_type)?.id ?? null
+  useEffect(() => {
+    if (!customerId || !selectedTypeId) { setTypePrices(null); return }
+    let cancelled = false
+    setTypePricesLoading(true)
+    AddonStationBillingService.getAddonPrices(customerId, selectedTypeId)
+      .then(p => { if (!cancelled) setTypePrices({ typeId: selectedTypeId, prices: p }) })
+      .catch(() => { if (!cancelled) setTypePrices(null) })
+      .finally(() => { if (!cancelled) setTypePricesLoading(false) })
+    return () => { cancelled = true }
+  }, [customerId, selectedTypeId])
+  const effectiveAddonPrices = typePrices && typePrices.typeId === selectedTypeId ? typePrices.prices : addonPrices
+  const effectiveAddonPricesLoading = typePricesLoading || (!typePrices && addonPricesLoading)
+
   // Produkterna för vald stationstyp. Förvalet fylls i automatiskt så
   // teknikern slipper välja när typen bara har en produkt.
   useEffect(() => {
@@ -857,7 +877,7 @@ export function EquipmentPlacementForm({
             setFormData(prev => ({
               ...prev,
               is_addon: e.target.checked,
-              addon_billing_model: e.target.checked ? (prev.addon_billing_model ?? defaultAddonBillingModel(addonPrices)) : null,
+              addon_billing_model: e.target.checked ? (prev.addon_billing_model ?? defaultAddonBillingModel(effectiveAddonPrices)) : null,
             }))
           }}
           className="mt-0.5 w-4 h-4 rounded border-slate-600 bg-slate-800 text-[#20c58f] focus:ring-[#20c58f]"
@@ -881,8 +901,8 @@ export function EquipmentPlacementForm({
             <AddonModelPicker
               value={formData.addon_billing_model}
               onChange={(m) => setFormData(prev => ({ ...prev, addon_billing_model: m }))}
-              prices={addonPrices}
-              loading={addonPricesLoading}
+              prices={effectiveAddonPrices}
+              loading={effectiveAddonPricesLoading}
               disabled={paidLock.locked}
             />
           )}

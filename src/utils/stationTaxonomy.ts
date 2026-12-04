@@ -19,6 +19,8 @@ const CANON: Record<string, string> = {
   mekaniskfalla: 'mekanisk_falla',
   ljusfalla: 'ljusfalla',
   ljusfälla: 'ljusfalla',
+  slagfalla: 'slagfalla',
+  slagfälla: 'slagfalla',
 }
 
 /**

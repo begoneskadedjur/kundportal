@@ -225,6 +225,7 @@ export default function CaseDetailsModal({
 
   const equipmentTypeLabel = (type: string) => {
     if (type === 'mechanical_trap' || type === 'mekanisk_falla') return 'Mekanisk fälla'
+    if (type === 'slagfalla') return 'Slagfälla'
     if (type === 'concrete_station' || type === 'betongstation') return 'Betongstation'
     if (type === 'bait_station') return 'Betesstation'
     return type

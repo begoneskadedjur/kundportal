@@ -12,6 +12,8 @@ export const PATHS: Record<string, string> = {
   betongstation: '<path d="M2.5 19.5h19"/><path d="M4.5 19.5V10l2.5-2.5h10L19.5 10v9.5"/><path d="M4.5 10h15"/><path d="M8 19.5v-2.3a1.7 1.7 0 0 1 3.4 0v2.3"/><path d="M14.6 13.5h.01M16.8 15.8h.01M7.4 13.2h.01"/>',
   platstation: '<path d="M3 3v18"/><path d="M3 6.5 1.5 8M3 11l-1.5 1.5M3 15.5 1.5 17"/><path d="M3 5h14.5a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H13"/><path d="M8.5 19H3"/><rect x="12.5" y="10" width="4" height="3.4" rx=".6"/><path d="M13.5 10V9a1 1 0 0 1 2 0v1"/>',
   'mekanisk-falla': '<rect x="3" y="6" width="18" height="13" rx="1.5"/><path d="M5.5 9.2l1.25-1.2L8 9.2l1.25-1.2 1.25 1.2 1.25-1.2L13 9.2l1.25-1.2 1.25 1.2 1.25-1.2L18.5 9.2"/><path d="M6.5 19v-5a1.5 1.5 0 0 1 1.5-1.5h8a1.5 1.5 0 0 1 1.5 1.5v5"/><rect x="10.2" y="14.6" width="3.6" height="2.4" rx=".5"/>',
+  // Slagfälla från sidan: bottenplatta, uppfälld slagbygel, fjäder och betesplatta (2026-12-04)
+  slagfalla: '<rect x="2" y="16.5" width="20" height="3.5" rx="1"/><path d="M8.5 15 4 4h6.5"/><circle cx="8.5" cy="15" r="1.5"/><path d="M10 15h3.5"/><rect x="13.5" y="13.6" width="6" height="2.9" rx=".7"/>',
   ljusfalla: '<rect x="3" y="9" width="18" height="10" rx="2"/><path d="M6 12.5h12"/><path d="M6 15.5h12"/><path d="M7 6.2 6.2 4.5M12 5.8V3.5M17 6.2l.8-1.7"/>',
   'klisterfalla-krypande': '<path d="M2 17.5h20L18.5 13h-13z"/><path d="M5.5 13 7.5 10h9l2 3"/><path d="M9.5 11.6h.01M12 11.6h.01M14.5 11.6h.01"/>',
   'klisterfalla-flygande': '<path d="M2.5 19.5 8 9l5.5 10.5z"/><path d="M8 9l11-2.5 3 10.5-8.5 2.5"/><path d="M13.5 7.8V4.6a1.6 1.6 0 0 1 3.2 0"/><path d="M5.6 16.5h4.8"/>',

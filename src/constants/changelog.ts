@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.141.2',
+    date: '2026-12-04',
+    title: 'Slagfälla och rätt pris på tilläggsstationer',
+    items: [
+      { kind: 'nyhet', text: 'Ny stationstyp Slagfälla med egen ikon i kartor, listor, kundportalen och rapporterna. Fox, Gorilla, Snap-E och Silvalure finns som produkter.' },
+      { kind: 'andring', text: 'Mekanisk fälla, betesstation, plåtstation och slagfälla har egna tjänster för tillägg utöver avtal (44, 48, 49 och 260), med samma artikelnummer i Fortnox. Priserna sätts per prislista.' },
+      { kind: 'buggfix', text: 'Placera station visar priset för den stationstyp som är vald. Tidigare kunde priset för föregående typ, eller den automatiska prislistan, visas.' },
+      { kind: 'buggfix', text: 'En enhet utan egen prislista får huvudkontorets priser för tilläggsstationer, även per kontroll.' },
+    ],
+  },
+  {
     version: '3.141.1',
     date: '2026-12-03',
     title: 'Adressen går att rätta när rapporten skickas',

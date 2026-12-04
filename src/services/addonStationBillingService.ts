@@ -99,17 +99,14 @@ export class AddonStationBillingService {
       if (!error && data != null) perYear = Number(data)
     } else {
       const annualService = await this.getAddonAnnualService()
-      const annual = annualService
-        ? await PriceListService.getEffectiveServicePrice(annualService.id, customerId)
-        : null
-      const raw = annual?.price ?? annualService?.base_price ?? null
-      perYear = raw != null ? Number(raw) : null
+      const raw = annualService ? await this.servicePriceViaSql(annualService.id, customerId) : null
+      perYear = raw ?? (annualService?.base_price != null ? Number(annualService.base_price) : null)
     }
 
-    const round = roundService
-      ? await PriceListService.getEffectiveServicePrice(roundService.id, customerId)
-      : null
-    const perRound = round?.price ?? roundService?.base_price ?? null
+    // Samma uppslag som faktureringen (addon_service_price): en enhet utan egen
+    // prislista ärver huvudkontorets, före den automatiska prislistan.
+    const roundRaw = roundService ? await this.servicePriceViaSql(roundService.id, customerId) : null
+    const perRound = roundRaw ?? roundService?.base_price ?? null
     const hasContract = !candidates.error && Array.isArray(candidates.data) && candidates.data.length > 0
     return {
       perYear: perYear != null && perYear > 0 ? perYear : null,
@@ -118,6 +115,21 @@ export class AddonStationBillingService {
       hasContract,
       stationTypeId: stationTypeId ?? null,
     }
+  }
+
+  /** Tjänstens pris för kunden enligt SQL-funktionen addon_service_price, eller null. */
+  private static async servicePriceViaSql(serviceId: string, customerId: string): Promise<number | null> {
+    const { data, error } = await supabase.rpc('addon_service_price', {
+      p_service_id: serviceId,
+      p_customer_id: customerId,
+      p_contract_id: null,
+    })
+    if (error) {
+      console.error('[AddonStationBilling] Kunde inte läsa tjänstepriset:', error)
+      const fallback = await PriceListService.getEffectiveServicePrice(serviceId, customerId)
+      return fallback?.price != null ? Number(fallback.price) : null
+    }
+    return data != null ? Number(data) : null
   }
 
   /** Produkterna teknikern kan välja mellan för en stationstyp. */

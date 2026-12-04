@@ -96,7 +96,9 @@ function typkod(ord: string): string | null {
   // Avloppsfällor är egna typer sedan 2026-11-24. "Avloppsfälla" utan märke går inte att avgöra.
   if (o.includes('trap-x') || o.includes('trapx') || o.includes('trap x')) return 'avloppsfalla_trapx'
   if (o.includes('rat-exx') || o.includes('ratexx') || o.includes('råttstopp')) return 'avloppsfalla_ratexx'
-  if (o.includes('mekanisk') || o.includes('aurotrap') || o.includes('slagfäll') || o.includes('råttfäll')) return 'mekanisk_falla'
+  // Slagfälla är en egen typ sedan 2026-12-04
+  if (o.includes('slagfäll')) return 'slagfalla'
+  if (o.includes('mekanisk') || o.includes('aurotrap') || o.includes('råttfäll')) return 'mekanisk_falla'
   return null
 }
 
