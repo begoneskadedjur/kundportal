@@ -29,7 +29,7 @@ export default function PaymentBlockNotice({ status, variant, customerBasePath, 
   const stop = variant === 'stop'
   const invoices = (status.invoices ?? []).filter((i) => !i.exempt)
   const link = customerBasePath && status.customer_id
-    ? `${customerBasePath}/${status.customer_id}?tab=fakturering`
+    ? `${customerBasePath}/${status.customer_id}?tab=installningar`
     : null
 
   return (

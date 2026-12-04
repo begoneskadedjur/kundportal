@@ -53,6 +53,8 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Tillägg och utfall under Utrustning (och från § 3): tilläggsstationerna per del, enhet och typ med pris per år, intäkt, fakturerat, inköp och när de är återbetalda, och hur många som är utsatta, att besluta, glappfakturerade och med i årsfakturan.' },
       { kind: 'nyhet', text: 'Under Inställningar för en del eller enhet jämförs avtalat antal stationer med stationerna på plats per typ. Det är bara information, inget ändras automatiskt.' },
       { kind: 'andring', text: 'Ändrat pris på en del eller en enhet som flyttas till en annan del under Inställningar visar först samma sak som Ny del: premien före och efter, delar som ändras och nästa årsfakturas rader. Ny del, uppdelning och dessa ändringar sparas nu i ett svep, så att inget blir halvsparat. Om bara omräkningen av premien misslyckas står det tydligt, och Försök igen gör om just den.' },
+      { kind: 'nyhet', text: 'Nya guider i handboken: Hitta rätt i kundkortet och avtalet, Besluta tilläggsstationer och skapa fakturan, och Lägg upp ett avtal i delar.' },
+      { kind: 'buggfix', text: 'Notisen och den röda raden om betalningsspärr öppnar nu Inställningar, där spärren ligger i nya kundkortet.' },
     ],
   },
   {

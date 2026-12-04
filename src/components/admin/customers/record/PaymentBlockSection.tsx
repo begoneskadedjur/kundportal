@@ -73,12 +73,12 @@ export function PaymentBlockStrip({
         {paymentBlockSummary(status) ? `. ${paymentBlockSummary(status)}` : ''}
       </span>
       {via ? (
-        <Link to={`${basePath}/${status.customer_id}?tab=fakturering`} className="text-red-300 hover:text-red-200 underline">
+        <Link to={`${basePath}/${status.customer_id}?tab=installningar`} className="text-red-300 hover:text-red-200 underline">
           Öppna huvudkontoret
         </Link>
       ) : (
         <button type="button" onClick={onOpenBilling} className="text-red-300 hover:text-red-200 underline">
-          Visa i Fakturering
+          Visa i Inställningar
         </button>
       )}
     </div>
@@ -263,7 +263,7 @@ export default function PaymentBlockSection({
         {viaParent && status.customer_id && (
           <p className="text-slate-400">
             Spärren sitter på huvudkontoret och gäller alla enheter.{' '}
-            <Link to={`${basePath}/${status.customer_id}?tab=fakturering`} className="text-[#20c58f] hover:underline">
+            <Link to={`${basePath}/${status.customer_id}?tab=installningar`} className="text-[#20c58f] hover:underline">
               Hantera den hos {status.customer_name ?? 'huvudkontoret'}
             </Link>
           </p>
