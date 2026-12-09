@@ -1,5 +1,5 @@
 -- Anteckningar blir en egen flik i kundkortet (3.148.0, 2026-12-09): guiden
--- "Hitta rätt i kundkortet och avtalet". EJ KÖRD. Körs efter Christians ja.
+-- "Hitta rätt i kundkortet och avtalet". KÖRD 2026-12-09.
 -- Ingen schemaändring, bara raden guide-kundkortet-avtalet-kontor i intranet_documents.
 --
 -- Bygger på guide_anteckningar_2026-12-09.sql (körd) och ersätter dess meningar:
