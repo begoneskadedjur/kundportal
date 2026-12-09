@@ -5,7 +5,8 @@
 // med kunden vald: Kunden, Fakturaväg, Betalningsspärr, Enheter), kundkort2/ContractTree
 // (Välj vad du tittar på, delar, enheter, Avrop, orange punkt), AgreementDocument (§ 1 till § 5,
 // länken Gamla avtalskartan), ScopeOverview (enhetskortet med källa per fält), SettingsTab
-// (Inställningar för enheten, Ett tomt fält ärvs i ordningen enhet, del, avtal, kund) och AttGora.
+// (Inställningar för enheten, Ett tomt fält ärvs i ordningen enhet, del, avtal, kund), AttGora och
+// Anteckningar (3.148.0: Viktigt, Uppföljning, Övrigt under Att göra).
 // Kund, enheter, belopp och namn är påhittade.
 
 import { useState, type ReactNode } from 'react'
@@ -107,7 +108,8 @@ function Avtalet({ tryck, markera, nr }: { tryck: (id: string) => void; markera?
           </Markor>
         </footer>
       </article>
-      <aside className="self-start rounded-xl border border-slate-700/60 bg-slate-900 p-2.5">
+      <div className="grid gap-2 self-start">
+      <aside className="rounded-xl border border-slate-700/60 bg-slate-900 p-2.5">
         <p className="pb-1 text-[12px] font-semibold text-slate-100">Att göra</p>
         <button type="button" onClick={() => tryck('attgora')} className="flex items-start gap-2 text-left">
           <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-500" aria-hidden />
@@ -117,6 +119,15 @@ function Avtalet({ tryck, markera, nr }: { tryck: (id: string) => void; markera?
           </span>
         </button>
       </aside>
+      <aside className="rounded-xl border border-slate-700/60 bg-slate-900 p-2.5">
+        <p className="pb-1 text-[12px] font-semibold text-slate-100">Anteckningar</p>
+        <button type="button" onClick={() => tryck('anteckningar')} className="flex flex-col gap-0.5 text-left">
+          <Punkt farg="bg-amber-500" text="Viktigt" />
+          <span className="block text-[10.5px] text-slate-300">Tilläggen på Kontor fakturerades för hand 2026, därför är 2027 års tilläggsfaktura lägre.</span>
+          <span className="block text-[10px] text-slate-500">Anna Exempel, 2026-12-09</span>
+        </button>
+      </aside>
+      </div>
     </div>
   )
 }
@@ -326,6 +337,7 @@ function Ovning() {
     if (klar) return
     if (id === 'gamla') return miss('Gamla avtalskartan behövs inte här. Enhetens inställningar står i kundkortet: välj enheten i trädet.')
     if (id === 'attgora') return miss('Att göra visar det som ska göras. Välj Exempel AB Lager i trädet till vänster.')
+    if (id === 'anteckningar') return miss('Anteckningar är det kontoret skrivit om kunden. Referensen står i enhetens inställningar: välj Exempel AB Lager i trädet.')
     let n = l
     if (id.startsWith('trad:')) {
       const u = id.slice(5) as Urval

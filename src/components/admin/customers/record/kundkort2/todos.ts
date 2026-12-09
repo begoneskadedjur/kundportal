@@ -12,6 +12,8 @@ export interface TodoItem {
   /** Arbetslistans uppgift (öppnas i gamla avtalskartan) eller en enhet i trädet */
   workItem?: ContractWorkItem
   unitId?: string
+  /** Förfallen uppföljning i Anteckningar (notes.ts) */
+  noteId?: string
   contractId: string | null
 }
 

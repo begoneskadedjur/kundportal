@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.148.0',
+    date: '2026-12-09',
+    title: 'Anteckningar på kundkortet',
+    items: [
+      { kind: 'nyhet', text: 'Anteckningar under Att göra i kundkortets Översikt, för admin och koordinator. Välj Viktigt, Uppföljning eller Övrigt och skriv det som andra behöver veta, till exempel varför en faktura avviker. Tekniker och kunder ser inte anteckningarna.' },
+      { kind: 'nyhet', text: 'Anteckningarna följer urvalet i trädet: på kunden syns allt, även enheternas med enhetens namn, och på ett avtal, en del eller en enhet syns det som hör dit. Viktiga ligger överst och ger en orange punkt i trädet.' },
+      { kind: 'nyhet', text: 'Ange ett datum att följa upp. När dagen kommer blir anteckningen en rad i Att göra. Markera klar när saken är löst, klara anteckningar finns kvar under Visa klara.' },
+    ],
+  },
+  {
     version: '3.147.0',
     date: '2026-12-05',
     title: 'FEV och WBAB har ett avtal var, takten följer delen',

@@ -61,7 +61,10 @@ import AttGora from './kundkort2/AttGora'
 import { buildTodos, type TodoItem } from './kundkort2/todos'
 import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
 import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
-import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useStationInfo } from './kundkort2/useKundkortData'
+import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useCustomerNotes, useStationInfo } from './kundkort2/useKundkortData'
+import Anteckningar from './kundkort2/Anteckningar'
+import { filterNotes, isFlagged, noteTarget, noteTodos, noteWhere } from './kundkort2/notes'
+import type { CustomerNote } from '../../../../types/customerNotes'
 import NyDel from './kundkort2/NyDel'
 import TillaggUtfall from './kundkort2/TillaggUtfall'
 import { KORT } from './kundkort2/styles'
@@ -121,6 +124,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   )
   /** Bumpas efter skrivningar i kundkortet så delar och avtalsrader läses om */
   const [reloadKey, setReloadKey] = useState(0)
+  const [notesKey, setNotesKey] = useState(0)
   /** Ny del eller Dela upp i delar, öppen för ett avtal */
   const [partWizard, setPartWizard] = useState<{ contractId: string; mode: 'ny' | 'dela' } | null>(null)
   /** Skrolla till Tillägg och utfall när Utrustning-fliken öppnats från § 3 */
@@ -249,7 +253,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   }, [data])
 
   const { customer, root, units, caseCounts, access } = data
-  const { profile } = useAuth()
+  const { profile, user } = useAuth()
   const {
     customerById,
     additionsByCustomer,
@@ -317,6 +321,17 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   )
   const selection = useMemo(() => parseSelection(rawUrval, model), [rawUrval, model])
   const scope = useMemo(() => resolveScope(selection, model), [selection, model])
+
+  // Anteckningar (customer_notes): bara admin och koordinator
+  const isOffice =
+    profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin || !!profile?.is_koordinator
+  const allNotes = useCustomerNotes(familyIds, isOffice, notesKey)
+  const today = todayKey()
+  /** Orange punkt i trädet när urvalet har en viktig anteckning eller förfallen uppföljning */
+  const noteFlag = useCallback(
+    (sel: Selection) => !!allNotes && filterNotes(allNotes, sel, model, root.id).some((n) => isFlagged(n, today)),
+    [allNotes, model, root.id, today]
+  )
 
   // Filtrerade underlag till de befintliga sektionerna (samma referens tills urvalet eller datan ändras)
   const filtered = useMemo(
@@ -479,6 +494,12 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       })
       return
     }
+    if (t.noteId) {
+      const el = document.getElementById(`anteckning-${t.noteId}`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el?.focus({ preventScroll: true })
+      return
+    }
     if (t.unitId) select({ kind: 'enhet', contractId: t.contractId, unitId: t.unitId })
   }
 
@@ -518,13 +539,47 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const { casesF, inspectionsF, schedulesF, invoicesF, billingF, additionsF, workF, contractsF, sitesF, unitsF, accessF, equipmentFamily } = filtered
 
+  /** Att göra och Anteckningar i högerspalten. notesSel null = bara Att göra (övriga avtal hos en kund med flera). */
+  const sideColumn = (todos: TodoItem[], notesSel: Selection | null) => {
+    if (!notesSel) return <AttGora items={todos} onOpen={openTodo} />
+    const scoped = allNotes ? filterNotes(allNotes, notesSel, model, root.id) : null
+    const where = (n: CustomerNote) =>
+      noteWhere(n, notesSel, model, root.id, {
+        unit: (id) => {
+          const c = customerById.get(id)
+          return c ? customerRowName(c) : null
+        },
+        contract: (id) => {
+          const tc = findContract(model, id)
+          return tc ? contractDisplayName(tc.contract) : 'Avtalet'
+        },
+      })
+    return (
+      <div className="flex flex-col gap-4 min-w-0">
+        <AttGora items={[...todos, ...(scoped ? noteTodos(scoped, today, where) : [])]} onOpen={openTodo} />
+        {isOffice && (
+          <Anteckningar
+            key={serializeSelection(notesSel)}
+            notes={scoped}
+            target={noteTarget(notesSel, model, root.id)}
+            where={where}
+            today={today}
+            userId={user?.id ?? null}
+            actorName={profile?.display_name || profile?.email || 'Okänd'}
+            onChanged={() => setNotesKey((k) => k + 1)}
+          />
+        )}
+      </div>
+    )
+  }
+
   // Enheter i familjen som inte ligger i något levande avtal
   const looseUnits = (() => {
     const inTree = new Set(model.contracts.flatMap((c) => c.units.map((u) => u.unitId)))
     return units.filter((u) => !inTree.has(u.id)).map((u) => ({ unitId: u.id, name: customerRowName(u) }))
   })()
 
-  const renderAgreement = (contractId: string, unitIds: Set<string> | null) => {
+  const renderAgreement = (contractId: string, unitIds: Set<string> | null, notesSel: Selection | null) => {
     const tc = findContract(model, contractId)
     if (!tc) return null
     const owner = customerById.get(tc.contract.customer_id ?? '') ?? root
@@ -573,7 +628,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           onDecideAddons={() => decideAddons(tc.contract.id, null)}
         />
         </div>
-        <AttGora items={buildTodos(tc, workItems, unitIds)} onOpen={openTodo} />
+        {sideColumn(buildTodos(tc, workItems, unitIds), notesSel)}
       </div>
     )
   }
@@ -658,7 +713,14 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             inspections={data.inspections}
             invoices={data.invoices}
           />
-          {model.contracts.length === 0 ? emptyContracts : model.contracts.map((tc) => renderAgreement(tc.contract.id, null))}
+          {model.contracts.length === 0 ? (
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+              {emptyContracts}
+              {sideColumn([], KUND)}
+            </div>
+          ) : (
+            model.contracts.map((tc, i) => renderAgreement(tc.contract.id, null, i === 0 ? KUND : null))
+          )}
           {looseUnits.length > 0 && model.contracts.length > 0 && (
             <p className="text-sm text-slate-500">
               {looseUnits.length} {looseUnits.length === 1 ? 'enhet ligger' : 'enheter ligger'} inte i något avtal.
@@ -672,13 +734,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         </div>
       )
     }
-    if (selection.kind === 'avtal') return renderAgreement(selection.contractId, null)
+    if (selection.kind === 'avtal') return renderAgreement(selection.contractId, null, selection)
     if (selection.kind === 'del' && selContract && selPart) {
       const unitIds = new Set(selPart.units.map((u) => u.unitId))
       return (
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
           <PartOverview tc={selContract} tp={selPart} onSelect={select} />
-          <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />
+          {sideColumn(buildTodos(selContract, workItems, unitIds), selection)}
         </div>
       )
     }
@@ -687,7 +749,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       return (
         <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
           <AvropOverview tc={selContract} onSelect={select} />
-          <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />
+          {sideColumn(buildTodos(selContract, workItems, unitIds), selection)}
         </div>
       )
     }
@@ -704,7 +766,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             lines={selContract && contractLines ? contractLines.get(selContract.contract.id) ?? [] : null}
             pendingAddonStations={pendingStationsFor(selContract?.contract.id ?? null, unitIds)}
           />
-          {selContract && <AttGora items={buildTodos(selContract, workItems, unitIds)} onOpen={openTodo} />}
+          {sideColumn(selContract ? buildTodos(selContract, workItems, unitIds) : [], selection)}
         </div>
       )
     }
@@ -834,7 +896,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-5 items-start">
         <div className="lg:sticky lg:top-4">
-          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} />
+          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} noteFlag={noteFlag} />
         </div>
 
         <main className="min-w-0">

@@ -9,6 +9,8 @@ import { supabase } from '../../../../../lib/supabase'
 import { ContractPartsService } from '../../../../../services/contractPartsService'
 import type { ContractPart } from '../../../../../types/contractParts'
 import { moneyPerStation, type AddonStation, type StationMoney } from './tillagg'
+import { CustomerNoteService } from '../../../../../services/customerNoteService'
+import type { CustomerNote } from '../../../../../types/customerNotes'
 
 export interface ContractLine {
   id: string
@@ -305,4 +307,33 @@ export function useAddonData(familyIds: string[], contractIds: string[], enabled
     }
   }, [famKey, conKey, enabled, reloadKey])
   return data
+}
+
+/**
+ * Anteckningarna för kunden och enheterna (customer_notes). enabled = admin
+ * eller koordinator; för andra blir listan tom (RLS släpper inte in dem).
+ * null innan de är hämtade.
+ */
+export function useCustomerNotes(familyIds: string[], enabled: boolean, reloadKey: number): CustomerNote[] | null {
+  const [notes, setNotes] = useState<CustomerNote[] | null>(null)
+  const key = [...familyIds].sort().join(',')
+  useEffect(() => {
+    let cancelled = false
+    const ids = key ? key.split(',') : []
+    if (!enabled || ids.length === 0) {
+      setNotes([])
+      return
+    }
+    CustomerNoteService.listFor(ids)
+      .then((rows) => {
+        if (!cancelled) setNotes(rows)
+      })
+      .catch(() => {
+        if (!cancelled) setNotes([])
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [key, enabled, reloadKey])
+  return notes
 }

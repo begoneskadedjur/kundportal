@@ -25,6 +25,8 @@ interface Props {
   looseUnits: { unitId: string; name: string }[]
   selection: Selection
   onSelect: (sel: Selection) => void
+  /** Urvalet har en viktig anteckning eller förfallen uppföljning (Anteckningar) */
+  noteFlag?: (sel: Selection) => boolean
 }
 
 interface Node {
@@ -46,7 +48,9 @@ function unitMeta(u: TreeUnit): string {
   return [st, todo].filter(Boolean).join(' · ')
 }
 
-export default function ContractTree({ model, customerName, looseUnits, selection, onSelect }: Props) {
+const NO_FLAG = () => false
+
+export default function ContractTree({ model, customerName, looseUnits, selection, onSelect, noteFlag = NO_FLAG }: Props) {
   const totalUnits = useMemo(() => new Set(model.contracts.flatMap((c) => c.units.map((u) => u.unitId))).size + looseUnits.length, [model, looseUnits])
   const searchable = totalUnits > 15
   const [query, setQuery] = useState('')
@@ -69,29 +73,33 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
   const { nodes, allNodes } = useMemo(() => {
     const build = (forceOpen: boolean): Node[] => {
     const out: Node[] = []
-    const unitNode = (u: TreeUnit, depth: number): Node => ({
-      key: `enhet:${u.unitId}:${u.contractId}`,
-      sel: { kind: 'enhet', contractId: u.contractId, unitId: u.unitId },
-      depth,
-      icon: 'avtalskarta.enhet',
-      name: u.name,
-      meta: unitMeta(u),
-      todo: u.todos.length > 0,
-    })
+    const unitNode = (u: TreeUnit, depth: number): Node => {
+      const sel: Selection = { kind: 'enhet', contractId: u.contractId, unitId: u.unitId }
+      return {
+        key: `enhet:${u.unitId}:${u.contractId}`,
+        sel,
+        depth,
+        icon: 'avtalskarta.enhet',
+        name: u.name,
+        meta: unitMeta(u),
+        todo: u.todos.length > 0 || noteFlag(sel),
+      }
+    }
     const addContractChildren = (tc: TreeContract, depth: number) => {
       for (const p of tc.parts) {
         const key = `del:${p.part.id}`
         const visible = p.units.filter(match)
         if (q && visible.length === 0) continue
         const open = forceOpen || !!q || isOpen(key)
+        const partSel: Selection = { kind: 'del', contractId: tc.contract.id, partId: p.part.id }
         out.push({
           key,
-          sel: { kind: 'del', contractId: tc.contract.id, partId: p.part.id },
+          sel: partSel,
           depth,
           icon: open ? 'avtalskarta.oppen' : 'avtalskarta.stangd',
           name: partLabel(p.part),
           meta: `${antal(p.units.length, 'enhet', 'enheter')} · ${kr(p.premium)}`,
-          todo: p.todo,
+          todo: p.todo || noteFlag(partSel),
           branch: true,
           open,
         })
@@ -110,7 +118,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
             icon: tc.avrop.length > 0 && open ? 'avtalskarta.oppen' : 'avtalskarta.avrop',
             name: 'Avrop',
             meta: antal(tc.avrop.length, 'enhet', 'enheter'),
-            todo: tc.avrop.some((u) => u.todos.length > 0),
+            todo: tc.avrop.some((u) => u.todos.length > 0) || noteFlag({ kind: 'avrop', contractId: tc.contract.id }),
             branch: tc.avrop.length > 0,
             open,
           })
@@ -135,7 +143,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
         icon: 'allman.foretag',
         name: tc ? `${customerName} · ${contractDisplayName(tc.contract)}` : customerName,
         meta: tc ? contractMeta(tc) : 'inget avtal',
-        todo: model.todo,
+        todo: model.todo || noteFlag({ kind: 'kund' }),
       })
       if (tc) addContractChildren(tc, 1)
     } else {
@@ -146,7 +154,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
         icon: 'allman.foretag',
         name: customerName,
         meta: antal(model.contracts.length, 'avtal', 'avtal'),
-        todo: model.todo,
+        todo: model.todo || noteFlag({ kind: 'kund' }),
       })
       for (const tc of model.contracts) {
         out.push({
@@ -156,7 +164,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
           icon: 'kund.avtal',
           name: contractDisplayName(tc.contract),
           meta: contractMeta(tc),
-          todo: tc.todo,
+          todo: tc.todo || noteFlag({ kind: 'avtal', contractId: tc.contract.id }),
         })
         addContractChildren(tc, 2)
       }
@@ -170,14 +178,14 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
         icon: 'avtalskarta.enhet',
         name: u.name,
         meta: 'utan avtal',
-        todo: false,
+        todo: noteFlag({ kind: 'enhet', contractId: null, unitId: u.unitId }),
       })
     }
     return out
     }
     return { nodes: build(false), allNodes: build(true) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, customerName, looseUnits, q, toggled, single])
+  }, [model, customerName, looseUnits, q, toggled, single, noteFlag])
 
   const onRow = (n: Node) => {
     if (n.branch && sameSelection(n.sel, selection)) toggle(n.key)
