@@ -3,7 +3,7 @@ import type { RecordContract, RecordContractSite, RecordCustomer } from '../../.
 import type { ContractPart } from '../../../../../types/contractParts'
 import type { CustomerNote } from '../../../../../types/customerNotes'
 import { buildTree } from './selection'
-import { filterNotes, isFlagged, isOverdue, noteTarget, noteTodos, noteWhere, sortNotes } from './notes'
+import { dateFromKey, filterNotes, groupNotes, isFlagged, isOverdue, keyFromDate, noteTarget, noteTodos, noteWhere, openNoteCount, plusDate, sortNotes } from './notes'
 
 const cust = (id: string, site_name: string | null = null) =>
   ({ id, company_name: `Bolag ${id}`, site_name, parent_customer_id: id === 'hk' ? null : 'hk', billing_reference: null }) as unknown as RecordCustomer
@@ -113,5 +113,34 @@ describe('ordning, punkt och Att göra', () => {
     const names = { unit: () => null, contract: () => 'Avtalet' }
     expect(noteWhere(notes[2], { kind: 'kund' }, model, 'hk', names)).toBe('Pos. 6 Avfall')
     expect(noteWhere(notes[2], { kind: 'del', contractId: 'c1', partId: 'p6' }, model, 'hk', names)).toBeNull()
+  })
+})
+
+describe('fliken Anteckningar', () => {
+  const rows = [
+    note('o1', { created_at: '2026-12-01T10:00:00Z' }),
+    note('o2', { created_at: '2026-12-05T10:00:00Z' }),
+    note('v1', { kind: 'viktigt' }),
+    note('u2', { kind: 'uppfoljning', follow_up_date: '2026-12-20' }),
+    note('u1', { kind: 'uppfoljning', follow_up_date: '2026-12-08' }),
+    note('k1', { kind: 'viktigt', done_at: '2026-12-02T10:00:00Z' }),
+  ]
+  it('grupperar per sort, uppföljning på datum, klara för sig', () => {
+    const g = groupNotes(rows)
+    expect(g.viktigt.map((n) => n.id)).toEqual(['v1'])
+    expect(g.uppfoljning.map((n) => n.id)).toEqual(['u1', 'u2'])
+    expect(g.ovrigt.map((n) => n.id)).toEqual(['o2', 'o1'])
+    expect(g.klara.map((n) => n.id)).toEqual(['k1'])
+    expect(openNoteCount(rows)).toBe(5)
+    expect(openNoteCount(null)).toBe(0)
+  })
+  it('datum räknas i lokal tid', () => {
+    expect(plusDate('2026-12-28', 7, 'dagar')).toBe('2027-01-04')
+    expect(plusDate('2026-03-28', 2, 'dagar')).toBe('2026-03-30')
+    expect(plusDate('2026-01-31', 1, 'manader')).toBe('2026-02-28')
+    expect(plusDate('2026-12-09', 1, 'manader')).toBe('2027-01-09')
+    expect(keyFromDate(dateFromKey('2026-03-29'))).toBe('2026-03-29')
+    expect(dateFromKey('')).toBeNull()
+    expect(keyFromDate(null)).toBe('')
   })
 })

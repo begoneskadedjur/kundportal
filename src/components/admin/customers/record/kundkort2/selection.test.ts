@@ -168,6 +168,7 @@ describe('urvalet i URL:en', () => {
     expect(readInitialView('?tab=enheter')).toEqual({ tab: 'installningar', urval: null, oldMap: false })
     expect(readInitialView('?tab=fakturering&urval=del:p9')).toEqual({ tab: 'fakturering', urval: 'del:p9', oldMap: false })
     expect(readInitialView('?tab=nagot')).toEqual({ tab: 'oversikt', urval: null, oldMap: false })
+    expect(readInitialView('?tab=anteckningar&urval=kund')).toEqual({ tab: 'anteckningar', urval: 'kund', oldMap: false })
   })
 })
 

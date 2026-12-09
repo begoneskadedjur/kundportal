@@ -6,7 +6,8 @@
 // (Välj vad du tittar på, delar, enheter, Avrop, orange punkt), AgreementDocument (§ 1 till § 5,
 // länken Gamla avtalskartan), ScopeOverview (enhetskortet med källa per fält), SettingsTab
 // (Inställningar för enheten, Ett tomt fält ärvs i ordningen enhet, del, avtal, kund), AttGora och
-// Anteckningar (3.148.0: Viktigt, Uppföljning, Övrigt under Att göra).
+// Anteckningar (3.148.0, egen flik sedan 2026-12-09: Ny anteckning, Viktigt, Uppföljning, Övrigt;
+// i Översikt en kompakt ruta med de viktiga och länken Visa alla).
 // Kund, enheter, belopp och namn är påhittade.
 
 import { useState, type ReactNode } from 'react'
@@ -16,10 +17,10 @@ import type { GuideModul } from './registry'
 
 type Sida = 'lista' | 'kort' | 'gamla'
 type Urval = 'kund' | 'del1' | 'lager' | 'kontor' | 'del2' | 'pumphus' | 'avrop' | 'garage'
-type Flik = 'Översikt' | 'Ärenden' | 'Utrustning' | 'Fakturering' | 'Intäkter' | 'Inställningar' | 'Åtkomst'
+type Flik = 'Översikt' | 'Anteckningar' | 'Ärenden' | 'Utrustning' | 'Fakturering' | 'Intäkter' | 'Inställningar' | 'Åtkomst'
 interface Lage { sida: Sida; urval: Urval; flik: Flik }
 
-const FLIKAR: Flik[] = ['Översikt', 'Ärenden', 'Utrustning', 'Fakturering', 'Intäkter', 'Inställningar', 'Åtkomst']
+const FLIKAR: Flik[] = ['Översikt', 'Anteckningar', 'Ärenden', 'Utrustning', 'Fakturering', 'Intäkter', 'Inställningar', 'Åtkomst']
 const KUND = 'Exempel AB · Serviceavtal'
 
 const TRAD: { id: Urval; djup: number; ikon: IconName; namn: string; meta: string; punkt?: boolean }[] = [
@@ -118,16 +119,70 @@ function Avtalet({ tryck, markera, nr }: { tryck: (id: string) => void; markera?
             <span className="block text-[10.5px] text-slate-400">2 tilläggsstationer på Exempel AB Kontor väntar på beslut.</span>
           </span>
         </button>
+        <button type="button" onClick={() => tryck('attgora')} className="mt-1.5 flex items-start gap-2 text-left">
+          <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-500" aria-hidden />
+          <span>
+            <span className="block text-[11.5px] text-slate-100">Uppföljning 2026-12-04, Exempel AB Pumphus</span>
+            <span className="block text-[10.5px] text-slate-400">Ring fastighetsskötaren om nyckeln till pumphuset.</span>
+          </span>
+        </button>
       </aside>
       <aside className="rounded-xl border border-slate-700/60 bg-slate-900 p-2.5">
-        <p className="pb-1 text-[12px] font-semibold text-slate-100">Anteckningar</p>
-        <button type="button" onClick={() => tryck('anteckningar')} className="flex flex-col gap-0.5 text-left">
-          <Punkt farg="bg-amber-500" text="Viktigt" />
-          <span className="block text-[10.5px] text-slate-300">Tilläggen på Kontor fakturerades för hand 2026, därför är 2027 års tilläggsfaktura lägre.</span>
-          <span className="block text-[10px] text-slate-500">Anna Exempel, 2026-12-09</span>
+        <div className="flex items-center justify-between pb-1">
+          <p className="text-[12px] font-semibold text-slate-100">Anteckningar</p>
+          <button type="button" onClick={() => tryck('anteckningar')} className="text-[11px] text-[#20c58f]">Visa alla (3)</button>
+        </div>
+        <button type="button" onClick={() => tryck('anteckningar')} className="flex items-start gap-2 text-left">
+          <span className="mt-1.5 h-2 w-2 flex-shrink-0 rounded-full bg-amber-500" aria-hidden />
+          <span>
+            <span className="block text-[10.5px] text-slate-200">Tilläggen på Kontor fakturerades för hand 2026, därför är 2027 års tilläggsfaktura lägre.</span>
+            <span className="block text-[10px] text-slate-500">Exempel AB Kontor, Anna Exempel, 2026-12-09</span>
+          </span>
         </button>
       </aside>
       </div>
+    </div>
+  )
+}
+
+const ANTECKNINGAR: { sort: 'Viktigt' | 'Uppföljning' | 'Övrigt'; farg: string; rader: { var: string; urval: Urval[]; text: string; folj?: string; forfallen?: boolean; vem: string }[] }[] = [
+  { sort: 'Viktigt', farg: 'bg-amber-500', rader: [{ var: 'Exempel AB Kontor', urval: ['kund', 'del1', 'kontor'], text: 'Tilläggen på Kontor fakturerades för hand 2026, därför är 2027 års tilläggsfaktura lägre.', vem: 'Anna Exempel, 2026-12-09' }] },
+  { sort: 'Uppföljning', farg: 'bg-sky-500', rader: [
+    { var: 'Exempel AB Pumphus', urval: ['kund', 'del2', 'pumphus'], text: 'Ring fastighetsskötaren om nyckeln till pumphuset.', folj: '2026-12-04', forfallen: true, vem: 'Bertil Exempel, 2026-11-27' },
+  ] },
+  { sort: 'Övrigt', farg: 'bg-slate-500', rader: [{ var: '', urval: ['kund'], text: 'Fakturan märks Ekonomi 4471 från januari.', vem: 'Anna Exempel, 2026-12-01' }] },
+]
+
+function AnteckningarFlik({ l, tryck }: { l: Lage; tryck: (id: string) => void }) {
+  const enhet = ENHETER.has(l.urval)
+  const grupper = ANTECKNINGAR.map(g => ({ ...g, rader: g.rader.filter(r => r.urval.includes(l.urval)) })).filter(g => g.rader.length > 0)
+  return (
+    <div className="grid gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <p className="text-[11px] text-slate-500">{l.urval === 'kund' ? 'Visar allt för kunden.' : enhet ? `Visar bara ${NAMN[l.urval]}.` : `Visar ${NAMN[l.urval]}.`}</p>
+        <button type="button" onClick={() => tryck('ny-anteckning')} className="inline-flex items-center gap-1 rounded-lg bg-[#20c58f] px-2.5 py-1 text-[11px] font-semibold text-[#04281c]">
+          <Icon name="allman.plus" size={16} />Ny anteckning
+        </button>
+      </div>
+      {grupper.length === 0 && <div className="rounded-xl border border-slate-700/60 bg-slate-900 p-3 text-[11.5px] text-slate-400">Inga öppna anteckningar.</div>}
+      {grupper.map(g => (
+        <section key={g.sort} className="rounded-xl border border-slate-700/60 bg-slate-900 px-3 py-2">
+          <p className="flex items-center gap-1.5 text-[12px] font-semibold text-slate-100">
+            <span className={`h-2 w-2 rounded-full ${g.farg}`} aria-hidden />{g.sort} <span className="font-normal text-slate-400">({g.rader.length})</span>
+          </p>
+          {g.rader.map(r => (
+            <div key={r.text} className="border-b border-slate-800/70 py-1.5 last:border-b-0">
+              <p className="flex flex-wrap items-center gap-x-2 text-[10.5px]">
+                {r.var && l.urval === 'kund' && <span className="font-semibold text-slate-200">{r.var}</span>}
+                {r.folj && <span className={r.forfallen ? 'font-semibold text-red-400' : 'text-slate-300'}>Följ upp {r.folj}{r.forfallen ? ', förfallen' : ''}</span>}
+              </p>
+              <p className="text-[11.5px] text-slate-100">{r.text}</p>
+              <p className="text-[10px] text-slate-500">{r.vem}</p>
+            </div>
+          ))}
+        </section>
+      ))}
+      <span className="text-[11px] text-[#20c58f]">Visa klara (2)</span>
     </div>
   )
 }
@@ -158,6 +213,7 @@ function Innehall({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => v
       </div>
     )
   }
+  if (l.flik === 'Anteckningar') return <AnteckningarFlik l={l} tryck={tryck} />
   if (l.flik === 'Inställningar') {
     if (l.urval === 'kund') {
       return (
@@ -291,7 +347,7 @@ function Skarm({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => void
               <Markor key={f} markor={mk(markera, `flik:${f}`, nr)}>
                 <button type="button" role="tab" aria-selected={l.flik === f} onClick={() => tryck(`flik:${f}`)}
                   className={`whitespace-nowrap border-b-2 pb-1 text-[11.5px] ${l.flik === f ? 'border-[#20c58f] font-semibold text-slate-50' : 'border-transparent text-slate-400'}`}>
-                  {f}
+                  {f === 'Anteckningar' ? 'Anteckningar (3)' : f}
                 </button>
               </Markor>
             ))}
@@ -312,7 +368,8 @@ const VISNING: { l: Lage; markera: string }[] = [
   { l: { ...KORT, urval: 'lager' }, markera: 'flik:Ärenden' },
   { l: { ...KORT, urval: 'lager', flik: 'Ärenden' }, markera: 'flik:Inställningar' },
   { l: { ...KORT, urval: 'lager', flik: 'Inställningar' }, markera: 'trad:kund' },
-  { l: { ...KORT, flik: 'Inställningar' }, markera: 'flik:Översikt' },
+  { l: { ...KORT, flik: 'Inställningar' }, markera: 'flik:Anteckningar' },
+  { l: { ...KORT, flik: 'Anteckningar' }, markera: 'flik:Översikt' },
   { l: KORT, markera: 'gamla' },
 ]
 
@@ -337,7 +394,7 @@ function Ovning() {
     if (klar) return
     if (id === 'gamla') return miss('Gamla avtalskartan behövs inte här. Enhetens inställningar står i kundkortet: välj enheten i trädet.')
     if (id === 'attgora') return miss('Att göra visar det som ska göras. Välj Exempel AB Lager i trädet till vänster.')
-    if (id === 'anteckningar') return miss('Anteckningar är det kontoret skrivit om kunden. Referensen står i enhetens inställningar: välj Exempel AB Lager i trädet.')
+    if (id === 'anteckningar' || id === 'ny-anteckning') return miss('Anteckningar är det kontoret skrivit om kunden. Referensen står i enhetens inställningar: välj Exempel AB Lager i trädet.')
     let n = l
     if (id.startsWith('trad:')) {
       const u = id.slice(5) as Urval
@@ -354,7 +411,7 @@ function Ovning() {
       n = { ...l, flik: f }
       if (f !== 'Inställningar' && f !== 'Översikt') {
         setL(n)
-        return miss(`${f} visar ${f === 'Ärenden' ? 'ärendena' : 'det som hör till fliken'} för urvalet. Referensen och dess källa står i Inställningar.`)
+        return miss(`${f} visar ${f === 'Ärenden' ? 'ärendena' : f === 'Anteckningar' ? 'kontorets anteckningar' : 'det som hör till fliken'} för urvalet. Referensen och dess källa står i Inställningar.`)
       }
     } else return
     setL(n)

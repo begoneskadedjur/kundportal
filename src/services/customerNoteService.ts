@@ -3,6 +3,7 @@
 // koordinator; anteckningar raderas aldrig, de markeras klara.
 
 import { supabase } from '../lib/supabase'
+import { toLocalISOStringWithOffset } from '../utils/dateHelpers'
 import type { CustomerNote, CustomerNoteInput, CustomerNoteTarget } from '../types/customerNotes'
 
 const COLUMNS =
@@ -49,7 +50,7 @@ export class CustomerNoteService {
   /** Klar (done = true) eller öppen igen. */
   static async setDone(id: string, done: boolean, userId: string | null, actorName: string): Promise<void> {
     const patch = done
-      ? { done_at: new Date().toISOString(), done_by: userId, done_by_name: actorName }
+      ? { done_at: toLocalISOStringWithOffset(), done_by: userId, done_by_name: actorName }
       : { done_at: null, done_by: null, done_by_name: null }
     const { error } = await supabase
       .from('customer_notes')

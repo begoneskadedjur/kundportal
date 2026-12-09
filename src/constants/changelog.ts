@@ -52,6 +52,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Anteckningar under Att göra i kundkortets Översikt, för admin och koordinator. Välj Viktigt, Uppföljning eller Övrigt och skriv det som andra behöver veta, till exempel varför en faktura avviker. Tekniker och kunder ser inte anteckningarna.' },
       { kind: 'nyhet', text: 'Anteckningarna följer urvalet i trädet: på kunden syns allt, även enheternas med enhetens namn, och på ett avtal, en del eller en enhet syns det som hör dit. Viktiga ligger överst och ger en orange punkt i trädet.' },
       { kind: 'nyhet', text: 'Ange ett datum att följa upp. När dagen kommer blir anteckningen en rad i Att göra. Markera klar när saken är löst, klara anteckningar finns kvar under Visa klara.' },
+      { kind: 'andring', text: 'Anteckningar är nu en egen flik i kundkortet, efter Översikt, med antalet öppna i fliknamnet. Tryck Ny anteckning för att skriva. Listan är bred och ordnad under Viktigt, Uppföljning (närmaste datum först, förfallna i rött) och Övrigt, med vem som skrev och när och enhetens namn när kunden är vald.' },
+      { kind: 'andring', text: 'Datumet att följa upp skrivs ÅÅÅÅ-MM-DD i en svensk kalender med måndag först, eller väljs med Om en vecka, Om två veckor och Om en månad. Knapparna Viktigt, Uppföljning och Övrigt rymmer hela sin text.' },
+      { kind: 'andring', text: 'I Översikt står bara en kort ruta med de viktiga anteckningarna och länken Visa alla. Förfallna uppföljningar står kvar i Att göra och öppnar fliken på rätt anteckning.' },
     ],
   },
   {

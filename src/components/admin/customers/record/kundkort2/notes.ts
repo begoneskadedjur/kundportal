@@ -115,3 +115,55 @@ export function noteTodos(notes: CustomerNote[], today: string, where: (n: Custo
     }
   })
 }
+
+export interface NoteGroups {
+  viktigt: CustomerNote[]
+  uppfoljning: CustomerNote[]
+  ovrigt: CustomerNote[]
+  klara: CustomerNote[]
+}
+
+/**
+ * Fliken Anteckningar: öppna anteckningar per sort och de klara för sig.
+ * Viktigt och Övrigt nyast först (uppföljningsdatum först om det finns),
+ * Uppföljning på datum, närmast först. Klara senast klar först.
+ */
+export function groupNotes(notes: CustomerNote[]): NoteGroups {
+  const sorted = sortNotes(notes)
+  const open = sorted.filter((n) => !n.done_at)
+  return {
+    viktigt: open.filter((n) => n.kind === 'viktigt'),
+    uppfoljning: open.filter((n) => n.kind === 'uppfoljning'),
+    ovrigt: open.filter((n) => n.kind === 'ovrigt'),
+    klara: sorted.filter((n) => !!n.done_at),
+  }
+}
+
+/** Antal öppna anteckningar (fliknamnet "Anteckningar (N)"). */
+export function openNoteCount(notes: CustomerNote[] | null): number {
+  return (notes ?? []).filter((n) => !n.done_at).length
+}
+
+function dateKey(d: Date): string {
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+}
+
+/** ÅÅÅÅ-MM-DD plus dagar eller månader, räknat i lokal tid (aldrig UTC). */
+export function plusDate(day: string, n: number, unit: 'dagar' | 'manader'): string {
+  const [y, m, d] = day.split('-').map(Number)
+  if (unit === 'dagar') return dateKey(new Date(y, m - 1, d + n))
+  // Månad: sista dagen i målmånaden om dagen saknas där (01-31 plus 1 = 02-28)
+  const last = new Date(y, m - 1 + n + 1, 0).getDate()
+  return dateKey(new Date(y, m - 1 + n, Math.min(d, last)))
+}
+
+/** ÅÅÅÅ-MM-DD → Date klockan 12 lokal tid (säkert mot sommartid), null om tomt. */
+export function dateFromKey(day: string | null | undefined): Date | null {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day ?? '')
+  return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]), 12) : null
+}
+
+/** Date → ÅÅÅÅ-MM-DD i lokal tid, tom sträng om null. */
+export function keyFromDate(d: Date | null): string {
+  return d ? dateKey(d) : ''
+}

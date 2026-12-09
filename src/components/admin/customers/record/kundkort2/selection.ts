@@ -470,10 +470,11 @@ export function filterAccess(access: RecordAccessData, scope: Scope): RecordAcce
 // ---------------------------------------------------------------------------
 // Gamla länkar
 
-export type RecordTab = 'oversikt' | 'arenden' | 'utrustning' | 'fakturering' | 'intakter' | 'installningar' | 'atkomst'
+export type RecordTab = 'oversikt' | 'anteckningar' | 'arenden' | 'utrustning' | 'fakturering' | 'intakter' | 'installningar' | 'atkomst'
 
 export const RECORD_TABS: { id: RecordTab; label: string }[] = [
   { id: 'oversikt', label: 'Översikt' },
+  { id: 'anteckningar', label: 'Anteckningar' },
   { id: 'arenden', label: 'Ärenden' },
   { id: 'utrustning', label: 'Utrustning' },
   { id: 'fakturering', label: 'Fakturering' },

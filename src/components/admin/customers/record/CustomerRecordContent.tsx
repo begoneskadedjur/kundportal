@@ -62,8 +62,8 @@ import { buildTodos, type TodoItem } from './kundkort2/todos'
 import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
 import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
 import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useCustomerNotes, useStationInfo } from './kundkort2/useKundkortData'
-import Anteckningar from './kundkort2/Anteckningar'
-import { filterNotes, isFlagged, noteTarget, noteTodos, noteWhere } from './kundkort2/notes'
+import Anteckningar, { AnteckningarKort } from './kundkort2/Anteckningar'
+import { filterNotes, isFlagged, noteTarget, noteTodos, noteWhere, openNoteCount } from './kundkort2/notes'
 import type { CustomerNote } from '../../../../types/customerNotes'
 import NyDel from './kundkort2/NyDel'
 import TillaggUtfall from './kundkort2/TillaggUtfall'
@@ -125,6 +125,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   /** Bumpas efter skrivningar i kundkortet så delar och avtalsrader läses om */
   const [reloadKey, setReloadKey] = useState(0)
   const [notesKey, setNotesKey] = useState(0)
+  /** Anteckningen att skrolla till när fliken Anteckningar öppnas från Att göra eller Översikt */
+  const [focusNote, setFocusNote] = useState<string | null>(null)
   /** Ny del eller Dela upp i delar, öppen för ett avtal */
   const [partWizard, setPartWizard] = useState<{ contractId: string; mode: 'ny' | 'dela' } | null>(null)
   /** Skrolla till Tillägg och utfall när Utrustning-fliken öppnats från § 3 */
@@ -376,6 +378,23 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     return () => window.clearTimeout(t)
   }, [scrollToAddons, activeTab, addonData])
 
+  // Fliken Anteckningar finns bara för admin och koordinator
+  useEffect(() => {
+    if (activeTab === 'anteckningar' && profile && !isOffice) setActiveTab('oversikt')
+  }, [activeTab, profile, isOffice])
+
+  // Skrolla till anteckningen som öppnades från Att göra eller rutan i Översikt
+  useEffect(() => {
+    if (!focusNote || activeTab !== 'anteckningar' || !allNotes) return
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(`anteckning-${focusNote}`)
+      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      el?.focus({ preventScroll: true })
+      setFocusNote(null)
+    }, 100)
+    return () => window.clearTimeout(t)
+  }, [focusNote, activeTab, allNotes])
+
   const renderContractCards = (compact: boolean, list: RecordContract[] = realContracts) =>
     list.map((contract) => {
       const owner = customerById.get(contract.customer_id ?? '') ?? root
@@ -483,6 +502,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     setScrollToAddons(true)
   }
 
+  /** Fliken Anteckningar, valfritt med en anteckning i fokus */
+  const openNotes = (noteId?: string) => {
+    setShowOldMap(false)
+    setActiveTab('anteckningar')
+    setFocusNote(noteId ?? null)
+  }
+
   const openTodo = (t: TodoItem) => {
     const w = t.workItem
     if (w) {
@@ -495,9 +521,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       return
     }
     if (t.noteId) {
-      const el = document.getElementById(`anteckning-${t.noteId}`)
-      el?.scrollIntoView({ behavior: 'smooth', block: 'center' })
-      el?.focus({ preventScroll: true })
+      openNotes(t.noteId)
       return
     }
     if (t.unitId) select({ kind: 'enhet', contractId: t.contractId, unitId: t.unitId })
@@ -539,36 +563,35 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const { casesF, inspectionsF, schedulesF, invoicesF, billingF, additionsF, workF, contractsF, sitesF, unitsF, accessF, equipmentFamily } = filtered
 
-  /** Att göra och Anteckningar i högerspalten. notesSel null = bara Att göra (övriga avtal hos en kund med flera). */
+  /** Var anteckningen sitter, sett från urvalet sel (enhetens namn, delen eller avtalet) */
+  const noteWhereFor = (sel: Selection) => (n: CustomerNote) =>
+    noteWhere(n, sel, model, root.id, {
+      unit: (id) => {
+        const c = customerById.get(id)
+        return c ? customerRowName(c) : null
+      },
+      contract: (id) => {
+        const tc = findContract(model, id)
+        return tc ? contractDisplayName(tc.contract) : 'Avtalet'
+      },
+    })
+
+  /** Anteckningarna i trädets urval (fliken Anteckningar och fliknamnets antal) */
+  const notesInSelection = allNotes ? filterNotes(allNotes, selection, model, root.id) : null
+
+  /**
+   * Att göra och den kompakta rutan Anteckningar i högerspalten. notesSel null =
+   * bara Att göra (övriga avtal hos en kund med flera). Anteckningarna skrivs i
+   * fliken Anteckningar.
+   */
   const sideColumn = (todos: TodoItem[], notesSel: Selection | null) => {
     if (!notesSel) return <AttGora items={todos} onOpen={openTodo} />
     const scoped = allNotes ? filterNotes(allNotes, notesSel, model, root.id) : null
-    const where = (n: CustomerNote) =>
-      noteWhere(n, notesSel, model, root.id, {
-        unit: (id) => {
-          const c = customerById.get(id)
-          return c ? customerRowName(c) : null
-        },
-        contract: (id) => {
-          const tc = findContract(model, id)
-          return tc ? contractDisplayName(tc.contract) : 'Avtalet'
-        },
-      })
+    const where = noteWhereFor(notesSel)
     return (
       <div className="flex flex-col gap-4 min-w-0">
         <AttGora items={[...todos, ...(scoped ? noteTodos(scoped, today, where) : [])]} onOpen={openTodo} />
-        {isOffice && (
-          <Anteckningar
-            key={serializeSelection(notesSel)}
-            notes={scoped}
-            target={noteTarget(notesSel, model, root.id)}
-            where={where}
-            today={today}
-            userId={user?.id ?? null}
-            actorName={profile?.display_name || profile?.email || 'Okänd'}
-            onChanged={() => setNotesKey((k) => k + 1)}
-          />
-        )}
+        {isOffice && <AnteckningarKort notes={scoped} where={where} onOpen={openNotes} />}
       </div>
     )
   }
@@ -926,9 +949,14 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
           {/* Flikrad */}
           <div role="tablist" aria-label="Flikar" className="flex items-center gap-5 border-b border-slate-800 overflow-x-auto">
-            {RECORD_TABS.map((tab) => {
+            {RECORD_TABS.filter((t) => t.id !== 'anteckningar' || isOffice).map((tab) => {
               const active = activeTab === tab.id
-              const label = tab.id === 'arenden' ? `${tab.label} (${casesF.length})` : tab.label
+              const label =
+                tab.id === 'arenden'
+                  ? `${tab.label} (${casesF.length})`
+                  : tab.id === 'anteckningar' && notesInSelection
+                    ? `${tab.label} (${openNoteCount(notesInSelection)})`
+                    : tab.label
               return (
                 <button
                   key={tab.id}
@@ -953,6 +981,23 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           <div hidden={activeTab !== 'oversikt'} className="pt-5">
             {renderOverview()}
           </div>
+
+          {isOffice && (
+            <div hidden={activeTab !== 'anteckningar'} className="pt-5">
+              <Anteckningar
+                key={serializeSelection(selection)}
+                notes={notesInSelection}
+                target={noteTarget(selection, model, root.id)}
+                targetLabel={selection.kind === 'kund' ? customerName : crumbs[crumbs.length - 1].label}
+                scopeText={scopeText}
+                where={noteWhereFor(selection)}
+                today={today}
+                userId={user?.id ?? null}
+                actorName={profile?.display_name || profile?.email || 'Okänd'}
+                onChanged={() => setNotesKey((k) => k + 1)}
+              />
+            </div>
+          )}
 
           <div hidden={activeTab !== 'arenden'} className="pt-5">
             <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
