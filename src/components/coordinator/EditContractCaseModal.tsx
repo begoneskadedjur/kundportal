@@ -85,7 +85,10 @@ import { useKontrollRapport } from '../technician/ny/rapporter/useKontrollRappor
 import { useStegForArende, stegTypForAvtalsarende, grannSteg, arAvtalsbesok, formateraKr, type StegId } from '../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../technician/ny/hjalp/HjalpText'
 import { kontrolleraAvslut, kraverRapport, RAPPORT_SAKNAS_FEL, statusAvslutSparr, type AvslutsHinder } from '../../services/arendeAvslutService'
+import { scopeFromCase, type AvetableringScope } from '../technician/ny/utrustning/avetableringScope'
+import { isDecommission } from '../../shared/avetablering'
 const StationInspectionPanel = lazy(() => import('../technician/inspection/StationInspectionPanel'))
+const AvetableringPanel = lazy(() => import('../technician/ny/utrustning/AvetableringPanel'))
 
 // Registrera svensk lokalisering för DatePicker
 registerLocale('sv', sv)
@@ -345,6 +348,31 @@ export default function EditContractCaseModal({
   // Inspektion stationer (service_type='inspection') — schemagenererad stationskontroll,
   // visas i denna modal med cyan-badge och "Gå till inspektion"-knapp i footern
   const isInspection = caseData?.service_type === 'inspection'
+
+  // Avetablering (service_type='decommission'): skapas bara vid uppsägning.
+  // Sista kontrollen med åtgång, sedan upphämtning. Omfattningen
+  // (cases.decommission_scope) läses här eftersom alla vyer inte hämtar fältet.
+  const isDecommissionCase = isDecommission(caseData?.service_type)
+  const [avetableringScope, setAvetableringScope] = useState<AvetableringScope | null>(null)
+  const [visaAvetablering, setVisaAvetablering] = useState(false)
+  const [avetableringNyckel, setAvetableringNyckel] = useState(0)
+  useEffect(() => {
+    setVisaAvetablering(false)
+    if (!isOpen || !isDecommissionCase || !caseData?.id) {
+      setAvetableringScope(null)
+      return
+    }
+    let avbruten = false
+    supabase
+      .from('cases')
+      .select('decommission_scope')
+      .eq('id', caseData.id)
+      .maybeSingle()
+      .then(({ data }) => {
+        if (!avbruten) setAvetableringScope(scopeFromCase((data as { decommission_scope?: unknown } | null)?.decommission_scope))
+      })
+    return () => { avbruten = true }
+  }, [isOpen, isDecommissionCase, caseData?.id])
 
   // Multisite recipient logic
   const isMultisiteCustomer = customerData?.is_multisite === true
@@ -1314,7 +1342,7 @@ export default function EditContractCaseModal({
       delete (cleanedFormData as any).service_group_id  // transient fält
       // Kontroller och etableringar i nya vyn: arbetsrapporten skrivs bara av avslutet
       // (klarmarkering eller Färdig med etablering), så modalens kopia får aldrig skriva över den
-      if (nyArbetsvy && (isInspection || isEstablishment)) delete (cleanedFormData as any).work_report
+      if (nyArbetsvy && (isInspection || isEstablishment || isDecommissionCase)) delete (cleanedFormData as any).work_report
 
       // Provision-flagga
       ;(cleanedFormData as any).is_commission_eligible = commissionEligible
@@ -1672,7 +1700,7 @@ export default function EditContractCaseModal({
     ingarIAvtalet: avtalsbesok,
     utanPris: isCustomerView,
     // Bedömningen visas bara där sektionen visas i dag, och aldrig för stationstyperna
-    utanBedomning: !caseData?.customer_id || isEstablishment || isInspection || /^(egenkontroll|rondering)/.test(stegServiceType || ''),
+    utanBedomning: !caseData?.customer_id || isEstablishment || isInspection || isDecommissionCase || /^(egenkontroll|rondering)/.test(stegServiceType || ''),
   })
 
   const rullaUpp = () => {
@@ -1704,7 +1732,7 @@ export default function EditContractCaseModal({
       return
     }
     setAktivtSteg('framme')
-    if (caseData.service_type !== 'inspection') return
+    if (caseData.service_type !== 'inspection' && caseData.service_type !== 'decommission') return
     let avbruten = false
     supabase
       .from('station_inspection_sessions')
@@ -1794,6 +1822,12 @@ export default function EditContractCaseModal({
         <span className="w-1.5 h-1.5 rounded-full bg-current" />
         {formData.status}
       </span>
+      {isDecommissionCase && (
+        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-orange-300">
+          <span aria-hidden="true" className="w-1.5 h-1.5 rounded-full bg-orange-400" />
+          Avetablering
+        </span>
+      )}
       {isEstablishment && (
         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium border bg-lime-500/20 text-lime-300 border-lime-500/30">
           <Building2 className="w-3 h-3" />
@@ -1972,6 +2006,12 @@ export default function EditContractCaseModal({
     navigate(`/technician/equipment?customer=${caseData.customer_id}`)
     onClose()
   }
+  // Avetablering: nya vyn har kontrollen och upphämtningen i steget Arbetet,
+  // gamla vyn visar samma delar i modalen
+  const gaTillAvetablering = () => {
+    if (nyArbetsvy) gaTillSteg('arbete')
+    else setVisaAvetablering(true)
+  }
   const gaTillInspektion = () => {
     navigate(`/technician/inspection/${caseData.id}`)
     onClose()
@@ -2005,6 +2045,12 @@ export default function EditContractCaseModal({
           >
             <MapPin className="w-4 h-4" />
             Gå till utplacering
+          </Button>
+        )}
+        {isDecommissionCase && !isCustomerView && (
+          <Button variant="primary" size="sm" onClick={gaTillAvetablering} className="flex items-center gap-2">
+            <SvgIcon name="bokning.avetablering" size={16} />
+            Gå till avetablering
           </Button>
         )}
         {/* Gå till inspektion — routen kräver technician-roll (admin har överåtkomst,
@@ -2375,6 +2421,13 @@ export default function EditContractCaseModal({
           text: 'Ändra status',
           beskrivning: `Nu ${formData.status}. Statusstegen visas överst i Alla uppgifter. Spara efter bytet.`,
           onClick: () => { setVisning('flikar'); rullaUpp() },
+        }] : []),
+        ...(isDecommissionCase && !isCustomerView ? [{
+          id: 'avetablering',
+          ikon: 'bokning.avetablering' as const,
+          text: 'Gå till avetablering',
+          beskrivning: 'Sista kontrollen med åtgång och upphämtningen av stationerna, i steget Arbetet.',
+          onClick: gaTillAvetablering,
         }] : []),
         ...(isEstablishment && (profile?.role === 'technician' || nyArbetsvy) ? [{
           id: 'utplacering',
@@ -2927,18 +2980,51 @@ export default function EditContractCaseModal({
             </CaseModalSection>
           ))}
 
+          {/* Avetablering i gamla vyn: samma kontroll och upphämtning som steget Arbetet */}
+          {!nyArbetsvy && isDecommissionCase && visaAvetablering && caseData?.id && caseData.customer_id && avetableringScope && (
+            <div className="space-y-3">
+              <Suspense fallback={<p className="p-4 text-sm text-slate-400">Laddar avetableringen...</p>}>
+                <StationInspectionPanel
+                  key={`${caseData.id}-${avetableringNyckel}`}
+                  caseId={caseData.id}
+                  embedded
+                  hideHeader
+                  avetablering={avetableringScope}
+                  beforeComplete={() =>
+                    kontrolleraAvslut({ caseId: caseData.id, kalla: 'cases', serviceType: 'decommission' })
+                      .then(h => h.filter(x => x.id !== 'stationer-okontrollerade').map(x => x.text))
+                  }
+                  onCompleted={async () => {
+                    if (isTimerRunning) await handleStopTimer()
+                    await refreshCaseData()
+                    onSuccess?.()
+                  }}
+                />
+                <AvetableringPanel
+                  caseId={caseData.id}
+                  customerId={caseData.customer_id}
+                  scope={avetableringScope}
+                  technicianId={profile?.technician_id ?? caseData.primary_technician_id ?? null}
+                  technicianName={caseData.primary_technician_name ?? null}
+                  lasEndast={(formData.status || '').toLowerCase().includes('avslutat')}
+                  onAndrad={() => setAvetableringNyckel(n => n + 1)}
+                />
+              </Suspense>
+            </div>
+          )}
+
           {/* Arbetsrapport */}
           {iSteg(['rapport'], (
           <CaseModalSection icon={FileText} iconClassName="text-purple-400" title="Arbetsrapport">
             {/* Kontroller och etableringar i nya vyn (2026-10-26): teknikern skriver
                 Kommentar från tekniker i kontrollrundan eller när etableringen avslutas.
                 Arbetsrapporten skrivs automatiskt vid avslutet och visas här som läsbar text. */}
-            {nyArbetsvy && (isInspection || isEstablishment) ? (
+            {nyArbetsvy && (isInspection || isEstablishment || isDecommissionCase) ? (
               formData.work_report?.trim() ? (
                 <p className="text-sm text-slate-300 whitespace-pre-wrap leading-relaxed">{formData.work_report}</p>
               ) : (
                 <p className="text-sm text-slate-400">
-                  Skrivs automatiskt när {isInspection ? 'kontrollen klarmarkeras' : 'etableringen avslutas'}: antalet stationer och din Kommentar från tekniker.
+                  Skrivs automatiskt när {isInspection || isDecommissionCase ? 'kontrollen klarmarkeras' : 'etableringen avslutas'}: antalet stationer och din Kommentar från tekniker.
                 </p>
               )
             ) : (
@@ -3471,17 +3557,18 @@ export default function EditContractCaseModal({
           <>
             {/* Arbetet, stationskontroll: samma kontroll som /technician/inspection/:id.
                 Monteras när steget öppnats första gången och hålls sedan monterad. */}
-            {isInspection && caseData?.id && (
+            {(isInspection || (isDecommissionCase && avetableringScope)) && caseData?.id && (
               <div className={stegLage && aktivtSteg === 'arbete' ? '-mx-4 border-y border-slate-700/50' : 'hidden'}>
                 {arbeteBesokt && (
                   <Suspense fallback={<p className="p-4 text-sm text-slate-400">Laddar stationskontrollen...</p>}>
                     <StationInspectionPanel
-                      key={caseData.id}
+                      key={isDecommissionCase ? `${caseData.id}-${avetableringNyckel}` : caseData.id}
                       caseId={caseData.id}
                       embedded
                       hideHeader
+                      avetablering={isDecommissionCase ? avetableringScope : null}
                       beforeComplete={() =>
-                        kontrolleraAvslut({ caseId: caseData.id, kalla: 'cases', serviceType: 'inspection' })
+                        kontrolleraAvslut({ caseId: caseData.id, kalla: 'cases', serviceType: isDecommissionCase ? 'decommission' : 'inspection' })
                           // Stationerna räknar panelen själv (knappen är avstängd tills alla är kontrollerade)
                           .then(h => h.filter(x => x.id !== 'stationer-okontrollerade').map(x => x.text))
                       }
@@ -3493,6 +3580,25 @@ export default function EditContractCaseModal({
                         onSuccess?.()
                         gaTillSteg('klart')
                       }}
+                    />
+                  </Suspense>
+                )}
+              </div>
+            )}
+
+            {/* Arbetet, avetablering: upphämtning en och en, Saknas och Hämta upp alla */}
+            {isDecommissionCase && avetableringScope && caseData?.id && caseData.customer_id && (
+              <div className={stegBlock('arbete')}>
+                {arbeteBesokt && (
+                  <Suspense fallback={<p className="p-4 text-sm text-slate-400">Laddar avetableringen...</p>}>
+                    <AvetableringPanel
+                      caseId={caseData.id}
+                      customerId={caseData.customer_id}
+                      scope={avetableringScope}
+                      technicianId={profile?.technician_id ?? caseData.primary_technician_id ?? null}
+                      technicianName={caseData.primary_technician_name ?? null}
+                      lasEndast={(formData.status || '').toLowerCase().includes('avslutat')}
+                      onAndrad={() => setAvetableringNyckel(n => n + 1)}
                     />
                   </Suspense>
                 )}

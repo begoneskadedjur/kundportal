@@ -34,8 +34,8 @@ describe('rapportSortFor', () => {
 })
 
 describe('matcharTyp', () => {
-  it('avtal omfattar extrabesök, etablering, rutin och övriga avtalsärenden', () => {
-    for (const typ of ['contract_extra', 'establishment', 'routine', 'contract'] as const) {
+  it('avtal omfattar extrabesök, etablering, avetablering, rutin och övriga avtalsärenden', () => {
+    for (const typ of ['contract_extra', 'establishment', 'decommission', 'routine', 'contract'] as const) {
       expect(matcharTyp({ typ }, 'avtal')).toBe(true)
     }
     expect(matcharTyp({ typ: 'inspection' }, 'avtal')).toBe(false)

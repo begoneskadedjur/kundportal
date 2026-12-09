@@ -101,6 +101,8 @@ import ChangeStationTypeSheet from '../../../components/shared/stations/ChangeSt
 import type { ChangeStationTypeResult } from '../../../services/stationTypeService'
 import type { StationType } from '../../../types/stationTypes'
 import type { StationTypeArticle } from '../../../types/addonStations'
+import { AvetableringService } from '../../../services/avetableringService'
+import { stationInDecommission } from '../../../shared/avetablering'
 
 // Statuspunktens färg per aktivitetsnivå (ersätter teckenikonerna ✓ ↑ ! !!)
 const STATUS_DOT_CLASS: Record<string, string> = {
@@ -249,6 +251,12 @@ export interface StationInspectionPanelProps {
   beforeComplete?: () => Promise<string[]>
   /** Embedded: dölj tillbakaknapp och rubrik (värden visar egen rubrik) */
   hideHeader?: boolean
+  /**
+   * Avetablering (cases.decommission_scope): sista kontrollen där stationerna
+   * hämtas efter kontrollen. Kontrollera + hämta upp gäller då avtalsstationer
+   * och de tillägg ärendet tar, via servern (decommission_set_station_status).
+   */
+  avetablering?: { includesContractStations: boolean; addonIds: string[] } | null
 }
 
 // Över portalens Modal (usePortal = z-index 9999)
@@ -263,7 +271,8 @@ export default function StationInspectionPanel({
   onExit,
   onCompleted,
   beforeComplete,
-  hideHeader = false
+  hideHeader = false,
+  avetablering = null
 }: StationInspectionPanelProps) {
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Kontrollernas ord från Inspektionsstatus, ritar om när tabellen lästs
@@ -1473,7 +1482,23 @@ export default function StationInspectionPanel({
       // Kontrollera + hämta upp: markera tilläggsstationen Borttagen EFTER att
       // kontrollen sparats (ordningen garanterar att sista kontrollen finns i
       // rapporten och faktureras en sista gång)
-      if (pickUpAfterSave && selectedStation.is_addon === true) {
+      if (pickUpAfterSave && avetablering && currentSession.case_id) {
+        // Avetablering: avtalsstationer och ärendets tillägg hämtas via servern,
+        // som kontrollerar att stationen ingår i ärendet
+        try {
+          await AvetableringService.setStationStatus(currentSession.case_id, selectedStation.id, !isOutdoor, 'removed')
+          if (isOutdoor) {
+            setOutdoorStations(prev => prev.map(s => s.id === selectedStation.id ? { ...s, status: 'removed' } : s))
+          } else {
+            setIndoorStations(prev => prev.map(s => s.id === selectedStation.id ? { ...s, status: 'removed' } : s))
+          }
+          setPickedUpCount(prev => prev + 1)
+          toast.success('Station kontrollerad och upphämtad')
+        } catch (pickupErr) {
+          console.error('Kunde inte hämta upp stationen:', pickupErr)
+          toast.error(`Kontrollen sparades men stationen kunde inte hämtas upp: ${pickupErr instanceof Error ? pickupErr.message : 'okänt fel'}`)
+        }
+      } else if (pickUpAfterSave && selectedStation.is_addon === true) {
         try {
           if (isOutdoor) {
             const res = await EquipmentService.updateEquipmentStatus(
@@ -1646,7 +1671,9 @@ export default function StationInspectionPanel({
           autoReport += `\n${placedDuring} tilläggsstation${placedDuring === 1 ? '' : 'er'} utplacerad${placedDuring === 1 ? '' : 'e'} utöver avtal enligt överenskommelse med kund.`
         }
       } catch { /* rapporttext får aldrig blockera avslutet */ }
-      if (pickedUpCount > 0) {
+      if (avetablering) {
+        autoReport = `Avetablering: sista kontroll av ${inspectedCount}/${totalCount} stationer, ${pickedUpCount} upphämtade efter kontrollen.`
+      } else if (pickedUpCount > 0) {
         autoReport += `\n${pickedUpCount} tilläggsstation${pickedUpCount === 1 ? '' : 'er'} upphämtad${pickedUpCount === 1 ? '' : 'e'} enligt överenskommelse med kund.`
       }
 
@@ -2891,7 +2918,10 @@ export default function StationInspectionPanel({
           const selTypeName = selectedStation.station_type_data?.name || selectedStation.equipment_type || selectedStation.station_type || 'Station'
           const selIcon = resolveStationIcon(selectedStation.article?.icon, selectedStation.station_type_data?.icon)
           const canEdit = session?.status !== 'completed'
-          const canPickUp = selectedStation.is_addon === true && selectedStation.status === 'active' && canEdit
+          const canPickUp = avetablering
+            ? selectedStation.status === 'active' && canEdit && stationInDecommission({ id: selectedStation.id, is_addon: selectedStation.is_addon ?? null }, avetablering)
+            : selectedStation.is_addon === true && selectedStation.status === 'active' && canEdit
+          const utanforAvetablering = !!avetablering && selectedStation.is_addon === true && !canPickUp && selectedStation.status === 'active'
           const lastHistory = stationHistory[0]
 
           return (
@@ -2985,6 +3015,12 @@ export default function StationInspectionPanel({
                           active: pickUpAfterSave
                         }}
                       />
+                      {utanforAvetablering && (
+                        <p className="flex items-start gap-2 text-xs text-slate-400">
+                          <span className="mt-1 w-2 h-2 rounded-full bg-violet-400 flex-shrink-0" aria-hidden />
+                          <span>Tillägg, löper utanför avtalet. Hämtas när den betalda perioden är slut.</span>
+                        </p>
+                      )}
                       {typePaidLock.locked && (
                         <p className="flex items-start gap-2 text-xs text-slate-400">
                           <span className="mt-1 w-2 h-2 rounded-full bg-amber-400 flex-shrink-0" aria-hidden />
@@ -3342,7 +3378,9 @@ export default function StationInspectionPanel({
                           <p className="flex gap-2.5 p-3 rounded-xl bg-violet-500/10 border border-violet-500/30 text-xs leading-relaxed text-violet-200">
                             <Icon name="station.hamtaupp" size={16} className="flex-shrink-0 mt-px" />
                             <span>
-                              {(selectedStation.addon_billing_model ?? 'per_round') === 'per_round'
+                              {avetablering
+                                ? 'Kontrollen sparas först, sedan hämtas stationen upp. Historiken finns kvar.'
+                                : (selectedStation.addon_billing_model ?? 'per_round') === 'per_round'
                                 ? 'Stationen tas bort när du sparar. Den faktureras en sista gång i den här rundan.'
                                 : 'Stationen tas bort när du sparar. Den slutar räknas vid nästa debitering.'}
                             </span>

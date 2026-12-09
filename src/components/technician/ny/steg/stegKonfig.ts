@@ -33,12 +33,13 @@ export interface StegDef {
  * Ärendetyperna i matrisen.
  * - inspection     stationskontroll (cases, service_type inspection)
  * - establishment  etablering (cases, service_type establishment)
+ * - decommission   avetablering (cases, service_type decommission): sista kontroll och upphämtning
  * - extra          extrabesök (cases, routine/contract_extra och övriga avtalsärenden)
  * - rondering      rondering (RonderingCaseModal)
  * - egenkontroll   egenkontroll (EgenkontrollCaseModal)
  * - privat         privat- och företagsärenden (EditCaseModal)
  */
-export type ArendeStegTyp = 'inspection' | 'establishment' | 'extra' | 'rondering' | 'egenkontroll' | 'privat'
+export type ArendeStegTyp = 'inspection' | 'establishment' | 'decommission' | 'extra' | 'rondering' | 'egenkontroll' | 'privat'
 
 export const ALLA_STEG: Record<StegId, StegDef> = {
   framme: { id: 'framme', namn: 'Framme', ikon: 'falt.framme' },
@@ -63,12 +64,13 @@ export const PRIS_UTOVER_AVTALET: StegDef = { id: 'pris', namn: 'Utöver avtalet
  * och etablering (utplaceringen av det som ingår). Tilläggsstationer utöver avtalet
  * faktureras ändå. Extrabesök och privat/företag debiteras som vanligt.
  */
-export const AVTALSBESOK_TYPER: ArendeStegTyp[] = ['inspection', 'establishment', 'rondering', 'egenkontroll']
+export const AVTALSBESOK_TYPER: ArendeStegTyp[] = ['inspection', 'establishment', 'decommission', 'rondering', 'egenkontroll']
 
 /** cases.service_type för besök som ingår i avtalet (debiteras inte, bara tillägg utöver avtalet) */
 export function arAvtalsbesok(serviceType: string | null | undefined): boolean {
   return serviceType === 'inspection'
     || serviceType === 'establishment'
+    || serviceType === 'decommission'
     || serviceType === 'rondering_trafikkontoret'
     || serviceType === 'egenkontroll_trafikkontoret'
 }
@@ -91,6 +93,7 @@ export function formateraKr(belopp: number): string {
 export const STEG_PER_TYP: Record<ArendeStegTyp, StegId[]> = {
   inspection: ['framme', 'arbete', 'rapport', 'pris', 'klart'],
   establishment: ['framme', 'arbete', 'foton', 'rapport', 'pris', 'klart'],
+  decommission: ['framme', 'arbete', 'rapport', 'pris', 'klart'],
   extra: ['framme', 'arbete', 'bedomning', 'foton', 'rapport', 'pris', 'klart'],
   rondering: ['framme', 'arbete', 'foton', 'rapport', 'pris', 'klart'],
   egenkontroll: ['framme', 'arbete', 'rapport', 'klart'],
@@ -138,6 +141,7 @@ export function useStegForArende(typ: ArendeStegTyp, val: StegVal = {}): StegDef
 export function stegTypForAvtalsarende(serviceType: string | null | undefined): ArendeStegTyp {
   if (serviceType === 'inspection') return 'inspection'
   if (serviceType === 'establishment') return 'establishment'
+  if (serviceType === 'decommission') return 'decommission'
   return 'extra'
 }
 

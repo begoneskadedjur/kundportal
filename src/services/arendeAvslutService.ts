@@ -77,7 +77,7 @@ async function hamtaArende(caseId: string, kalla: ArendeKalla): Promise<ArendeRa
  * skriven rapport: kontroller (stationerna och Kommentar från tekniker),
  * etableringar (utplaceringen) och egenkontroller (granskningen).
  */
-export const UTAN_SKRIVEN_RAPPORT = ['inspection', 'establishment', 'egenkontroll_trafikkontoret']
+export const UTAN_SKRIVEN_RAPPORT = ['inspection', 'establishment', 'decommission', 'egenkontroll_trafikkontoret']
 
 /** Ärendet kräver en skriven rapport innan det avslutas (2026-10-24) */
 export function kraverRapport(kalla: ArendeKalla, serviceType: string | null | undefined): boolean {
@@ -133,6 +133,12 @@ export function statusAvslutSparr(args: {
         : 'Teknikern avslutar den med Färdig med etablering i utplaceringen.'
     return `Etableringen avslutas inte med statusen. ${vag}${TA_BORT_I_STALLET}`
   }
+  if (serviceType === 'decommission') {
+    const vag = nyArbetsvy
+      ? 'Hämta upp stationerna och klarmarkera kontrollen i steget Arbetet.'
+      : 'Tryck Gå till avetablering, hämta upp stationerna och klarmarkera kontrollen.'
+    return `Avetableringen avslutas inte med statusen. ${vag}${TA_BORT_I_STALLET}`
+  }
   return null
 }
 
@@ -170,6 +176,33 @@ async function kontrolleraStationer(caseId: string): Promise<AvslutsHinder[]> {
   }]
 }
 
+/**
+ * Avetablering: alla stationer i ärendet (cases.decommission_scope) ska vara
+ * upphämtade eller saknade innan ärendet klarmarkeras (Färdig med avetablering).
+ */
+export async function kontrolleraAvetablering(caseId: string): Promise<AvslutsHinder[]> {
+  const { data: arende } = await supabase.from('cases').select('customer_id, decommission_scope').eq('id', caseId).maybeSingle()
+  const rad = arende as { customer_id: string | null; decommission_scope: { includes_contract_stations?: boolean; addon_station_ids?: { id: string }[] } | null } | null
+  if (!rad?.customer_id) return []
+  const scope = rad.decommission_scope ?? {}
+  const tillagg = new Set((scope.addon_station_ids ?? []).map((a) => a.id))
+  const [ute, inne] = await Promise.all([
+    getOutdoorStationsForCustomer(rad.customer_id),
+    getIndoorStationsForCustomer(rad.customer_id)
+  ])
+  const kvar = [...ute, ...inne].filter((s) => {
+    const st = s as { id: string; status?: string | null; is_addon?: boolean | null }
+    if (st.status && st.status !== 'active' && st.status !== 'damaged') return false
+    return st.is_addon === true ? tillagg.has(st.id) : scope.includes_contract_stations === true
+  }).length
+  if (kvar === 0) return []
+  return [{
+    id: 'avetablering-kvar',
+    text: `${kvar} stationer i avetableringen är inte upphämtade. Hämta upp dem eller markera Saknas innan du klarmarkerar.`,
+    steg: 'arbete'
+  }]
+}
+
 export async function kontrolleraAvslut(args: {
   caseId: string
   kalla: ArendeKalla
@@ -201,6 +234,10 @@ export async function kontrolleraAvslut(args: {
   // 2. Stationskontroll: alla stationer kontrollerade (bara avtalsärenden med session)
   if (kalla === 'cases' && (serviceType == null || serviceType === 'inspection')) {
     hinder.push(...await kontrolleraStationer(caseId))
+  }
+  // 2b. Avetablering: allt i ärendet upphämtat eller saknat
+  if (kalla === 'cases' && (arende.serviceType ?? serviceType) === 'decommission') {
+    hinder.push(...await kontrolleraAvetablering(caseId))
   }
 
   // 3. ROT utan fastighetsbeteckning (RUT kräver ingen) (bara privatärenden).
