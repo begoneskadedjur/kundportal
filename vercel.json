@@ -2,6 +2,7 @@
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
   "framework": "vite",
+  "regions": ["arn1"],
   "functions": {
     "api/**/*.ts": {
       "maxDuration": 300
