@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.149.0',
+    date: '2026-12-09',
+    title: 'Tilläggsfakturor per märkning för äldre utkast',
+    items: [
+      { kind: 'buggfix', text: 'Tilläggsfakturor som skapades före uppdelningen per märkning (bland annat FEV, WBAB, Falu kommun, Lugnet och MaserFrakt) räknas nu om av nattjobbet som alla andra utkast. Utkastet behåller de stationer som hör till dess märkning och får märkningen på fakturan. Övriga märkningar får egna tilläggsfakturor på sitt fakturadatum, utan att något faktureras två gånger.' },
+      { kind: 'andring', text: 'Ett utkast som ändrats för hand lämnas som det är och visas med texten "Ändrat för hand, kontrollera". Texterna hänvisar inte längre till Planera fakturor.' },
+    ],
+  },
+  {
     version: '3.148.0',
     date: '2026-12-09',
     title: 'Anteckningar på kundkortet',

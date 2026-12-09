@@ -30,8 +30,8 @@ import {
   type PlannedPeriod,
   type PlanningContract,
 } from './contractPlanner'
-import { computeAddonPlanV2, decorateV2Period, isAddonRulesV2 } from './addonPlanV2'
-import { markingKey } from './addonMarking'
+import { computeAddonPlanV2, decorateV2Period, existingByMarkingGroup, homeMarkingKey, isAddonRulesV2 } from './addonPlanV2'
+import { markingKey, markingKeyColumn } from './addonMarking'
 import { loadAddonV2Inputs, type AddonV2Inputs } from './addonV2Loader'
 import {
   buildContractInvoiceRows,
@@ -103,8 +103,8 @@ export interface DraftPlan {
   sources: Sources
   periods: PlannedPeriod[]
   equipmentPeriods: PlannedPeriod[]
-  /** Nya tilläggsregler: märkning och faktureringsgrupp per tilläggsperiod */
-  meta: Map<PlannedPeriod, { key: string; groupId: string | null }>
+  /** Nya tilläggsregler: nyckel, faktureringsgrupp och märkning per tilläggsperiod */
+  meta: Map<PlannedPeriod, { key: string; groupId: string | null; marking: string | null }>
   v2: boolean
   /** v2: databasen tar en tilläggsfaktura per märkning */
   v2Split: boolean
@@ -264,7 +264,7 @@ export function planDrafts(
     for (const g of plan.groups) {
       for (const p of g.periods) {
         if (!keep(p)) continue
-        meta.set(p, { key: g.markingKey, groupId: null })
+        meta.set(p, { key: g.markingKey, groupId: null, marking: g.marking })
         equipmentPeriods.push(p)
       }
     }
@@ -272,7 +272,7 @@ export function planDrafts(
     for (const b of plan.groupBuckets) {
       for (const p of b.periods) {
         if (!keep(p)) continue
-        meta.set(p, { key: b.markingKey, groupId: b.billingGroupId })
+        meta.set(p, { key: b.markingKey, groupId: b.billingGroupId, marking: b.marking })
         equipmentPeriods.push(p)
       }
     }
@@ -375,6 +375,7 @@ export interface SyncDraftItem {
   total_price: number
   vat_rate: number | null
   discount_percent: number | null
+  station_ids?: string[] | null
 }
 
 export interface SyncDraft {
@@ -399,7 +400,7 @@ export interface SyncDraft {
 
 const DRAFT_COLUMNS =
   'id, customer_id, invoice_number, status, fortnox_document_number, billing_period_start, billing_period_end, is_consolidated, contract_id, contract_invoice_kind, marking_key, addon_billing_group_id, invoice_marking, notes, subtotal'
-const DRAFT_ITEM_COLUMNS = 'invoice_items(id, contract_id, line_kind, article_code, article_name, quantity, unit_price, total_price, vat_rate, discount_percent)'
+const DRAFT_ITEM_COLUMNS = 'invoice_items(id, contract_id, line_kind, article_code, article_name, quantity, unit_price, total_price, vat_rate, discount_percent, station_ids)'
 
 const readyCache = new WeakMap<object, Promise<boolean>>()
 
@@ -509,17 +510,66 @@ export function isSyncCandidate(d: Pick<SyncDraft, 'contract_invoice_kind' | 'bi
 export function explainNoPlan(d: SyncDraft, contexts: ReadonlyMap<string, DraftContractContext>): string {
   const kind = d.contract_invoice_kind ?? 'premium'
   if (d.is_consolidated) {
-    if (kind !== 'premium') return 'Samlad faktura av annan typ än premie, välj i Planera fakturor'
+    if (kind !== 'premium') return 'Samlad faktura av annan typ än premie, kontrollera'
     const missing = draftContractIds(d).filter((id) => !contexts.has(id))
-    if (missing.length > 0) return 'Ett avtal på den samlade fakturan är inte levande eller faktureras inte, välj i Planera fakturor'
-    return 'Planen har ingen period för den samlade fakturan, välj i Planera fakturor'
+    if (missing.length > 0) return 'Ett avtal på den samlade fakturan är inte levande eller faktureras inte, kontrollera'
+    return 'Planen har ingen period för den samlade fakturan, kontrollera'
   }
   const ctx = d.contract_id ? contexts.get(d.contract_id) : null
-  if (!ctx) return 'Avtalet är inte levande eller faktureras inte, välj i Planera fakturor'
+  if (!ctx) return 'Avtalet är inte levande eller faktureras inte, kontrollera'
   if (ctx.current.v2 && kind === 'equipment' && ctx.current.v2Split && !d.marking_key) {
-    return 'Tilläggsfakturan saknar märkningsnyckel och delas i Planera fakturor'
+    return 'Tilläggsfakturan saknar märkningsnyckel och planen har ingen motsvarande märkning för perioden, kontrollera'
   }
-  return 'Planen har ingen motsvarande period (utkastet ska tas bort eller perioden täcks av en Fortnox-import), välj i Planera fakturor'
+  return 'Planen har ingen motsvarande period (utkastet ska tas bort eller perioden täcks av en Fortnox-import), kontrollera'
+}
+
+/** Märkningsnyckel och märkning som skrivs på ett utkast som saknar nyckel (skrivs med raderna). */
+export interface DraftMarkingAssign {
+  /** invoices.marking_key (null = gruppen utan märkning) */
+  markingKey: string | null
+  /** invoices.invoice_marking */
+  marking: string | null
+}
+
+/**
+ * Nya tilläggsregler med delning per märkning: hemgruppen för ett redigerbart
+ * tilläggsutkast utan märkningsnyckel och utan faktureringsgrupp (skapat
+ * innan delningen fanns). Samma fördelning som Planera fakturor
+ * (existingByMarkingGroup), med hemgruppen ur utkastets märkning eller
+ * stationer (homeMarkingKey). Övriga märkningar får egna fakturor av
+ * nattjobbet på sitt fakturadatum. null = ingen grupp har perioden.
+ */
+export function homeGroupForDraft(
+  d: SyncDraft,
+  plan: DraftPlan,
+  mode: ReturnType<typeof matchModeFor>
+): { key: string; planned: PlannedPeriod; assign: DraftMarkingAssign } | null {
+  const range = { start: d.billing_period_start as string, end: d.billing_period_end }
+  const byKey = new Map<string, PlannedPeriod[]>()
+  for (const p of plan.equipmentPeriods) {
+    const meta = plan.meta.get(p)
+    if (!meta || meta.groupId || (p.kind ?? 'premium') !== 'equipment') continue
+    byKey.set(meta.key, [...(byKey.get(meta.key) ?? []), p])
+  }
+  if (byKey.size === 0) return null
+  const matched = new Map<string, PlannedPeriod>()
+  for (const [key, periods] of byKey) {
+    const hit = findPlannedFor(periods, range, mode)
+    if (hit) matched.set(key, hit)
+  }
+  const draftStations = d.invoice_items.flatMap((it) => it.station_ids ?? [])
+  const groups = [...matched.entries()].map(([key, p]) => ({ key, stationIds: p.equipmentRows.flatMap((r) => r.station_ids ?? []) }))
+  const placed = existingByMarkingGroup(
+    [...byKey.keys()],
+    [{ id: d.id, status: d.status, invoice_number: d.invoice_number, is_historical: false, marking_key: null, billing_period_start: d.billing_period_start, billing_period_end: d.billing_period_end, total_amount: Number(d.subtotal ?? 0), subtotal: Number(d.subtotal ?? 0), invoice_type: 'contract' }],
+    () => homeMarkingKey(groups, { invoice_marking: d.invoice_marking, stationIds: draftStations })
+  )
+  const key = [...placed.entries()].find(([, list]) => list.some((e) => e.id === d.id))?.[0]
+  if (key === undefined) return null
+  const planned = matched.get(key)
+  if (!planned) return null
+  const marking = plan.meta.get(planned)?.marking ?? null
+  return { key, planned, assign: { markingKey: markingKeyColumn(marking ?? key), marking } }
 }
 
 /** Planens period och rader för ett utkast (ren). null = planen saknar perioden. */
@@ -527,7 +577,7 @@ export function targetForDraft(
   d: SyncDraft,
   contexts: ReadonlyMap<string, DraftContractContext>,
   which: 'current' | 'baseline'
-): { rows: InvoiceRowSpec[]; planned: PlannedPeriod } | null {
+): { rows: InvoiceRowSpec[]; planned: PlannedPeriod; assign?: DraftMarkingAssign } | null {
   const range = { start: d.billing_period_start as string, end: d.billing_period_end }
   const planOf = (ctx: DraftContractContext) => (which === 'baseline' ? ctx.baseline ?? ctx.current : ctx.current)
   const kind = d.contract_invoice_kind ?? 'premium'
@@ -552,8 +602,20 @@ export function targetForDraft(
   const ctx = contexts.get(d.contract_id)
   if (!ctx) return null
   const plan = planOf(ctx)
-  // Nya tilläggsregler: ett gammalt utkast utan märkningsnyckel delas av Planera fakturor
-  if (plan.v2 && kind === 'equipment' && plan.v2Split && !d.marking_key) return null
+  // Nya tilläggsregler: ett gammalt utkast utan märkningsnyckel får sin
+  // hemgrupp (nyckel och märkning skrivs med raderna), övriga märkningar
+  // skapas av nattjobbet
+  if (plan.v2 && kind === 'equipment' && plan.v2Split && !d.marking_key) {
+    if (d.addon_billing_group_id) return null
+    const home = homeGroupForDraft(d, plan, matchModeFor(ctx.contract))
+    if (!home) return null
+    const needsWrite = home.assign.markingKey !== null || (home.assign.marking ?? null) !== (d.invoice_marking ?? null)
+    return {
+      rows: buildContractInvoiceRows(d.contract_id, plan.sources, home.planned),
+      planned: home.planned,
+      ...(needsWrite ? { assign: home.assign } : {}),
+    }
+  }
   const invGroup = d.addon_billing_group_id ?? null
   const candidates = [...plan.periods, ...plan.equipmentPeriods].filter((p) => {
     if ((p.kind ?? 'premium') !== kind) return false
@@ -580,6 +642,8 @@ export const DRAFT_WRITE_REASON: Record<string, string> = {
   locked_status: 'Fakturan har bytt status under tiden',
   changed: 'Raderna ändrades under tiden, lämnas',
   concurrent: 'Räknas om av en annan körning',
+  key_changed: 'Fakturan fick märkningsnyckel under tiden',
+  key_taken: 'En annan faktura har redan märkningen för perioden, kontrollera',
 }
 
 /** Raderna som anroparen läste (jämförs precis före bytet). */
@@ -600,6 +664,13 @@ export interface ReplaceDraftRowsArgs {
   /** Fakturans märkning och anteckning efter skrivningen (ingår inte i signaturen sedan 2026-12-02) */
   marking: string | null
   notes: string | null
+  /**
+   * Utkast utan märkningsnyckel (2026-12-09): märkningsnyckeln och märkningen
+   * skrivs i samma transaktion som raderna, via
+   * contract_draft_replace_rows_keyed. Vägrar om fakturan under tiden fått en
+   * nyckel. Ingen reservväg från klienten.
+   */
+  assign?: DraftMarkingAssign
 }
 
 /** Databasfunktionen saknas: kom ihåg det per klient, så att inte varje faktura provar först. */
@@ -645,25 +716,36 @@ const toItems = (invoiceId: string, rows: ReadonlyArray<InvoiceRowSpec>) =>
 export async function replaceContractDraftRows(sb: AnyClient, args: ReplaceDraftRowsArgs): Promise<DraftWriteResult> {
   const signature = (await draftSignatureReady(sb)) ? draftSignature(args.rows, { invoice_marking: args.marking, notes: args.notes }) : null
   const { subtotal, vat, total } = invoiceTotals([...args.rows])
-  if (!replaceRpcMissing.get(sb)) {
-    const { data, error } = await sb.rpc('contract_draft_replace_rows', {
-      p_invoice_id: args.invoiceId,
-      p_expected_items: args.expectedItems
-        ? args.expectedItems.map((it) => ({
-            id: it.id,
-            line_kind: it.line_kind ?? null,
-            article_name: it.article_name ?? null,
-            quantity: Number(it.quantity ?? 0),
-            unit_price: Number(it.unit_price),
-            total_price: Number(it.total_price),
-          }))
-        : null,
-      p_items: toItems(args.invoiceId, args.rows),
-      p_subtotal: subtotal,
-      p_vat: vat,
-      p_total: total,
-      p_signature: signature,
+  const params = {
+    p_invoice_id: args.invoiceId,
+    p_expected_items: args.expectedItems
+      ? args.expectedItems.map((it) => ({
+          id: it.id,
+          line_kind: it.line_kind ?? null,
+          article_name: it.article_name ?? null,
+          quantity: Number(it.quantity ?? 0),
+          unit_price: Number(it.unit_price),
+          total_price: Number(it.total_price),
+        }))
+      : null,
+    p_items: toItems(args.invoiceId, args.rows),
+    p_subtotal: subtotal,
+    p_vat: vat,
+    p_total: total,
+    p_signature: signature,
+  }
+  if (args.assign) {
+    const { data, error } = await sb.rpc('contract_draft_replace_rows_keyed', {
+      ...params,
+      p_marking_key: args.assign.markingKey,
+      p_invoice_marking: args.assign.marking,
     })
+    if (error) return { ok: false, reason: isMissingRpc(error) ? 'Databasfunktionen contract_draft_replace_rows_keyed saknas' : error.message }
+    const res = (data ?? {}) as { ok?: boolean; reason?: string; status?: string | null }
+    return res.ok ? { ok: true, status: res.status ?? null, atomic: true } : { ok: false, reason: res.reason ?? 'unknown' }
+  }
+  if (!replaceRpcMissing.get(sb)) {
+    const { data, error } = await sb.rpc('contract_draft_replace_rows', params)
     if (!error) {
       const res = (data ?? {}) as { ok?: boolean; reason?: string; status?: string | null }
       return res.ok ? { ok: true, status: res.status ?? null, atomic: true } : { ok: false, reason: res.reason ?? 'unknown' }
@@ -751,10 +833,16 @@ async function replaceRowsFromClient(
 
 /**
  * Byter rader, summor och signatur på ett utkast som rutinen har läst.
- * Signaturen räknas på de nya raderna. Märkning och anteckning rörs inte.
+ * Signaturen räknas på de nya raderna. Märkning och anteckning rörs inte,
+ * utom när utkastet saknar märkningsnyckel och får sin hemgrupp (assign).
  * Vägrar om raderna ändrats sedan de lästes.
  */
-export async function writeDraftRows(sb: AnyClient, d: SyncDraft, rows: ReadonlyArray<InvoiceRowSpec>): Promise<DraftWriteResult> {
+export async function writeDraftRows(
+  sb: AnyClient,
+  d: SyncDraft,
+  rows: ReadonlyArray<InvoiceRowSpec>,
+  assign?: DraftMarkingAssign
+): Promise<DraftWriteResult> {
   return replaceContractDraftRows(sb, {
     invoiceId: d.id,
     expectedItems: d.invoice_items.map((it) => ({
@@ -766,8 +854,9 @@ export async function writeDraftRows(sb: AnyClient, d: SyncDraft, rows: Readonly
       total_price: it.total_price,
     })),
     rows,
-    marking: d.invoice_marking,
+    marking: assign ? assign.marking : d.invoice_marking,
     notes: d.notes,
+    ...(assign ? { assign } : {}),
   })
 }
 
@@ -826,6 +915,8 @@ export interface DraftSyncItem {
   /** Planens period (för nattjobbets summering) */
   plannedStart?: string
   plannedEnd?: string
+  /** Utkastet saknade märkningsnyckel och får den här (skrivs med raderna) */
+  assign?: DraftMarkingAssign
 }
 
 export interface DraftSyncReport {
@@ -972,6 +1063,15 @@ export async function runDraftSync(sb: AnyClient, args: RunDraftSyncArgs): Promi
       report.errors.push({ invoiceId: d.id, message: err instanceof Error ? err.message : String(err) })
       continue
     }
+    // Utkast utan märkningsnyckel med samma belopp som hemgruppen: nyckeln
+    // och märkningen ska ändå skrivas, så att utkastet bara täcker sin grupp
+    if (decision.action === 'unchanged' && target?.assign) {
+      decision = { action: 'update', reason: 'Får märkningsnyckel, beloppen stämmer redan' }
+    }
+    if (decision.action === 'update' && target?.assign) {
+      item.assign = target.assign
+      decision = { ...decision, reason: `${decision.reason}, får märkningsnyckel ${target.assign.markingKey ?? '(ingen)'}` }
+    }
     item.action = decision.action
     item.reason = decision.action === 'no_plan' ? explainNoPlan(d, contexts) : decision.reason
     if (decision.untouchedBy) item.untouchedBy = decision.untouchedBy
@@ -1004,7 +1104,7 @@ export async function runDraftSync(sb: AnyClient, args: RunDraftSyncArgs): Promi
       continue
     }
     try {
-      const w = await writeDraftRows(sb, d, target.rows)
+      const w = await writeDraftRows(sb, d, target.rows, target.assign)
       if (w.ok) {
         item.written = true
         item.statusAfter = w.status

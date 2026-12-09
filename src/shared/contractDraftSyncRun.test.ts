@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { buildDraftContext, runDraftSync, targetForDraft, type SyncContractRow, type SyncDraft } from './contractDraftSyncRunner'
+import { keylessInvoiceCoversAll } from './addonPlanV2'
+import type { AddonV2Inputs } from './addonV2Loader'
+import type { EquipmentLine } from './contractPlanner'
 import { decideDraftSync } from './contractDraftSync'
 import { draftSignature } from './draftSignature'
 import type { ContractSourceStepRow, InvoiceRowSpec } from './contractInvoiceRows'
@@ -47,7 +50,7 @@ function fakeDb(tables: Record<string, unknown[]>) {
   const rpc = async (name: string, params: unknown) => {
     rpcs.push({ name, params })
     if (name === 'contract_addon_ledger') return { data: [], error: null }
-    if (name === 'contract_draft_replace_rows') return { data: { ok: true, status: 'pending_approval' }, error: null }
+    if (name === 'contract_draft_replace_rows' || name === 'contract_draft_replace_rows_keyed') return { data: { ok: true, status: 'pending_approval' }, error: null }
     return { data: null, error: { code: 'PGRST202', message: 'saknas' } }
   }
   return { sb: { from, rpc } as never, writes, rpcs }
@@ -200,5 +203,137 @@ describe('signatur på utkast som redan stämmer', () => {
     const already = fakeDb(tablesFor(draftWith(rows, { generated_signature: draftSignature(rows, {}) })))
     const r3 = await runDraftSync(already.sb, { contractIds: ['c1'], today: '2026-11-25', dryRun: false })
     expect(r3.signed).toBe(0)
+  })
+})
+
+// ---------------------------------------------------------------------------
+// Tilläggsutkast utan märkningsnyckel (2026-12-09): hemgrupp i stället för
+// Planera fakturor
+
+describe('tilläggsutkast utan märkningsnyckel får sin hemgrupp', () => {
+  const v2Contract: SyncContractRow = { ...contract, addon_rules: 'v2' }
+  const eqLine = (id: string, marking: string, stations: string[], unit: string): EquipmentLine => ({
+    id,
+    contract_id: 'c1',
+    name: 'Mekanisk fälla (tilläggsstation)',
+    code: '602',
+    quantity: stations.length,
+    unit_price_annual: 2348,
+    unit_price_month: 2348 / 12,
+    vat_rate: 25,
+    billing_model: 'per_year',
+    billing_start_date: null,
+    station_ids: stations,
+    site_customer_id: `U-${id}`,
+    unit_name: unit,
+    marking,
+  })
+  const lines = [eqLine('A', 'YX201', ['a1'], 'Björnhyttan'), eqLine('B', 'YX206', ['b1', 'b2'], 'Gonäs')]
+  const v2Inputs: AddonV2Inputs = { split: true, lines, coverage: [], gaps: [], gapError: null, billingGroups: [], groupSplit: true }
+
+  async function ctxV2() {
+    return buildDraftContext({} as never, v2Contract, {
+      today: '2026-11-25',
+      fortnoxRanges: [],
+      billingReference: null,
+      raw: { steps, items: [], ledger: [] },
+      v2Inputs,
+    })
+  }
+  // Ett gammalt utkast med båda märkningarnas rader (före delningen)
+  async function oldDraft(over: Partial<SyncDraft> = {}): Promise<{ draft: SyncDraft; byKey: Map<string, InvoiceRowSpec[]> }> {
+    const ctx = await ctxV2()
+    const byKey = new Map<string, InvoiceRowSpec[]>()
+    for (const key of ['YX201', 'YX206']) {
+      const t = targetForDraft(
+        draftWith([], { contract_invoice_kind: 'equipment', marking_key: key }),
+        new Map([['c1', ctx]]),
+        'current'
+      )
+      byKey.set(key, t!.rows)
+    }
+    const all = [...byKey.get('YX201')!, ...byKey.get('YX206')!]
+    const draft = draftWith(all, { contract_invoice_kind: 'equipment', ...over })
+    draft.invoice_items = draft.invoice_items.map((it, i) => ({ ...it, station_ids: all[i].station_ids ?? null }))
+    return { draft, byKey }
+  }
+  const tablesV2 = (draft: SyncDraft) => ({ ...tablesFor(draft), contracts: [v2Contract] })
+  const run = (sb: never, dryRun = false) =>
+    runDraftSync(sb, { contractIds: ['c1'], today: '2026-11-25', dryRun, v2Inputs: new Map([['c1', v2Inputs]]), raw: new Map([['c1', { steps, items: [], ledger: [] }]]) })
+
+  it('planen har en tilläggsperiod per märkning', async () => {
+    const { byKey } = await oldDraft()
+    expect(byKey.get('YX201')!.map((r) => r.station_ids)).toEqual([['a1']])
+    expect(byKey.get('YX206')!.map((r) => r.station_ids)).toEqual([['b1', 'b2']])
+  })
+
+  it('utan märkning: gruppen med flest av utkastets stationer, nyckel och märkning skrivs med raderna', async () => {
+    const { draft, byKey } = await oldDraft()
+    const db = fakeDb(tablesV2(draft))
+    const r = await run(db.sb)
+    expect(r.left).toEqual([])
+    expect(r.updated.map((u) => [u.invoiceNumber, u.assign, u.subtotalBefore, u.subtotalAfter])).toEqual([
+      ['INV-202610-0001', { markingKey: 'YX206', marking: 'YX206' }, 3 * 2348, 2 * 2348],
+    ])
+    const call = db.rpcs.find((x) => x.name === 'contract_draft_replace_rows_keyed')!
+    const p = call.params as { p_marking_key: string; p_invoice_marking: string; p_items: Array<{ station_ids: string[] }> }
+    expect(p.p_marking_key).toBe('YX206')
+    expect(p.p_invoice_marking).toBe('YX206')
+    expect(p.p_items.map((x) => x.station_ids)).toEqual(byKey.get('YX206')!.map((x) => x.station_ids))
+    // Bara den nya funktionen: nyckeln och raderna i samma transaktion
+    expect(db.rpcs.some((x) => x.name === 'contract_draft_replace_rows')).toBe(false)
+  })
+
+  it('märkningen på utkastet vinner över antalet stationer', async () => {
+    const { draft } = await oldDraft({ invoice_marking: 'yx201' })
+    const db = fakeDb(tablesV2(draft))
+    const r = await run(db.sb)
+    expect(r.updated.map((u) => [u.assign?.markingKey, u.subtotalAfter])).toEqual([['YX201', 2348]])
+  })
+
+  it('samma belopp som hemgruppen: nyckeln skrivs ändå', async () => {
+    const { byKey } = await oldDraft()
+    const rows = byKey.get('YX206')!
+    const d = draftWith(rows, { contract_invoice_kind: 'equipment' })
+    d.invoice_items = d.invoice_items.map((it, i) => ({ ...it, station_ids: rows[i].station_ids ?? null }))
+    const db = fakeDb(tablesV2(d))
+    const r = await run(db.sb)
+    expect(r.unchanged).toBe(0)
+    expect(r.updated.map((u) => u.assign?.markingKey)).toEqual(['YX206'])
+  })
+
+  it('torrkörning skriver ingenting', async () => {
+    const { draft } = await oldDraft()
+    const db = fakeDb(tablesV2(draft))
+    const r = await run(db.sb, true)
+    expect(r.updated.map((u) => u.assign?.markingKey)).toEqual(['YX206'])
+    expect(db.rpcs.filter((x) => x.name.startsWith('contract_draft_replace'))).toEqual([])
+    expect(db.writes).toEqual([])
+  })
+
+  it('ändrat för hand (signaturen stämmer inte): lämnas orört med texten Ändrat för hand', async () => {
+    const { draft } = await oldDraft({ generated_signature: 'v1:annan' })
+    const db = fakeDb(tablesV2(draft))
+    const r = await run(db.sb)
+    expect(r.updated).toEqual([])
+    expect(r.left.map((l) => l.action)).toEqual(['hand_edited'])
+    expect(db.rpcs.filter((x) => x.name.startsWith('contract_draft_replace'))).toEqual([])
+    expect(
+      decideDraftSync({ invoice: { status: 'pending_approval' }, currentRows: [{ line_kind: 'premium', total_price: 1, quantity: 1 }], targetRows: [{ line_kind: 'premium', total_price: 2, quantity: 1 }] }).reason
+    ).toBe('Ändrat för hand, kontrollera')
+  })
+
+  it('inga dubbletter: ett utkast med nyckel täcker bara sin grupp, utan nyckel och omräknat bara gruppen utan märkning', async () => {
+    const ctx = await ctxV2()
+    const contexts = new Map([['c1', ctx]])
+    const keyed = targetForDraft(draftWith([], { contract_invoice_kind: 'equipment', marking_key: 'YX206' }), contexts, 'current')!
+    expect(keyed.assign).toBeUndefined()
+    expect(keyed.rows.flatMap((r) => r.station_ids ?? [])).toEqual(['b1', 'b2'])
+    // Nattjobbets regel för fakturor utan nyckel
+    expect(keylessInvoiceCoversAll({ status: 'pending_approval', signed: false }, true)).toBe(true)
+    expect(keylessInvoiceCoversAll({ status: 'pending_approval', signed: true }, true)).toBe(false)
+    expect(keylessInvoiceCoversAll({ status: 'sent', signed: true }, true)).toBe(true)
+    expect(keylessInvoiceCoversAll({ status: 'pending_approval', signed: true, invoice_number: 'F-1' }, true)).toBe(true)
+    expect(keylessInvoiceCoversAll({ status: 'pending_approval', signed: true }, false)).toBe(true)
   })
 })

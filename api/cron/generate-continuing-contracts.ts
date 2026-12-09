@@ -80,6 +80,7 @@ import {
   computeAddonPlanV2,
   decorateV2Period,
   isAddonRulesV2,
+  keylessInvoiceCoversAll,
   planIndexSlots,
   bucketKeyColumn,
   planGapGroups,
@@ -332,7 +333,16 @@ function buildRows(contract: ContractRow, sources: Sources, p: PlannedPeriod): R
 }
 
 /** En befintlig faktura som intervall: ägare = avtalets id, '__none__' (utan avtal) eller '__consolidated__'. */
-type CoveredRange = ExistingRange & { owner: string; kind: string; marking_key?: string | null; billing_group_id?: string | null; case_id?: string | null }
+type CoveredRange = ExistingRange & {
+  owner: string
+  kind: string
+  marking_key?: string | null
+  billing_group_id?: string | null
+  case_id?: string | null
+  is_historical?: boolean | null
+  /** Har generated_signature (skriven eller omräknad av generatorn eller rutinen) */
+  signed?: boolean
+}
 
 type Covered = {
   perContract: Map<string, Set<string>>
@@ -351,7 +361,7 @@ function rangesFor(covered: Covered, owners: string[], kind: string): CoveredRan
 async function loadCoveredPeriods(customerId: string): Promise<Covered> {
   const { data } = await supabase
     .from('invoices')
-    .select('id, invoice_number, invoice_type, is_historical, is_consolidated, contract_id, contract_invoice_kind, marking_key, addon_billing_group_id, case_id, billing_period_start, billing_period_end, status, invoice_items(contract_id)')
+    .select('id, invoice_number, invoice_type, is_historical, is_consolidated, contract_id, contract_invoice_kind, marking_key, addon_billing_group_id, case_id, billing_period_start, billing_period_end, status, generated_signature, invoice_items(contract_id)')
     .eq('customer_id', customerId)
     .in('invoice_type', ['contract', 'adhoc'])
     // Makulerade fakturor täcker ingen period (samma regel som planeraren)
@@ -370,6 +380,7 @@ async function loadCoveredPeriods(customerId: string): Promise<Covered> {
     case_id?: string | null
     billing_period_start: string | null
     billing_period_end: string | null
+    generated_signature?: string | null
     invoice_items: Array<{ contract_id: string | null }> | null
   }
   const perContract = new Map<string, Set<string>>()
@@ -395,6 +406,8 @@ async function loadCoveredPeriods(customerId: string): Promise<Covered> {
       marking_key: inv.marking_key ?? null,
       billing_group_id: inv.addon_billing_group_id ?? null,
       case_id: inv.case_id ?? null,
+      is_historical: inv.is_historical ?? null,
+      signed: !!inv.generated_signature,
     }
     // Faktureringsgrupp: bara som intervall med grupp, aldrig i månadsnycklarna
     // (de gäller fakturorna utan grupp)
@@ -791,10 +804,17 @@ async function createPerContract(
     // Nya tilläggsregler: tilläggsfaktura per märkning
     const meta = pl.v2?.meta.get(p)
     if (meta) {
-      // Fakturor utan märkningsnyckel (en per avtal) täcker alla märkningar
+      // Fakturor utan märkningsnyckel: låsta, importerade och gamla utkast utan
+      // signatur (en per avtal, före delningen) täcker alla märkningar. Ett
+      // omräknat utkast utan nyckel (signatur) är gruppen utan märkning och
+      // täcker bara den (keylessInvoiceCoversAll). Omräkningen
+      // (contractDraftSyncRunner) ger gamla utkast sin hemgrupp.
       // Faktureringsgrupp: bara gruppens egna fakturor (utan grupp: bara fakturor utan grupp)
+      const split = pl.v2?.inputs.split === true
       const existing = rangesFor(covered, [pl.contract.id, '__none__'], p.kind ?? 'premium').filter(
-        (r) => (!r.marking_key || markingKey(r.marking_key) === meta.key) && (r.billing_group_id ?? null) === (meta.groupId ?? null)
+        (r) =>
+          (r.marking_key ? markingKey(r.marking_key) === meta.key : meta.key === '' || keylessInvoiceCoversAll(r, split)) &&
+          (r.billing_group_id ?? null) === (meta.groupId ?? null)
       )
       if (isCovered({ start: p.periodStart, end: p.periodEnd }, existing, mode)) continue
       if (!dueToday(p, today)) continue
