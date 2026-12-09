@@ -23,6 +23,8 @@ export type RecordCustomer = Customer & {
 // price_list_id finns i DB men saknas i database.ts-typen (avtalets prislista).
 export type RecordContract = Contract & {
   label?: string | null
+  /** Avetableringsavgift i kr (tjänst 133 på avetableringen). 0 = gratis. */
+  decommission_fee?: number | null
   fromCustomerRow?: boolean
   price_list_id?: string | null
   /** True = avtalet omfattar alla enheter under HK, även framtida (annars styr contract_sites) */

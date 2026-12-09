@@ -1069,6 +1069,18 @@ export class ContractScopeService {
     if (customerId) await this.mirrorSharedFields(customerId)
   }
 
+  /**
+   * Avetableringsavgift (docs/avetablering/PLAN.md, beslut 10): anges för hand
+   * tills avtalen är strukturerade. Läggs på avetableringsärendet som tjänst 133
+   * när avtalet sägs upp. 0 = avetableringen är gratis.
+   */
+  static async setDecommissionFee(contractId: string, fee: number): Promise<void> {
+    const value = Math.max(0, Math.round((Number(fee) || 0) * 100) / 100)
+    const { error } = await supabase.from('contracts').update({ decommission_fee: value } as never).eq('id', contractId)
+    if (error) throw new Error(`Kunde inte spara avetableringsavgiften: ${error.message}`)
+    await this.logEvent(contractId, { event_type: 'other', title: 'Avetableringsavgift', detail: `${value.toLocaleString('sv-SE')} kr` })
+  }
+
   /** Avtalets eget namn (fakturarad, listor, rubrik). Tomt = avtalstypen. */
   static async setDisplayName(contractId: string, name: string | null): Promise<void> {
     const clean = name?.trim() || null

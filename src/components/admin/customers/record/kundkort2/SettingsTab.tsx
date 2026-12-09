@@ -238,6 +238,7 @@ const FREQ_OPTIONS = Object.keys(VISITS_PER_YEAR_BY_FREQUENCY)
 export function ContractSettings({ tc, onOpenGroup }: { tc: TreeContract; onOpenGroup: (g: SettingsGroup) => void }) {
   return (
     <div className={KORT}>
+      <AvetableringsAvgift tc={tc} />
       <Paragraf rubrik={`Inställningar för ${contractDisplayName(tc.contract)}`}>
         <p className="text-sm text-slate-400 pb-2">Avtalets inställningar öppnas i panelen till höger, samma som i avtalskartan.</p>
         <div className="flex flex-col">
@@ -258,6 +259,56 @@ export function ContractSettings({ tc, onOpenGroup }: { tc: TreeContract; onOpen
         </div>
       </Paragraf>
     </div>
+  )
+}
+
+/**
+ * Avetableringsavgift (docs/avetablering/PLAN.md, beslut 10). Anges för hand,
+ * 0 kr som standard. Tas som tjänst 133 på avetableringen när avtalet sägs upp;
+ * priset kan ändras i ärendet som vanligt.
+ */
+function AvetableringsAvgift({ tc }: { tc: TreeContract }) {
+  const nu = Number(tc.contract.decommission_fee ?? 0) || 0
+  const [varde, setVarde] = useState(String(nu))
+  const [sparar, setSparar] = useState(false)
+  const [sparat, setSparat] = useState(nu)
+  useEffect(() => {
+    setVarde(String(nu))
+    setSparat(nu)
+  }, [nu])
+  const tal = Number(varde.replace(/s/g, '').replace(',', '.'))
+  const giltigt = varde.trim() !== '' && Number.isFinite(tal) && tal >= 0
+  const spara = async () => {
+    if (!giltigt) return
+    setSparar(true)
+    try {
+      await ContractScopeService.setDecommissionFee(tc.contract.id, tal)
+      setSparat(tal)
+      toast.success('Avetableringsavgiften sparad')
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunde inte spara')
+    } finally {
+      setSparar(false)
+    }
+  }
+  const id = `avgift-${tc.contract.id}`
+  return (
+    <Paragraf rubrik="Avetablering">
+      <Falt etikett="Avetableringsavgift (kr)" kalla={sparat > 0 ? 'enligt avtalet' : 'gratis'} htmlFor={id}>
+        <div className="flex gap-2">
+          <input id={id} inputMode="decimal" className={FALT} value={varde} onChange={(e) => setVarde(e.target.value)} />
+          <button
+            type="button"
+            onClick={() => void spara()}
+            disabled={!giltigt || sparar || tal === sparat}
+            className="h-11 px-4 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0"
+          >
+            {sparar ? 'Sparar' : 'Spara'}
+          </button>
+        </div>
+        <p className="text-xs text-slate-500 pt-1">Står en summa i avtalet anges den här, annars 0 kr. Läggs på avetableringen när avtalet sägs upp.</p>
+      </Falt>
+    </Paragraf>
   )
 }
 
