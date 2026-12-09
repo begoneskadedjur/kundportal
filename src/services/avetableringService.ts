@@ -57,6 +57,33 @@ export class AvetableringService {
     } as never)
     if (error) throw new Error(error.message)
   }
+
+  /**
+   * Stationer på kunden som hämtats upp sedan kontrollen började, till
+   * avetableringens rapporttext. Räknas i databasen eftersom panelen
+   * monteras om efter varje upphämtning och tappar sin egen räkning.
+   */
+  static async countPickedUpSince(customerId: string, sinceIso: string): Promise<number> {
+    const { count: ute } = await supabase
+      .from('equipment_placements')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_id', customerId)
+      .eq('status', 'removed')
+      .gte('status_updated_at', sinceIso)
+    const { data: plans } = await supabase.from('floor_plans').select('id').eq('customer_id', customerId)
+    const planIds = (plans ?? []).map((p) => p.id)
+    let inne = 0
+    if (planIds.length > 0) {
+      const { count } = await supabase
+        .from('indoor_stations')
+        .select('id', { count: 'exact', head: true })
+        .in('floor_plan_id', planIds)
+        .eq('status', 'removed')
+        .gte('status_updated_at', sinceIso)
+      inne = count ?? 0
+    }
+    return (ute ?? 0) + inne
+  }
 }
 
 /**

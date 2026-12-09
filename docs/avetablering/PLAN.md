@@ -49,7 +49,7 @@ Görs i den nya avtalskartan (kundkortet, `kundkort2`), med enheten vald i träd
 | Bokade efter sista dagen, inga tillägg betalda längre | Tas bort (status Borttaget, kan ångras) |
 | Bokade efter sista dagen, tillägg betalda längre | Ligger kvar fram till tilläggens avetablering, bara för tilläggsstationerna. Efter den tas de bort |
 | Avetableringen | Skyddas, rensningen får aldrig ta bort den |
-| Återkommande scheman | Pausas när den sista kontroll som behövs har lagts ut |
+| Återkommande scheman | Pausas vid uppsägningen. Löper tillägg längre än avtalet lägger uppsägningen ut schemats kontroller för dem fram till deras avetablering |
 
 Luckor i dagens rensning (`cancelVisitsAfterEnd` i `src/services/terminationVisits.ts`) som ska täppas till:
 - Den tar bara ärenden med ett kopplat kontrollbesök (`station_inspection_sessions` med status scheduled). Fristående avtalsärenden efter sista dagen (extrabesök, kontroll utan kontrollbesök, rondering, egenkontroll, etablering) ligger kvar.
@@ -114,6 +114,19 @@ Byggt 2026-12-09 i ett svep, release 3.150.0. Inte pushat och inte klicktestat. 
 
 **Migration tillämpad i produktion:** `20261209_avetablering` (kolumnerna `contracts.decommission_fee` och `cases.decommission_scope`, tabellen `contract_terminations` med RLS, funktionerna `decommission_set_station_status`, `contract_terminations_is_office`, `guard_contract_station_pickup` och triggern `guard_contract_station_pickup` på `equipment_placements` och `indoor_stations`). Inga befintliga rader är ändrade.
 
+### Komplettering 3.150.1 (Christians beslut 2026-12-09)
+Inte pushat och inte klicktestat. Committat på main.
+
+| Punkt | Vad | Var |
+|---|---|---|
+| Tilläggens kontroller | Tillägg som är betalda längre än avtalet kontrolleras med schemats frekvens fram till sin avetablering. Uppsägningen lägger ut kontrollerna (ärende och kontrollbesök i par med schemats id, som nattjobbet) från där schemats utlagda kontroller slutar (`generated_until`, aldrig före i dag) till och med tilläggens sista betalda dag. Samma datumgenerator som nattjobbet. Teknikerns kalender och avetableringarna räknas som krockar, och perioder där en kontroll redan ligger kvar dubbleras inte. Varje kontroll tar de tillägg som är betalda den dagen, så varje grupp kontrolleras till sin avetablering. Torrkörningen visar dem (`plan.addonControls`, rutan före uppsägningen), journalen sparar dem (`addon_control_case_ids`, `addon_control_session_ids`) och Ångra tar bort dem (Borttaget och cancelled). Inga kontroller efter tilläggens avetablering | `src/shared/avetablering.ts` (`addonControlWindow`, `addonControlDates`, `addonsControlledOn` med tester), `api/_lib/avetablering.ts`, `AvetableringKonsekvens.tsx`, testskriptet |
+| Statistiken | Avetableringens sista kontroll räknas som en kontroll. Månadens kontroller räknade den redan (alla kontrollbesök utan typfilter, och en kontroll utförd i dag syns). Rättat: stationstotalen sjönk till 0 när stationerna hämtades upp (databasens totalsynk och panelens synk hoppar nu över avetableringen). Kundportalens och organisationens nyckeltal och nästa kontroll räknar avetableringen (`countsAsControl`), kundens ärende visar kontrollresultatet, ärendelistan visar förloppet och kundkortets rumsvy räknar den som kontroll. Rapporttexten räknar de upphämtade stationerna i databasen | migration `20261209_avetablering_kontrollstatistik` (`sync_inspection_session_totals`), `StationInspectionPanel.tsx`, `ServiceExcellenceDashboard.tsx`, `MultisiteDashboardView.tsx`, `CaseDetailsModal.tsx`, `CaseList.tsx`, `RoomAnalysisSection.tsx`, `avetableringService.ts` |
+| Bokningsbekräftelse | Kunden får ingen. Den enda vägen som skickar kundens bekräftelse är Nytt ärende (`CreateCaseModal`, SMS-mallarna), och där finns inte avetablering. Flytt i schemat och i ärendemodalen skickar inget. Databasens triggers på cases och kontrollbesök köar bara teknikerns aviseringar (kontrollerat i produktion 2026-12-09: inga triggers med net.http, SMS eller mejl). Avetableringen och tilläggens kontroller skapas med `send_booking_confirmation = false`. Testet säkrar detta | `src/shared/avetablering.bokningsbekraftelse.test.ts` |
+
+Stationerna i tilläggens kontroller: kontrollen visar kundens aktiva stationer. Avtalsstationerna hämtas vid avtalets avetablering, så efter den är bara tilläggen aktiva. Kontrollbesökets antal sätts till tilläggen.
+
+Demo AB (torrkörning 2026-12-09): tilläggen är inte betalda längre än avtalet (sista dag 2028-12-30), så inga extra kontroller läggs ut. Provet kontrollerar det.
+
 **Väntar på ja:** `supabase/scripts/avetablering_guider.sql` (två nya guider och en mening i guide-tillaggsstationer).
 
 **Prov:** `npx tsx --env-file=.env --env-file=.env.local scripts/regression/avetablering-demo-ab.live.mts` (torrkörning, skriver inget) och med `--kor` (säger upp Demo AB, kontrollerar, ångrar och jämför med före-läget).
@@ -128,8 +141,8 @@ Byggt 2026-12-09 i ett svep, release 3.150.0. Inte pushat och inte klicktestat. 
 Egna beslut under bygget (ändra om de är fel):
 - **Bara tillägg på en enhet:** inget besök för avtalet (beslut 5), men tilläggen hämtas ändå vid ett eget besök efter sin betalda period (beslut 12). Tillägg utan betalt framåt följer med avtalets dag.
 - **Tid och längd:** avetableringen läggs på schemats klockslag och längd (annars 08:00 och 60 minuter) och prövas i steg om 30 minuter inom teknikerns arbetstid. Hittas ingen ledig tid inom 60 dagar bokas första vardagen ändå och rutan säger att den krockar.
-- **Scheman pausas direkt** vid uppsägningen. Kontroller som redan är utlagda före tilläggens avetablering ligger kvar. Ligger tilläggens avetablering längre fram än schemats utlagda horisont blir det ett glapp utan kontroller. Ska nattjobbet lägga ut kontroller för tilläggen fram till deras avetablering?
-- **Sista kontrollen är avetableringens eget kontrollbesök** (utan schema). Den räknas därför i vyer som räknar kontrollbesök, till exempel Månadens kontroller. Kontrollera att det är rätt.
+- **Tilläggens kontroller läggs ut vid uppsägningen**, inte av nattjobbet (schemat är pausat). Ändras tilläggens betalda period efteråt läggs inga nya kontroller ut. Har enheten inget aktivt schema får tilläggen inga kontroller (varning i rutan).
+- **Teknikerns rapportfilter** (`rapportLogik.ts`): avetableringen ligger kvar under avtalsärenden och inte under Stationskontroll, eftersom den har en egen avetableringsrapport.
 - **Ett avtal som sades upp med hela organisationen** ångras från avtalskartan genom att organisationens uppsägning ångras (alla dess avtal).
 - **Enhet utan del i ett avtal med en enda enhet** kan inte sägas upp ensam: "Enheten är avtalets enda. Säg upp hela avtalet."
 - **Premie 0 kr efter uppsägning av en enhet** skrivs inte som premiesteg (det kräver mer än noll). Rutan säger att hela avtalet ska sägas upp.
@@ -140,6 +153,4 @@ Egna beslut under bygget (ändra om de är fel):
 - **Uppsägningar gjorda före journalen** ångras som förut (gamla vägen), utan avetablering.
 
 Frågor:
-- Ska avetableringens kontrollbesök räknas i Månadens kontroller och kontrollstatistiken?
-- Ska kunden få bokningsbekräftelse för avetableringen? Den skickas inte nu (`send_booking_confirmation = false`).
 - Bildspel och filmer som blir inaktuella (inte ändrade): Genomgang_tekniker_2026-11-26 (alla versioner) där avtalsstationer aldrig hämtas av tekniker, Klipp_kontrollrundan_2026-10-27.mp4 (Kontrollera + hämta upp gäller bara tillägg) och teknikerutbildningens material om uppsägning om sådant finns.

@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import { countsAsControl } from '../../shared/avetablering'
 import { supabase } from '../../lib/supabase'
 import { isCompletedStatus } from '../../types/database'
 
@@ -35,11 +36,11 @@ const ServiceExcellenceDashboard: React.FC<ServiceExcellenceDashboardProps> = ({
         ).length || 0
         setActiveCasesCount(activeCount)
 
-        const totalInspections = casesData?.filter(c => c.service_type === 'inspection').length || 0
+        const totalInspections = casesData?.filter(c => countsAsControl(c.service_type, c.status)).length || 0
         setTotalInspectionsCount(totalInspections)
 
         const upcomingInspections = casesData
-          ?.filter(caseItem => caseItem.scheduled_start && caseItem.service_type === 'inspection' && !isCompletedStatus(caseItem.status) && caseItem.status !== 'Borttaget')
+          ?.filter(caseItem => caseItem.scheduled_start && countsAsControl(caseItem.service_type) && !isCompletedStatus(caseItem.status) && caseItem.status !== 'Borttaget')
           ?.map(caseItem => ({
             start: new Date(caseItem.scheduled_start!),
             end: caseItem.scheduled_end ? new Date(caseItem.scheduled_end) : null
@@ -55,7 +56,7 @@ const ServiceExcellenceDashboard: React.FC<ServiceExcellenceDashboardProps> = ({
         }
 
         const upcomingVisits = casesData
-          ?.filter(caseItem => caseItem.scheduled_start && caseItem.service_type !== 'inspection' && !isCompletedStatus(caseItem.status) && caseItem.status !== 'Borttaget')
+          ?.filter(caseItem => caseItem.scheduled_start && !countsAsControl(caseItem.service_type) && !isCompletedStatus(caseItem.status) && caseItem.status !== 'Borttaget')
           ?.map(caseItem => ({
             start: new Date(caseItem.scheduled_start!),
             end: caseItem.scheduled_end ? new Date(caseItem.scheduled_end) : null

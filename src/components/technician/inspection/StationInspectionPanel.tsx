@@ -398,6 +398,8 @@ export default function StationInspectionPanel({
   const [previousInspections, setPreviousInspections] = useState<Record<string, PreviousInspection>>({})
   // Upphämtade tilläggsstationer i denna runda (för auto-arbetsrapporten)
   const [pickedUpCount, setPickedUpCount] = useState(0)
+  // Avetablering: totalen synkas inte mot aktiva stationer (de hämtas upp under besöket)
+  const arAvetablering = !!avetablering
   // Senast använda preparat i rundan — fallback-förval för nästa station
   const lastUsedPreparationRef = useRef<string | null>(null)
   // Räknas upp vid typbyte, så ett sent preparatförslag för gamla typen hoppas över
@@ -550,12 +552,15 @@ export default function StationInspectionPanel({
         setFloorPlans(plans)
         setPreparations(preps)
 
-        // Synka total-counts om stationer lagts till/tagits bort sedan sessionen skapades
+        // Synka total-counts om stationer lagts till/tagits bort sedan sessionen skapades.
+        // Inte i en avetablering: stationerna hämtas upp under besöket och
+        // totalen från början ska stå kvar (kontrollen räknas i statistiken).
         const actualOutdoor = outdoor.length
         const actualIndoor = indoor.length
         if (
+          !arAvetablering && (
           sessionData.total_outdoor_stations !== actualOutdoor ||
-          sessionData.total_indoor_stations !== actualIndoor
+          sessionData.total_indoor_stations !== actualIndoor)
         ) {
           await updateInspectionSession(sessionData.id, {
             total_outdoor_stations: actualOutdoor,
@@ -701,7 +706,7 @@ export default function StationInspectionPanel({
     }
 
     loadData()
-  }, [caseId])
+  }, [caseId, arAvetablering])
 
   // Beräkna progress
   const progress: SessionProgress | null = session ? {
@@ -1672,7 +1677,12 @@ export default function StationInspectionPanel({
         }
       } catch { /* rapporttext får aldrig blockera avslutet */ }
       if (avetablering) {
-        autoReport = `Avetablering: sista kontroll av ${inspectedCount}/${totalCount} stationer, ${pickedUpCount} upphämtade efter kontrollen.`
+        // Panelen monteras om efter varje upphämtning, så antalet räknas i databasen
+        let upphamtade = pickedUpCount
+        try {
+          upphamtade = await AvetableringService.countPickedUpSince(session.customer_id, session.started_at ?? session.scheduled_at ?? '1970-01-01T00:00:00+00:00')
+        } catch { /* rapporttext får aldrig blockera avslutet */ }
+        autoReport = `Avetablering: sista kontroll av ${inspectedCount}/${totalCount} stationer, ${upphamtade} upphämtade efter kontrollen.`
       } else if (pickedUpCount > 0) {
         autoReport += `\n${pickedUpCount} tilläggsstation${pickedUpCount === 1 ? '' : 'er'} upphämtad${pickedUpCount === 1 ? '' : 'e'} enligt överenskommelse med kund.`
       }

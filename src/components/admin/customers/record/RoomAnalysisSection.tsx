@@ -26,6 +26,8 @@ const LIGHT = { ok: '#34c26b', varning: '#e0a83a', kritisk: '#e46a5f', saknas: '
 /** Grov flödeskategori för glyf/färg — tjänsten/rubriken avgör, service_type i botten */
 export function flowCategory(c: RecordCase): 'service' | 'inspektion' | 'extra' | 'etabl' {
   if (c.service_type === 'establishment') return 'etabl'
+  // Avetableringens sista kontroll räknas som en kontroll
+  if (c.service_type === 'decommission') return 'inspektion'
   const t = `${c.title} ${c.pest_type ?? ''}`.toLowerCase()
   if (/saner|värmebehandl|ånga|kisel/.test(t)) return 'extra'
   if (

@@ -1,6 +1,7 @@
 // src/components/organisation/MultisiteDashboardView.tsx
 // Dashboard: en enhet → kundportal-stil, alla enheter → org-översikt
 
+import { countsAsControl } from '../../shared/avetablering'
 import React, { useState, useEffect, useCallback } from 'react'
 import { supabase } from '../../lib/supabase'
 import { useMultisite } from '../../contexts/MultisiteContext'
@@ -222,15 +223,15 @@ function AllSitesDashboard({ sites, userRoleType, isRegional }: { sites: SiteOpt
       const now = new Date()
       const { isCompletedStatus } = await import('../../types/database')
 
-      const totalInspections = casesData.filter(c => c.service_type === 'inspection').length
+      const totalInspections = casesData.filter(c => countsAsControl(c.service_type, c.status)).length
       const activeCases = casesData.filter(c => !isCompletedStatus(c.status) && !SCHEDULED_TYPES.includes(c.service_type ?? '')).length
 
       const upcomingInspections = casesData
-        .filter(c => c.service_type === 'inspection' && c.scheduled_start && new Date(c.scheduled_start) > now)
+        .filter(c => countsAsControl(c.service_type, c.status) && c.scheduled_start && new Date(c.scheduled_start) > now)
         .sort((a, b) => new Date(a.scheduled_start!).getTime() - new Date(b.scheduled_start!).getTime())
 
       const upcomingVisits = casesData
-        .filter(c => c.service_type !== 'inspection' && c.scheduled_start && new Date(c.scheduled_start) > now)
+        .filter(c => !countsAsControl(c.service_type) && c.scheduled_start && new Date(c.scheduled_start) > now)
         .sort((a, b) => new Date(a.scheduled_start!).getTime() - new Date(b.scheduled_start!).getTime())
 
       setAggregated({

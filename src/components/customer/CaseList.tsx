@@ -1,4 +1,5 @@
 // src/components/customer/CaseList.tsx
+import { countsAsControl } from '../../shared/avetablering'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { supabase } from '../../lib/supabase'
@@ -247,7 +248,7 @@ export default function CaseList() {
           const serviceTypeCfg = case_.service_type ? SERVICE_TYPE_LABELS[case_.service_type] : null
           const totalStations = (case_.total_outdoor_stations || 0) + (case_.total_indoor_stations || 0)
           const inspectedStations = (case_.inspected_outdoor_stations || 0) + (case_.inspected_indoor_stations || 0)
-          const showProgress = case_.service_type === 'inspection' && totalStations > 0
+          const showProgress = countsAsControl(case_.service_type) && totalStations > 0
 
           return (
             <Card key={case_.id} className="px-4 py-3">

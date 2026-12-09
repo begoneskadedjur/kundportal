@@ -1,4 +1,5 @@
 // src/components/customer/CaseDetailsModal.tsx - Med kunduppgifter för PDF
+import { countsAsControl } from '../../shared/avetablering'
 import { useEffect, useState, useCallback, type ComponentProps } from 'react'
 import AvetableringRapport from './AvetableringRapport'
 import { createPortal } from 'react-dom'
@@ -331,7 +332,7 @@ export default function CaseDetailsModal({
       fetchVisitHistory()
 
       // Hämta inspektionssession om det är ett inspection-ärende
-      if (fallbackData?.service_type === 'inspection' && caseId) {
+      if (countsAsControl(fallbackData?.service_type) && caseId) {
         setLoadingSession(true)
         setInspectionSession(null)
         setStationInspections(null)
@@ -1022,7 +1023,7 @@ export default function CaseDetailsModal({
               )}
 
               {/* Situationsöversikt — ej relevant för avtalade servicebesök */}
-              {fallbackData.service_type !== 'inspection' && (
+              {!countsAsControl(fallbackData.service_type) && (
                 <>
                   {/* Situationsblock: bedömning + rekommendationer i samma container */}
                   {(((fallbackData.pest_level ?? 0) > 0 || (fallbackData.problem_rating ?? 0) > 0) || fallbackData.recommendations) && (
@@ -1060,7 +1061,7 @@ export default function CaseDetailsModal({
               )}
 
               {/* ── INSPEKTIONSRESULTAT ── */}
-              {fallbackData.service_type === 'inspection' && (
+              {countsAsControl(fallbackData.service_type) && (
                 <div className="bg-slate-800/40 rounded-xl border border-slate-700/40 overflow-hidden">
                   {/* Sektionsrubrik */}
                   <div className="px-4 pt-4 pb-3 border-b border-slate-700/40">
@@ -1633,7 +1634,7 @@ export default function CaseDetailsModal({
               )}
 
               {/* Material / preparat (ej inspection) */}
-              {fallbackData.service_type !== 'inspection' && (
+              {!countsAsControl(fallbackData.service_type) && (
                 <>
                   {fallbackData.materials_used && fallbackData.materials_used.trim() !== '' && (
                     <div>

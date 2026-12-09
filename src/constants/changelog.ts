@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.150.1',
+    date: '2026-12-09',
+    title: 'Avetablering: tilläggens kontroller och statistiken',
+    items: [
+      { kind: 'andring', text: 'Tilläggsstationer som är betalda längre än avtalet kontrolleras nu med schemats vanliga frekvens ända fram till sin egen avetablering. Kontrollerna läggs ut vid uppsägningen och gäller bara tilläggen. Har tilläggen olika betalda datum kontrolleras varje grupp fram till sin avetablering. Rutan före uppsägningen visar kontrollerna, och Ångra tar bort dem.' },
+      { kind: 'andring', text: 'Avetableringens sista kontroll räknas som en kontroll: i Månadens kontroller, i kundportalens och organisationens nyckeltal, i kundens ärende med kontrollresultatet och i kundkortet. Antalet stationer i kontrollen står kvar när stationerna hämtas upp.' },
+      { kind: 'buggfix', text: 'Avetableringens rapporttext räknar nu rätt antal upphämtade stationer.' },
+      { kind: 'andring', text: 'Kunden får ingen bokningsbekräftelse för avetableringen, inte heller när ärendet flyttas.' },
+    ],
+  },
+  {
     version: '3.150.0',
     date: '2026-12-09',
     title: 'Avetablering när ett avtal sägs upp',
