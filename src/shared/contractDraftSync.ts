@@ -30,7 +30,7 @@ export type DraftSyncAction =
   | 'hand_edited'
   /** Skickat, Fortnox-nummer, F-import eller annan status: rörs aldrig */
   | 'locked'
-  /** Ingen motsvarande period i planen (strukturbyte, Planera fakturor avgör) */
+  /** Ingen motsvarande period i planen (strukturbyte, kontrolleras för hand) */
   | 'no_plan'
 
 /** Hur ett utkast bedömdes som orört. */
@@ -96,7 +96,7 @@ export function decideDraftSync(input: DraftSyncInput): DraftSyncDecision {
     }
   }
   const target = input.targetRows
-  if (!target || target.length === 0) return { action: 'no_plan', reason: 'Planen har ingen motsvarande period, välj i Planera fakturor' }
+  if (!target || target.length === 0) return { action: 'no_plan', reason: 'Planen har ingen motsvarande period, kontrollera' }
   const opts = { withContract: inv.is_consolidated === true }
   if (amountSignature(input.currentRows, opts) === amountSignature(target, opts)) return { action: 'unchanged', reason: 'Stämmer med planen' }
   const resetsApproval = inv.status === 'ready'
@@ -116,7 +116,7 @@ export function decideDraftSync(input: DraftSyncInput): DraftSyncDecision {
   if (!opts.withContract && differsOnlyInEquipment(input.currentRows, target)) {
     return { action: 'update', reason: 'Bara tilläggsraderna skiljer, räknas om', untouchedBy: 'equipment_only', resetsApproval }
   }
-  return { action: 'hand_edited', reason: 'Utkastet skiljer sig från planen och har ingen signatur, kontrollera i Planera fakturor' }
+  return { action: 'hand_edited', reason: 'Ändrat för hand, kontrollera' }
 }
 
 /** Svenska etiketter för gränssnittet. */
@@ -125,5 +125,5 @@ export const DRAFT_SYNC_ACTION_LABEL: Record<DraftSyncAction, string> = {
   update: 'Räknas om',
   hand_edited: 'Ändrat för hand',
   locked: 'Låst',
-  no_plan: 'Väntar på val i Planera fakturor',
+  no_plan: 'Väntar på kontroll',
 }

@@ -463,9 +463,14 @@ export type MarkedInvoice = MatchableInvoice & { marking_key?: string | null; ad
  * grupp utan plan, alltså radering eller låst). Fakturor utan marking_key
  * (dagens, en per avtal): låsta och Fortnox-importer gäller alla grupper
  * (perioden är redan fakturerad för hela avtalet), ett redigerbart utkast går
- * till EN grupp: den utan märkning om den finns, annars den första.
+ * till EN grupp: den som homeFor pekar ut (en av de planerade nycklarna),
+ * annars den utan märkning om den finns, annars den första.
  */
-export function existingByMarkingGroup(plannedKeys: string[], existing: MarkedInvoice[]): Map<string, MarkedInvoice[]> {
+export function existingByMarkingGroup(
+  plannedKeys: string[],
+  existing: MarkedInvoice[],
+  homeFor?: (e: MarkedInvoice, keys: string[]) => string | null
+): Map<string, MarkedInvoice[]> {
   const keys = [...new Set(plannedKeys)].sort()
   const out = new Map<string, MarkedInvoice[]>(keys.map((k) => [k, []]))
   const add = (k: string, e: MarkedInvoice) => {
@@ -481,13 +486,57 @@ export function existingByMarkingGroup(plannedKeys: string[], existing: MarkedIn
     }
     const isImport = (e.invoice_number ?? '').startsWith('F-') || e.is_historical === true
     if (!isImport && EDITABLE_STATUSES.has(e.status ?? 'draft')) {
-      add(editableHome, e)
+      const chosen = homeFor?.(e, keys) ?? null
+      add(chosen !== null && keys.includes(chosen) ? chosen : editableHome, e)
       continue
     }
     if (keys.length === 0) add('', e)
     for (const key of keys) add(key, e)
   }
   return out
+}
+
+/**
+ * Täcker en tilläggsfaktura utan märkningsnyckel alla märkningar (nattjobbets
+ * kontroll före en ny tilläggsfaktura)? Ja utan delning per märkning, för
+ * Fortnox-importer och historiska, för låsta (skickade, bokförda) och för
+ * redigerbara utkast utan signatur (skapade innan delningen fanns och ännu
+ * inte omräknade). Ett redigerbart utkast med signatur har räknats om av
+ * rutinen och är gruppen utan märkning: det täcker bara den, så att övriga
+ * märkningar får egna fakturor utan dubbletter.
+ */
+export function keylessInvoiceCoversAll(
+  inv: { status?: string | null; invoice_number?: string | null; is_historical?: boolean | null; signed?: boolean | null },
+  split: boolean
+): boolean {
+  if (!split) return true
+  if ((inv.invoice_number ?? '').startsWith('F-') || inv.is_historical === true) return true
+  if (!EDITABLE_STATUSES.has(inv.status ?? 'draft')) return true
+  return inv.signed !== true
+}
+
+/**
+ * Hemgruppen för ett redigerbart tilläggsutkast utan märkningsnyckel (skapat
+ * innan delningen per märkning fanns, 2026-12-09): märkningen som utkastet
+ * redan bär om den är en av grupperna, annars gruppen vars stationer
+ * utkastets rader har flest av (lika många: första nyckeln), annars gruppen
+ * utan märkning när utkastet saknar märkning. null = ingen ledtråd,
+ * existingByMarkingGroup väljer.
+ */
+export function homeMarkingKey(
+  groups: ReadonlyArray<{ key: string; stationIds: ReadonlyArray<string> }>,
+  draft: { invoice_marking?: string | null; stationIds: ReadonlyArray<string> }
+): string | null {
+  const own = markingKey(draft.invoice_marking)
+  if (own && groups.some((g) => g.key === own)) return own
+  const mine = new Set(draft.stationIds)
+  let best: { key: string; hits: number } | null = null
+  for (const g of [...groups].sort((a, b) => a.key.localeCompare(b.key))) {
+    const hits = new Set(g.stationIds.filter((id) => mine.has(id))).size
+    if (hits > 0 && (!best || hits > best.hits)) best = { key: g.key, hits }
+  }
+  if (best) return best.key
+  return groups.some((g) => g.key === own) ? own : null
 }
 
 /** Samma låsta faktura utan plan kan hamna i flera grupper: visa den en gång. */

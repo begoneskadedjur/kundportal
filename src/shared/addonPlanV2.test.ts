@@ -6,6 +6,7 @@ import {
   computeAddonPlanV2,
   decorateV2Period,
   existingByMarkingGroup,
+  homeMarkingKey,
   planGapGroups,
   stationFullyCovered,
   v2AddonRowName,
@@ -254,6 +255,29 @@ describe('befintliga fakturor per märkning', () => {
     const m = existingByMarkingGroup(['', 'YX201'], [inv('d', 'ready')])
     expect(m.get('')!.map((e) => e.id)).toEqual(['d'])
     expect(m.get('YX201')).toEqual([])
+  })
+  it('hemgruppen kan väljas (homeFor), annars som förut', () => {
+    const m = existingByMarkingGroup(['YX201', 'YX206'], [inv('d', 'pending_approval'), inv('l', 'sent')], () => 'YX206')
+    expect(m.get('YX206')!.map((e) => e.id)).toEqual(['d', 'l'])
+    expect(m.get('YX201')!.map((e) => e.id)).toEqual(['l'])
+    // En nyckel som inte är planerad ignoreras
+    const n = existingByMarkingGroup(['YX201', 'YX206'], [inv('d', 'pending_approval')], () => 'YX999')
+    expect(n.get('YX201')!.map((e) => e.id)).toEqual(['d'])
+  })
+  it('homeMarkingKey: utkastets märkning, annars flest stationer, annars ingen ledtråd', () => {
+    const groups = [
+      { key: '', stationIds: ['x'] },
+      { key: 'YX201', stationIds: ['a'] },
+      { key: 'YX206', stationIds: ['b', 'c'] },
+    ]
+    expect(homeMarkingKey(groups, { invoice_marking: ' yx201 ', stationIds: ['b', 'c'] })).toBe('YX201')
+    expect(homeMarkingKey(groups.slice(1), { invoice_marking: null, stationIds: ['a', 'b', 'c'] })).toBe('YX206')
+    // Ingen märkning: stationerna avgör, gruppen utan märkning bara när inga stationer träffar
+    expect(homeMarkingKey(groups, { invoice_marking: null, stationIds: ['b', 'c'] })).toBe('YX206')
+    expect(homeMarkingKey(groups, { invoice_marking: null, stationIds: ['z'] })).toBe('')
+    expect(homeMarkingKey(groups.slice(1), { invoice_marking: 'ANNAN', stationIds: ['z'] })).toBeNull()
+    // Lika många: första nyckeln
+    expect(homeMarkingKey(groups.slice(1), { invoice_marking: null, stationIds: ['a', 'b'] })).toBe('YX201')
   })
 })
 
