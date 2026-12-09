@@ -12,8 +12,9 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import { createClient } from '@supabase/supabase-js'
 import { withCronLog } from '../_lib/cronLogger'
 import { requireCronSecret } from '../_lib/cronAuth'
+import { syncOpenTerminations } from '../_lib/avetablering'
 
-export const config = { maxDuration: 60 }
+export const config = { maxDuration: 180 }
 
 const SUPABASE_URL = process.env.VITE_SUPABASE_URL!
 const SUPABASE_SERVICE_KEY = process.env.SUPABASE_SERVICE_KEY!
@@ -38,7 +39,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     name: string | null
     effective_end_date: string
   }
-  type Summary = { expired: number; schedules_paused: number; details: ExpiredDetail[] }
+  type DecommissionSync = { checked: number; created: number; removed: number } | null
+  type Summary = { expired: number; schedules_paused: number; details: ExpiredDetail[]; decommission: DecommissionSync }
 
   const result = await withCronLog<Summary>('expire-contracts', async () => {
     const today = todayLocalIso()
@@ -48,6 +50,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const { data: activated, error: activateErr } = await supabase.rpc('activate_started_contracts')
     if (activateErr) console.error('[expire-contracts] Kunde inte aktivera signerade avtal:', activateErr.message)
     else if (activated) console.log(`[expire-contracts] ${activated} signerade avtal blev aktiva`)
+
+    // Avetablering (docs/avetablering/PLAN.md): fram till sista dagen skapas en
+    // avetablering när avtalsstationer placerats ut efter uppsägningen, och den
+    // tas bort när allt redan hämtats upp. Svensk dag räknas i funktionen.
+    // Får aldrig fälla jobbet.
+    let decommission: DecommissionSync = null
+    try {
+      const sync = await syncOpenTerminations(supabase)
+      decommission = { checked: sync.checked, created: sync.created.length, removed: sync.removed.length }
+      if (sync.created.length || sync.removed.length) console.log('[expire-contracts] Avetablering:', JSON.stringify(sync))
+    } catch (e) {
+      console.error('[expire-contracts] Avetableringens kontroll misslyckades:', e instanceof Error ? e.message : e)
+    }
 
     const { data: candidates, error } = await supabase
       .from('contracts')
@@ -74,7 +89,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (rows.length === 0) {
       return {
         status: 'success' as const,
-        summary: { expired: 0, schedules_paused: 0, details: [] as ExpiredDetail[] },
+        summary: { expired: 0, schedules_paused: 0, details: [] as ExpiredDetail[], decommission },
       }
     }
 
@@ -154,6 +169,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       summary: {
         expired: rows.length,
         schedules_paused: pausedSchedules,
+        decommission,
         details: rows.map((r) => ({
           id: r.id,
           customer_id: r.customer_id,

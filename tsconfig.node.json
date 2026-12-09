@@ -53,6 +53,8 @@
 
     // Schemahorisonten (extend-recurring-schedules), samma regel som fakturorna
     "src/shared/scheduleHorizon.ts",
+    // Avetablering (api/avetablering.ts, api/_lib/avetablering.ts, expire-contracts)
+    "src/shared/avetablering.ts",
 
     // Delade kundnummerregler för Fortnox-spegeln och allokeringen
     "src/shared/fortnoxCustomerNumbers.ts",

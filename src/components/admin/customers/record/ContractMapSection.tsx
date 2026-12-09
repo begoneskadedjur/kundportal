@@ -48,7 +48,6 @@ import {
   type RecordInspectionSession,
 } from '../../../../hooks/useCustomerRecord'
 import { daysUntilEnd, isTerminatedButRunning } from '../../../../utils/contractLifecycle'
-import { terminationLastDay } from '../../../../shared/scheduleHorizon'
 import { buildRenewalPrefill } from '../../../../utils/contractRenewalPrefill'
 import { ContractScopeService, FrameworkAgreementService } from '../../../../services/contractScopeService'
 import { PremiumReviewService } from '../../../../services/premiumReviewService'
@@ -61,6 +60,9 @@ import { useAuth } from '../../../../contexts/AuthContext'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
 import ContractStamp from './ContractStamp'
 import DateField from '../../../ui/DateField'
+import AvetableringKonsekvens from '../AvetableringKonsekvens'
+import { useAvetableringPlan } from '../../../../hooks/useAvetableringPlan'
+import SagUppEnhetModal from '../SagUppEnhetModal'
 import { PriceListService } from '../../../../services/priceListService'
 import { useContractTypeOptions } from '../../../../hooks/useContractTypeOptions'
 import { useTechnicians } from '../../../../hooks/useTechnicians'
@@ -347,6 +349,8 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   const [signedAtPrompt, setSignedAtPrompt] = useState<RecordContract | null>(null)
   /** Avtal som ska sägas upp */
   const [terminatePrompt, setTerminatePrompt] = useState<RecordContract | null>(null)
+  // Släpp en § 1-rad på panelen = säg upp enheten (samma serverväg som hela avtalet)
+  const [siteTerminate, setSiteTerminate] = useState<{ contract: RecordContract; cs: RecordContractSite; unitName: string } | null>(null)
   const { options: contractTypes } = useContractTypeOptions()
   const [busy, setBusy] = useState(false)
   // Tillägg att besluta: kundens summa (samma källa som listan och notisen)
@@ -768,7 +772,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         if (payload.type !== 'scoperow') return
         const contract = papers.find((c) => c.id === payload.fromContractId)
         const cs = (activeScopeByContract.get(payload.fromContractId) ?? []).find((r) => r.id === payload.scopeRowId)
-        if (contract && cs) endCoverage(contract, cs, e.clientX, e.clientY)
+        if (contract && cs) endCoverage(contract, cs)
         return
       }
       if (target.kind === 'archive') {
@@ -1033,31 +1037,12 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     }
   }
 
-  const endCoverage = (contract: RecordContract, cs: RecordContractSite, x: number, y: number) => {
+  // Avsluta en enhets täckning = säga upp enheten. Tidigare sattes active_to med
+  // fritt datum; nu räknas sista dagen fram, besök efter den tas bort och
+  // avetableringen bokas (docs/avetablering/PLAN.md). Koordinaten används inte längre.
+  const endCoverage = (contract: RecordContract, cs: RecordContractSite) => {
     const unitName = customerRowName(customerById.get(cs.customer_id) ?? ({ company_name: 'Enhet' } as RecordCustomer))
-    setDatePrompt({
-      x,
-      y,
-      title: 'Täckning avslutas',
-      subject: `${unitName} tas ur ${contractDisplayName(contract)} (historiken sparas)`,
-      contract,
-      contractStart: null,
-      onConfirm: async (date) => {
-        setBusy(true)
-        try {
-          await ContractScopeService.endSite(cs.id, date)
-          undoToast(`Täckningen för ${unitName} avslutas ${formatDateSv(date)}.`, async () => {
-            await ContractScopeService.reopenSite(cs.id)
-            await onChanged()
-          })
-          await onChanged()
-        } catch (err) {
-          toast.error(err instanceof Error ? err.message : 'Kunde inte avsluta täckningen')
-        } finally {
-          setBusy(false)
-        }
-      },
-    })
+    setSiteTerminate({ contract, cs, unitName })
   }
 
   /**
@@ -2097,16 +2082,21 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     }
   }
 
-  const terminateContract = async (contract: RecordContract, endDate: string, reason: string | null) => {
+  const terminateContract = async (contract: RecordContract, reason: string | null) => {
     setTerminatePrompt(null)
     setBusy(true)
     try {
-      await ContractScopeService.terminateContract(contract.id, endDate, reason)
+      const result = await ContractScopeService.terminateContract(contract.id, reason)
+      const endDate = result.plan.lastDay
+      const avetablering = result.createdDecommissions.length > 0
+        ? ` Avetablering bokad ${result.createdDecommissions.map((d) => formatDateSv(d.date)).join(', ')}.`
+        : ''
       toast.success(
         endDate < todayKey()
           ? `${contractDisplayName(contract)} är avslutat (gällde t.o.m. ${formatDateSv(endDate)}).`
-          : `${contractDisplayName(contract)} uppsagt — löper till ${formatDateSv(endDate)}.`
+          : `${contractDisplayName(contract)} uppsagt, löper till och med ${formatDateSv(endDate)}.${avetablering}`
       )
+      for (const w of result.warnings) toast(w, { duration: 8000 })
       await onChanged()
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte säga upp avtalet')
@@ -2120,7 +2110,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     try {
       await ContractScopeService.reactivateContract(contract.id)
       toast.success(
-        `${contractDisplayName(contract)} är aktivt igen — scheman återupptagna och avbokade besök återställda.`
+        `${contractDisplayName(contract)} är aktivt igen. Scheman återupptagna, borttagna besök återställda och avetableringen borttagen.`
       )
       await onChanged()
     } catch (err) {
@@ -3169,7 +3159,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               onScopeRowDrag={(e, cs) =>
                 startDrag(e, { type: 'scoperow', unitId: cs.customer_id, scopeRowId: cs.id, fromContractId: c.id })
               }
-              onEndCoverage={(cs, x, y) => endCoverage(c, cs, x, y)}
+              onEndCoverage={(cs) => endCoverage(c, cs)}
               onEditPriceList={(x, y) => setPricePrompt({ x, y, contract: c })}
               staff={technicians}
               contractTypes={contractTypes.map((t) => t.value)}
@@ -3544,7 +3534,7 @@ export default function ContractMapSection({ data, onChanged }: Props) {
               isSingleSite={isSingleSite}
               isUnitContract={!isSingleSite && unitIds.has(c.customer_id ?? '')}
               onClearCoversAll={() => clearCoversAll(c)}
-              onEndCoverage={(cs, x, y) => endCoverage(c, cs, x, y)}
+              onEndCoverage={(cs) => endCoverage(c, cs)}
               onSaveAgreementText={async (text) => {
                 try {
                   await ContractScopeService.setAgreementText(c.id, text)
@@ -3800,13 +3790,26 @@ export default function ContractMapSection({ data, onChanged }: Props) {
         </div>
       )}
 
+      {/* Säg upp en enhet (släppt § 1-rad) */}
+      {siteTerminate && (
+        <SagUppEnhetModal
+          isOpen
+          contractId={siteTerminate.contract.id}
+          contractName={contractDisplayName(siteTerminate.contract)}
+          siteCustomerId={siteTerminate.cs.customer_id}
+          unitName={siteTerminate.unitName}
+          onClose={() => setSiteTerminate(null)}
+          onDone={() => onChanged()}
+        />
+      )}
+
       {/* Säg upp avtalet */}
       {terminatePrompt && (
         <TerminateModal
           contract={terminatePrompt}
           busy={busy}
           onClose={() => setTerminatePrompt(null)}
-          onConfirm={(endDate, reason) => terminateContract(terminatePrompt, endDate, reason)}
+          onConfirm={(reason) => terminateContract(terminatePrompt, reason)}
         />
       )}
 
@@ -4057,60 +4060,32 @@ function TerminateModal({
   contract: RecordContract
   busy: boolean
   onClose: () => void
-  onConfirm: (endDate: string, reason: string | null) => void
+  onConfirm: (reason: string | null) => void
 }) {
-  // Förval: sista giltiga dag enligt avtalet. Hinner uppsägningen före sista
-  // uppsägningsdag gäller avtalet till periodskiftet, annars ett år till.
-  // Kunden betalar till och med dagen.
-  const forslag = useMemo(() => {
-    const c = contract as RecordContract & { start_date?: string | null; contract_length?: string | null }
-    return terminationLastDay({
-      contract_start_date: c.contract_start_date ?? c.start_date ?? null,
-      contract_end_date: c.contract_end_date ?? null,
-      notice_period_months: c.notice_period_months ?? null,
-      renewal_mode: c.renewal_mode ?? null,
-      contract_length: c.contract_length ?? null,
-    }, todayKey())
-  }, [contract])
-  const [endDate, setEndDate] = useState(forslag.lastDay)
+  // Sista dagen räknas fram på servern ur bindningstid och uppsägningstid och
+  // kan inte ändras (docs/avetablering/PLAN.md, beslut 11). Rutan visar
+  // konsekvensen före bekräftelsen: sista dag, avetablering, borttagna besök.
+  const scope = useMemo(() => ({ kind: 'contract' as const, contractId: contract.id }), [contract.id])
+  const { plan, error, loading } = useAvetableringPlan(scope)
   const [reason, setReason] = useState('')
-  const alreadyPassed = endDate < todayKey()
 
   return (
     <div className="fixed inset-0 z-[130] grid place-items-center bg-slate-950/70 p-4" onClick={onClose}>
       <div
-        className="w-full max-w-md bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow-2xl"
+        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <h4 className="text-base font-semibold text-slate-100 mb-1">
           Säg upp {contractDisplayName(contract)}
         </h4>
         <p className="text-xs text-slate-400 mb-3">
-          Avtalet bevaras som historik med all fakturering och alla ärenden. Endast detta avtal
-          påverkas — kundens övriga avtal löper vidare.
+          Avtalet bevaras som historik med all fakturering och alla ärenden. Bara detta avtal
+          påverkas, kundens övriga avtal löper vidare.
         </p>
 
-        <label className="block text-xs font-medium text-slate-400 mb-1">Gäller till och med</label>
-        <DateField
-          value={endDate}
-          onChange={setEndDate}
-          aria-label="Sista giltiga dag"
-          className="w-full pl-9 pr-3 py-2 bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg focus:outline-none focus:ring-2 focus:ring-[#20c58f]"
-        />
-        <p className="text-[11px] text-slate-500 mt-1 mb-3">
-          {alreadyPassed
-            ? 'Datumet har passerat. Avtalet markeras som avslutat direkt.'
-            : 'Avtalet visas som uppsagt och löper till detta datum. Kunden faktureras till och med dagen, och schemat tas bort efter den.'}
-          {endDate === forslag.lastDay && forslag.lastNoticeDay && (
-            <span className="block mt-1">
-              {forslag.renewalDue
-                ? `Sista uppsägningsdag ${forslag.lastNoticeDay} har passerat, så avtalet har förlängts ett år.`
-                : `Uppsägningen hinner före sista uppsägningsdag ${forslag.lastNoticeDay}.`}
-            </span>
-          )}
-        </p>
+        <AvetableringKonsekvens plan={plan} loading={loading} error={error} />
 
-        <label className="block text-xs font-medium text-slate-400 mb-1">Anledning (valfritt)</label>
+        <label className="block text-xs font-medium text-slate-400 mb-1 mt-3">Anledning (valfritt)</label>
         <input
           type="text"
           value={reason}
@@ -4124,11 +4099,11 @@ function TerminateModal({
             Avbryt
           </button>
           <button
-            onClick={() => onConfirm(endDate, reason.trim() || null)}
-            disabled={busy || !endDate}
+            onClick={() => onConfirm(reason.trim() || null)}
+            disabled={busy || loading || !plan || !!plan.blocked}
             className="text-xs font-semibold text-[#fff] bg-amber-600 px-3 py-2 rounded-lg hover:bg-amber-500 disabled:opacity-40"
           >
-            {alreadyPassed ? 'Markera som avslutat' : 'Säg upp avtalet'}
+            Säg upp avtalet
           </button>
         </div>
       </div>

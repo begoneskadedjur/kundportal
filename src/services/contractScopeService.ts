@@ -4,11 +4,10 @@
 // avslutas genom att active_to sätts — rader raderas aldrig.
 
 import { supabase } from '../lib/supabase'
-import { toLocalISOStringWithOffset } from '../utils/dateHelpers'
 import { isLiveContract, isImportedContractRow, type ContractLifecycleFields } from '../utils/contractLifecycle'
-import { customersCoveredByContract, resolveContractCandidates } from './contractResolver'
 import { ContractInvoiceGenerator } from './contractInvoiceGenerator'
-import { cancelVisitsAfterEnd, restoreVisitsAfterEnd } from './terminationVisits'
+import { restoreVisitsAfterEnd } from './terminationVisits'
+import { AvetableringService, type ApplyResult } from './avetableringService'
 import { ContractService } from './contractService'
 import { describePlanChange, type PlanChangePreview, type PreviewExistingInvoice } from '../shared/contractAnchorPreview'
 import { materializedBillingFrequency } from '../shared/billingFrequencyDefault'
@@ -930,211 +929,36 @@ export class ContractScopeService {
     }
   }
 
+  // Scheman pausas vid uppsägning på servern (api/_lib/avetablering.ts).
+
   /**
-   * Pausa löpande scheman som hör till avtalet.
+   * Säg upp ETT avtal (avtalskartan). Kunder med flera avtal kan avsluta ett
+   * och behålla resten.
    *
-   * TVÅSTEGSREGEL, därför att långt ifrån alla avtal finns som rader: hälften
-   * av beståndet är PDF-avtal som aldrig funnits i något system, och de kunder
-   * som saknar avtalsrad har scheman utan contract_id.
-   *   1. Scheman med contract_id = avtalet → pausas direkt.
-   *   2. Scheman UTAN contract_id på kundens rader → resolvern får avgöra om
-   *      avtalet ändå gäller dem (via omfattning eller HK:s heltäckande avtal).
-   * Träffar ingetdera lämnas schemat i fred — det tillhör en kund utan
-   * registrerat avtal och ska fortsätta löpa.
+   * Uppsägningen görs på servern (api/avetablering.ts, docs/avetablering/PLAN.md):
+   * sista dagen räknas fram ur bindnings- och uppsägningstid och kan inte
+   * väljas fritt, omfattningen stängs, scheman pausas, alla bokade ärenden
+   * efter sista dagen tas bort och avetableringen bokas. Här i webben tas
+   * sedan avtalets planerade fakturor efter sista dagen bort.
    *
-   * ALDRIG 'cancelled': den vägen är irreversibel och sätter kopplade ärenden
-   * till 'Borttaget' (se recurringScheduleService.cancelRecurringSchedule).
-   * 'paused' stoppar extend-recurring-schedules-cronen, som bara plockar
-   * status='active', och går att ångra.
+   * Avtalet ligger kvar VISUELLT för spårbarhet men blir funktionellt dött.
    */
-  private static async pauseSchedulesForContract(
-    contractId: string,
-    customerId: string | null
-  ): Promise<number> {
-    let paused = 0
+  static async terminateContract(contractId: string, reason?: string | null): Promise<ApplyResult> {
+    const result = await AvetableringService.terminate({ kind: 'contract', contractId }, reason ?? null)
+    const lastDay = result.plan.lastDay
     try {
-      // Steg 1: direkt kopplade scheman
-      const { data: direct, error } = await supabase
-        .from('recurring_schedules')
-        .update({ status: 'paused', updated_at: new Date().toISOString() })
-        .eq('contract_id', contractId)
-        .eq('status', 'active')
-        .select('id')
-      if (error) console.error('Kunde inte pausa avtalets scheman:', error.message)
-      paused += (direct ?? []).length
-
-      if (!customerId) return paused
-
-      // Steg 2: okopplade scheman på kundens familj — fråga resolvern
-      const { data: family } = await supabase
-        .from('customers')
-        .select('id')
-        .or(`id.eq.${customerId},parent_customer_id.eq.${customerId}`)
-      const familyIds = ((family ?? []) as { id: string }[]).map((r) => r.id)
-      if (familyIds.length === 0) return paused
-
-      const { data: orphans } = await supabase
-        .from('recurring_schedules')
-        .select('id, customer_id')
-        .in('customer_id', familyIds)
-        .is('contract_id', null)
-        .eq('status', 'active')
-      const orphanRows = (orphans ?? []) as { id: string; customer_id: string }[]
-      if (orphanRows.length === 0) return paused
-
-      // Frågan är "omfattas schemat av DET HÄR avtalet?", inte "vilket avtal
-      // hör kunden till?". En kund med flera avtal har inget entydigt svar på
-      // den andra frågan, och då pausades bara det nyaste avtalets scheman.
-      const covered = await customersCoveredByContract(
-        contractId,
-        orphanRows.map((r) => r.customer_id)
-      )
-      const toPause = orphanRows.filter((r) => covered.has(r.customer_id))
-      if (toPause.length === 0) return paused
-
-      // Binder bara raden till avtalet när det är kundens enda. Täcks kunden av
-      // flera avtal vore kopplingen en gissning som överlever uppsägningen.
-      const candidateCounts = await Promise.all(
-        [...new Set(toPause.map((r) => r.customer_id))].map(async (id) => ({
-          id,
-          antal: (await resolveContractCandidates(id)).length,
-        }))
-      )
-      const unambiguous = new Set(candidateCounts.filter((c) => c.antal === 1).map((c) => c.id))
-
-      const bindIds = toPause.filter((r) => unambiguous.has(r.customer_id)).map((r) => r.id)
-      const pauseOnlyIds = toPause.filter((r) => !unambiguous.has(r.customer_id)).map((r) => r.id)
-
-      for (const [ids, extra] of [
-        [bindIds, { contract_id: contractId }],
-        [pauseOnlyIds, {}],
-      ] as const) {
-        if (ids.length === 0) continue
-        const { data: pausedOrphans, error: orphanErr } = await supabase
-          .from('recurring_schedules')
-          .update({ status: 'paused', ...extra, updated_at: new Date().toISOString() })
-          .in('id', ids)
-          .select('id')
-        if (orphanErr) console.error('Kunde inte pausa okopplade scheman:', orphanErr.message)
-        paused += (pausedOrphans ?? []).length
+      const deleted = await ContractInvoiceGenerator.cancelFutureForContract(contractId, lastDay)
+      if (deleted > 0) {
+        await this.logEvent(contractId, { event_type: 'other', title: 'Planerade fakturor borttagna', detail: `${deleted} planerade fakturor efter ${lastDay} borttagna` })
       }
-    } catch (err) {
-      console.error('Kunde inte pausa scheman:', err)
-    }
-    return paused
-  }
-
-  /**
-   * Säg upp ETT avtal. Till skillnad från TerminateContractModal, som säger upp
-   * alla kundens avtal samtidigt, träffar detta bara den valda raden — kunder
-   * med flera avtal ska kunna avsluta ett och behålla resten.
-   *
-   * effectiveEndDate = sista dag avtalet gäller. Har den redan passerat blir
-   * avtalet direkt avslutat (status 'ended'); annars löper det vidare som
-   * uppsagt fram till dess, och expire-contracts-cronen stänger det på natten.
-   *
-   * Avtalet ligger kvar VISUELLT för spårbarhet men blir funktionellt dött:
-   * scheman pausas, framtida besök avbokas och planerade fakturor tas bort.
-   */
-  static async terminateContract(
-    contractId: string,
-    effectiveEndDate: string,
-    reason?: string | null
-  ): Promise<void> {
-    const alreadyPassed = effectiveEndDate < todayKey()
-
-    // 1. Avtalsraden — sanningskällan
-    const { data, error } = await supabase
-      .from('contracts')
-      .update({
-        terminated_at: toLocalISOStringWithOffset(new Date()),
-        effective_end_date: effectiveEndDate,
-        termination_reason: reason ?? null,
-        // Kunden betalar till och med slutdatumet: faktureringen stängs av
-        // först när avtalet tar slut (expire-contracts), och planeraren kapar
-        // vid effective_end_date. Passerat slutdatum → slut nu.
-        ...(alreadyPassed ? { status: 'ended', billing_active: false } : {}),
-        updated_at: new Date().toISOString(),
-      })
-      .eq('id', contractId)
-      .select('id, customer_id')
-    if (error) throw new Error(`Kunde inte säga upp avtalet: ${error.message}`)
-    if (!data || data.length === 0) throw new Error('Avtalet kunde inte uppdateras (0 rader)')
-    const customerId = (data[0] as { customer_id: string | null }).customer_id
-
-    // 2. Stäng avtalets omfattning på sista giltiga dagen. Utan detta står
-    //    lokalen kvar som "täckt" av ett avtal som tagit slut, och en enhet
-    //    kan se ut att omfattas av två avtal samtidigt. Rader raderas aldrig —
-    //    active_to bevarar historiken.
-    const { error: scopeErr } = await supabase
-      .from('contract_sites')
-      .update({ active_to: effectiveEndDate })
-      .eq('contract_id', contractId)
-      .is('active_to', null)
-    if (scopeErr) console.error('Kunde inte stänga avtalets omfattning:', scopeErr.message)
-
-    // 3. Pausa löpande scheman (tvåstegsregeln ovan)
-    const pausedSchedules = await this.pauseSchedulesForContract(contractId, customerId)
-
-    // 4. Avboka inbokade besök EFTER sista giltiga dagen och ta bort deras
-    //    ärenden ur schemat. Besök PÅ sista dagen genomförs.
-    let removedVisits = 0
-    try {
-      removedVisits = (await cancelVisitsAfterEnd({ contractId }, effectiveEndDate)).cases
-    } catch (err) {
-      console.error('Kunde inte avboka framtida kontrollbesök:', err)
-    }
-
-    // 5. Ta bort framtida icke-låsta avtalsfakturor för DETTA avtal
-    let deletedInvoices = 0
-    try {
-      deletedInvoices = await ContractInvoiceGenerator.cancelFutureForContract(
-        contractId,
-        effectiveEndDate
-      )
     } catch (err) {
       console.error('Kunde inte ta bort framtida fakturor:', err)
     }
-
-    // 6. Kundfälten synkas BARA när detta var kundens sista levande avtal.
-    //    Kontrollen måste ske EFTER steg 1, annars räknas avtalet vi just sagt
-    //    upp som kvarvarande. Utan synken återuppstår faktureringen via
-    //    buildSyntheticContract, som läser customers.annual_value när inga
-    //    aktiva avtalsrader finns.
-    if (customerId) {
-      const stillActive = await this.hasRemainingActiveContract(customerId, contractId)
-      if (!stillActive) {
-        const { error: custErr } = await supabase
-          .from('customers')
-          .update({
-            terminated_at: toLocalISOStringWithOffset(new Date()),
-            effective_end_date: effectiveEndDate,
-            termination_reason: reason ?? null,
-            ...(alreadyPassed ? { billing_active: false } : {}),
-            contract_status: 'terminated',
-          })
-          .eq('id', customerId)
-        if (custErr) console.error('Kunde inte synka kundfälten:', custErr.message)
-      }
+    if (lastDay < todayKey()) {
+      const customerId = result.plan.targets[0]?.ownerCustomerId
+      if (customerId) await this.mirrorSharedFields(customerId)
     }
-
-    await this.logEvent(contractId, {
-      event_type: 'other',
-      title: alreadyPassed ? 'Avtalet avslutat' : 'Avtalet uppsagt',
-      detail: [
-        reason,
-        `Gäller t.o.m. ${effectiveEndDate}`,
-        pausedSchedules > 0 ? `${pausedSchedules} schema pausade` : null,
-        removedVisits > 0 ? `${removedVisits} besök efter slutdatumet borttagna` : null,
-        deletedInvoices > 0 ? `${deletedInvoices} planerade fakturor borttagna` : null,
-      ]
-        .filter(Boolean)
-        .join(' · '),
-    })
-
-    // Kundradens årsvärde är summan av levande avtal — räkna om när ett
-    // avtal lämnar (annars ligger beloppet kvar tills nästa spegling).
-    if (customerId && alreadyPassed) await this.mirrorSharedFields(customerId)
+    return result
   }
 
   /**
@@ -1145,6 +969,20 @@ export class ContractScopeService {
    * faktureringsvyn i stället, så inga oväntade fakturor dyker upp i tysthet.
    */
   static async reactivateContract(contractId: string): Promise<void> {
+    // Uppsägningar gjorda på servern ångras ur journalen: exakt det som
+    // ändrades återställs och avetableringen tas bort.
+    const undo = await AvetableringService.undo({ contractId })
+    if (undo.found) {
+      const { data } = await supabase.from('contracts').select('customer_id').eq('id', contractId).maybeSingle()
+      const customerId = (data as { customer_id: string | null } | null)?.customer_id ?? null
+      if (customerId) await this.mirrorSharedFields(customerId)
+      return
+    }
+    await this.legacyReactivateContract(contractId)
+  }
+
+  /** Ångra för avtal som sades upp före journalen (före avetableringen). */
+  private static async legacyReactivateContract(contractId: string): Promise<void> {
     // Läs sista giltiga dagen INNAN den nollas — den behövs för att veta vilka
     // besök uppsägningen avbokade.
     const { data: before } = await supabase
