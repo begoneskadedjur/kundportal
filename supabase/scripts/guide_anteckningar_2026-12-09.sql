@@ -1,5 +1,5 @@
 -- Anteckningar på kundkortet (3.148.0, 2026-12-09): guiden "Hitta rätt i kundkortet och avtalet".
--- EJ KÖRD. Körs efter Christians ja. Ingen schemaändring, bara raden guide-kundkortet-avtalet-kontor
+-- KÖRD 2026-12-09. Ingen schemaändring, bara raden guide-kundkortet-avtalet-kontor
 -- i intranet_documents.
 --
 -- Ändringar:
