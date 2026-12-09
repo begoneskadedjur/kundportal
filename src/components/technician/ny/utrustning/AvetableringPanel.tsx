@@ -68,6 +68,7 @@ export default function AvetableringPanel({
   technicianName,
   lasEndast = false,
   onAndrad,
+  laddaOmNyckel = 0,
 }: {
   caseId: string
   customerId: string
@@ -78,6 +79,11 @@ export default function AvetableringPanel({
   lasEndast?: boolean
   /** Efter varje ändring (kontrollen ovanför laddar om sina stationer) */
   onAndrad?: () => void
+  /**
+   * Räknas upp av värden när stationer ändrats utanför listan (Spara och hämta
+   * upp i kontrollarket). Listan läses då om utan att tömmas.
+   */
+  laddaOmNyckel?: number
 }) {
   const [rader, setRader] = useState<Rad[] | null>(null)
   const [arbetar, setArbetar] = useState<string | null>(null)
@@ -92,6 +98,10 @@ export default function AvetableringPanel({
     }
   }, [customerId])
   useEffect(() => { void ladda() }, [ladda])
+  // Upphämtning i kontrollarket: läs om antal kvar, status och spärren direkt
+  useEffect(() => {
+    if (laddaOmNyckel > 0) void ladda()
+  }, [laddaOmNyckel, ladda])
 
   const ingar = useMemo(() => (rader ?? []).filter((r) => stationInDecommission(r, scope)), [rader, scope])
   const utanfor = useMemo(() => (rader ?? []).filter((r) => !stationInDecommission(r, scope) && r.status !== 'removed'), [rader, scope])
@@ -200,15 +210,21 @@ export default function AvetableringPanel({
           const st = r.status === 'missing' ? { ton: 'gul' as const, text: 'Saknas' } : stationStatus(r.status)
           const aktiv = r.status === 'active' || r.status === 'damaged'
           return (
-            <li key={r.id} className="flex items-center gap-3 px-3 py-2">
-              <StationTypeTile size={40} color={t.farg} icon={t.ikon} addon={r.is_addon === true} title={t.namn} />
-              <div className="flex-1 min-w-0">
-                <p className="text-[14px] text-white truncate">{t.namn}</p>
-                <p className="text-[12px] text-slate-400 truncate">{r.etikett}{r.is_addon ? ', tillägg' : ''}</p>
-                <StatusPunkt ton={st.ton}>{st.text}</StatusPunkt>
+            <li key={r.id} className="px-3 py-3 space-y-2">
+              {/* Namnet och platsen radbryts (390 px), knapparna på egen rad */}
+              <div className="flex items-start gap-3">
+                <StationTypeTile size={40} color={t.farg} icon={t.ikon} addon={r.is_addon === true} title={t.namn} />
+                <div className="flex-1 min-w-0">
+                  <p className="text-[14px] text-white break-words">{t.namn}</p>
+                  <p className="text-[13px] text-slate-400 break-words">{r.etikett}</p>
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                    <StatusPunkt ton={st.ton}>{st.text}</StatusPunkt>
+                    {r.is_addon && <span className="text-[13px] font-medium text-amber-300">Tillägg</span>}
+                  </div>
+                </div>
               </div>
               {!lasEndast && aktiv && (
-                <div className="flex gap-2 flex-shrink-0">
+                <div className="grid grid-cols-2 gap-2 pl-[52px]">
                   <button type="button" onClick={() => void en(r, 'missing')} disabled={arbetar != null} className={RADKNAPP}>
                     Saknas
                   </button>
@@ -231,9 +247,12 @@ export default function AvetableringPanel({
             {utanfor.map((r) => {
               const t = typInfo(r)
               return (
-                <li key={r.id} className="flex items-center gap-3 px-3 py-2">
+                <li key={r.id} className="flex items-start gap-3 px-3 py-2">
                   <StationTypeTile size={32} color={t.farg} icon={t.ikon} addon title={t.namn} />
-                  <p className="flex-1 min-w-0 text-[13px] text-slate-300 truncate">{t.namn}, {r.etikett}</p>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[13px] text-slate-300 break-words">{t.namn}</p>
+                    <p className="text-[12px] text-slate-500 break-words">{r.etikett}</p>
+                  </div>
                 </li>
               )
             })}

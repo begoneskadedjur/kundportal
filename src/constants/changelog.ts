@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.151.0',
+    date: '2026-12-09',
+    title: 'Säg upp avtalet direkt i kundkortet',
+    items: [
+      { kind: 'nyhet', text: 'Nya kundkortet har en egen knapp Säg upp avtalet till höger om flikarna, för admin och koordinator. Den öppnar samma uppsägningsruta som förut med sista dagen och avetableringen. Har kunden flera avtal gäller avtalet som är valt i trädet, annars väljer du avtalet i rutan. När avtalet är uppsagt blir knappen Ångra uppsägningen.' },
+      { kind: 'andring', text: 'Ångra uppsägningen frågar nu först, både i kundkortet och i gamla avtalskartan. Har avetableringen redan börjat varnar rutan att upphämtade stationer inte läggs tillbaka av sig själva.' },
+      { kind: 'buggfix', text: 'Teknikerns avetableringslista räknar nu ned direkt när en station hämtas upp från kontrollarket med Spara och hämta upp, och stationens status ändras på en gång.' },
+      { kind: 'buggfix', text: 'Avetableringslistan går att läsa på mobilen: stationens namn och plats radbryts, tillägg står utskrivet och knapparna ligger på en egen rad.' },
+    ],
+  },
+  {
     version: '3.150.1',
     date: '2026-12-09',
     title: 'Avetablering: tilläggens kontroller och statistiken',

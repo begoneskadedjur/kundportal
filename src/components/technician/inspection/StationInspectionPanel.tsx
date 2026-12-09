@@ -257,6 +257,11 @@ export interface StationInspectionPanelProps {
    * och de tillägg ärendet tar, via servern (decommission_set_station_status).
    */
   avetablering?: { includesContractStations: boolean; addonIds: string[] } | null
+  /**
+   * Anropas när en station hämtats upp från kontrollarket (Spara och hämta upp),
+   * så att värdens avetableringslista kan läsas om direkt.
+   */
+  onStationerAndrade?: () => void
 }
 
 // Över portalens Modal (usePortal = z-index 9999)
@@ -272,8 +277,11 @@ export default function StationInspectionPanel({
   onCompleted,
   beforeComplete,
   hideHeader = false,
-  avetablering = null
+  avetablering = null,
+  onStationerAndrade
 }: StationInspectionPanelProps) {
+  const onStationerAndradeRef = useRef(onStationerAndrade)
+  onStationerAndradeRef.current = onStationerAndrade
   const fileInputRef = useRef<HTMLInputElement>(null)
   // Kontrollernas ord från Inspektionsstatus, ritar om när tabellen lästs
   useInspectionStatusLabels()
@@ -1499,6 +1507,8 @@ export default function StationInspectionPanel({
           }
           setPickedUpCount(prev => prev + 1)
           toast.success('Station kontrollerad och upphämtad')
+          // Avetableringslistan under kontrollen läser om antal kvar och spärren
+          onStationerAndradeRef.current?.()
         } catch (pickupErr) {
           console.error('Kunde inte hämta upp stationen:', pickupErr)
           toast.error(`Kontrollen sparades men stationen kunde inte hämtas upp: ${pickupErr instanceof Error ? pickupErr.message : 'okänt fel'}`)

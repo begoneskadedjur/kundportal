@@ -1537,6 +1537,79 @@ export async function undoTermination(sb: SB, target: UndoTarget, actor: Actor):
   return { found: true, terminationId: run.id, restoredCases, removedDecommissions, removedAddonControls, resumedSchedules, warnings, site: run.plan?.site ?? null }
 }
 
+// ─── Före ångra: har avetableringen börjat? ───
+
+export interface UndoCheck {
+  /** false: ingen uppsägning med journal (uppsagd före journalen) */
+  found: boolean
+  lastDay: string | null
+  /** Avetableringar där arbetet börjat: kontrollbesöket pågår eller stationer är upphämtade eller saknade */
+  started: { caseId: string; caseNumber: string | null; status: string; sessionInProgress: boolean; pickedUp: number }[]
+  /** Avslutade avetableringar, de ligger kvar vid ångra */
+  completed: number
+}
+
+/**
+ * Läser vad ett ångra skulle möta, skriver ingenting. Webbens bekräftelseruta
+ * varnar när avetableringen redan är påbörjad, eftersom upphämtade stationer
+ * inte läggs tillbaka automatiskt.
+ */
+export async function checkUndo(sb: SB, target: UndoTarget): Promise<UndoCheck> {
+  const run = await findOpenTermination(sb, target)
+  if (!run) return { found: false, lastDay: null, started: [], completed: 0 }
+  const ids = run.journal.decommission_case_ids
+  const out: UndoCheck = { found: true, lastDay: run.last_day, started: [], completed: 0 }
+  if (ids.length === 0) return out
+
+  const { data: meta } = await sb.from('contract_terminations').select('created_at').eq('id', run.id).maybeSingle()
+  const terminatedAt = (meta as { created_at: string } | null)?.created_at ?? '1970-01-01T00:00:00+00:00'
+  const { data: cases, error } = await sb
+    .from('cases')
+    .select('id, case_number, status, customer_id, decommission_scope, work_started_at')
+    .in('id', ids)
+  if (error) throw new Error(`Kunde inte läsa avetableringarna: ${error.message}`)
+  const { data: sessions } = await sb.from('station_inspection_sessions').select('case_id, status, started_at').in('case_id', ids)
+  const sessionOf = new Map(((sessions ?? []) as { case_id: string; status: string; started_at: string | null }[]).map((s) => [s.case_id, s]))
+
+  for (const c of (cases ?? []) as { id: string; case_number: string | null; status: string; customer_id: string | null; decommission_scope: { includes_contract_stations?: boolean; addon_station_ids?: { id: string }[] } | null; work_started_at: string | null }[]) {
+    if (c.status === 'Borttaget') continue
+    if (c.status === 'Avslutat') { out.completed++; continue }
+    const s = sessionOf.get(c.id)
+    const since = s?.started_at ?? terminatedAt
+    let pickedUp = 0
+    if (c.customer_id) {
+      const addonIds = new Set((c.decommission_scope?.addon_station_ids ?? []).map((a) => a.id))
+      const contractToo = !!c.decommission_scope?.includes_contract_stations
+      const inScope = (r: { id: string; is_addon: boolean | null }) => (r.is_addon ? addonIds.has(r.id) : contractToo)
+      const { data: eq } = await sb
+        .from('equipment_placements')
+        .select('id, is_addon')
+        .eq('customer_id', c.customer_id)
+        .in('status', ['removed', 'missing'])
+        .gte('status_updated_at', since)
+        .range(0, 4999)
+      pickedUp += ((eq ?? []) as { id: string; is_addon: boolean | null }[]).filter(inScope).length
+      const { data: plans } = await sb.from('floor_plans').select('id').eq('customer_id', c.customer_id)
+      const planIds = ((plans ?? []) as { id: string }[]).map((p) => p.id)
+      if (planIds.length > 0) {
+        const { data: ins } = await sb
+          .from('indoor_stations')
+          .select('id, is_addon')
+          .in('floor_plan_id', planIds)
+          .in('status', ['removed', 'missing'])
+          .gte('status_updated_at', since)
+          .range(0, 4999)
+        pickedUp += ((ins ?? []) as { id: string; is_addon: boolean | null }[]).filter(inScope).length
+      }
+    }
+    const sessionInProgress = s?.status === 'in_progress'
+    if (sessionInProgress || pickedUp > 0) {
+      out.started.push({ caseId: c.id, caseNumber: c.case_number, status: c.status, sessionInProgress, pickedUp })
+    }
+  }
+  return out
+}
+
 // ─── Nattjobbet ───
 
 export interface SyncResult {

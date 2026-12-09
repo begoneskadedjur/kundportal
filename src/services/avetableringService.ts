@@ -10,11 +10,12 @@ import type {
   ApplyResult,
   TerminationPlan,
   TerminationScope,
+  UndoCheck,
   UndoResult,
   UndoTarget,
 } from '../../api/_lib/avetablering'
 
-export type { ApplyResult, TerminationPlan, TerminationScope, UndoResult, UndoTarget }
+export type { ApplyResult, TerminationPlan, TerminationScope, UndoCheck, UndoResult, UndoTarget }
 
 async function call<T>(body: Record<string, unknown>): Promise<T> {
   const res = await apiFetch('/api/avetablering', {
@@ -42,6 +43,12 @@ export class AvetableringService {
   /** Ångra senaste uppsägningen. found=false: uppsagd före journalen, ångra den gamla vägen. */
   static async undo(target: UndoTarget): Promise<UndoResult> {
     return call<UndoResult>({ action: 'undo', undo: target })
+  }
+
+  /** Före ångra, skriver ingenting: avetableringar som redan påbörjats eller avslutats */
+  static async undoCheck(target: UndoTarget): Promise<UndoCheck> {
+    const { check } = await call<{ check: UndoCheck }>({ action: 'undoCheck', undo: target })
+    return check
   }
 
   /**

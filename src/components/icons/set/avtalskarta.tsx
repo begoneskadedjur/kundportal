@@ -22,4 +22,22 @@ export const avtalskartaIcons = {
   'avtalskarta.oppen': <path d="M6 9l6 6 6-6" />,
   // Stängd gren: chevron åt höger
   'avtalskarta.stangd': <path d="M9.5 6l6 6-6 6" />,
+  // Säg upp avtalet: avtalsblad med förbudsring (kundkortets knapp vid flikraden)
+  'avtalskarta.sagupp': (
+    <>
+      <path d="M11 20.5H6.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1H14l4 4v3.5" />
+      <path d="M14 3.5V7.5h4M8.5 10h6M8.5 13h3" />
+      <circle cx="17" cy="17" r="3.5" />
+      <path d="M14.6 19.4l4.8-4.8" />
+    </>
+  ),
+  // Ångra uppsägningen: avtalsblad med böjd pil tillbaka
+  'avtalskarta.angrauppsagning': (
+    <>
+      <path d="M11 20.5H6.5a1 1 0 0 1-1-1v-15a1 1 0 0 1 1-1H14l4 4v3.5" />
+      <path d="M14 3.5V7.5h4M8.5 10h6M8.5 13h3" />
+      <path d="M15.4 13.6l-2 2 2 2" />
+      <path d="M13.4 15.6h4.3a2.4 2.4 0 0 1 0 4.9h-1.2" />
+    </>
+  ),
 } satisfies Record<`avtalskarta.${string}`, ReactNode>

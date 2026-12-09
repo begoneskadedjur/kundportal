@@ -131,6 +131,17 @@ Demo AB (torrkörning 2026-12-09): tilläggen är inte betalda längre än avtal
 
 **Prov:** `npx tsx --env-file=.env --env-file=.env.local scripts/regression/avetablering-demo-ab.live.mts` (torrkörning, skriver inget) och med `--kor` (säger upp Demo AB, kontrollerar, ångrar och jämför med före-läget).
 
+### Rättningar efter klicktestet, 3.151.0 (2026-12-09)
+Inte pushat och inte klicktestat. Committat på main.
+
+| Punkt | Vad | Var |
+|---|---|---|
+| Listan uppdateras | Spara och hämta upp i kontrollarket meddelar värden (`onStationerAndrade`), som räknar upp `laddaOmNyckel` på avetableringslistan. Listan läser om antal kvar, status per station och texten om Klarmarkera utan att tömmas. Upphämtning och Saknas i listan monterar om kontrollen som förut | `StationInspectionPanel.tsx`, `AvetableringPanel.tsx`, `EditContractCaseModal.tsx` (båda vyerna) |
+| Mobil | Namn och plats radbryts i stället för att kapas, "Tillägg" står på egen rad bredvid statusen, Saknas och Hämta upp på egen rad (44 px) | `AvetableringPanel.tsx` |
+| Knappen i kundkortet | Säg upp avtalet (röd ton, ikon `avtalskarta.sagupp`) eller Ångra uppsägningen (neutral, `avtalskarta.angrauppsagning`) till höger om flikraden, bara admin och koordinator. Avtalet följer urvalet i trädet. Kunden vald med flera avtal: rutan låter välja bland avtalen som kan sägas upp (signerade eller aktiva, inte uppsagda) | `CustomerRecordContent.tsx`, `icons/set/avtalskarta.tsx` |
+| Samma ruta | Uppsägningsrutan och ångra flyttade till en gemensam fil som både gamla avtalskartan och knappen använder (Modal.tsx) | `record/AvtalUppsagning.tsx`, `ContractMapSection.tsx` |
+| Ångra med bekräftelse | Bekräftelseruta före ångra i båda vyerna. Servern läser journalen (`undoCheck`, skriver inget): pågår kontrollbesöket eller har stationer i avetableringens omfattning hämtats upp eller markerats saknade sedan besöket startade (annars sedan uppsägningen) visas en varning att de inte återställs automatiskt. Avslutade avetableringar nämns | `api/_lib/avetablering.ts` (`checkUndo`), `api/avetablering.ts`, `avetableringService.ts` |
+
 ### Så fungerar det
 - Webben anropar `POST /api/avetablering` med `preview`, `terminate` eller `undo`. Bara admin och koordinator. Logiken körs med service role.
 - Allt uppsägningen ändrar sparas i `contract_terminations.journal` med värdet före. Ångra återställer bara rader som fortfarande har uppsägningens värde. Misslyckas en uppsägning halvvägs backas det som hann göras direkt.

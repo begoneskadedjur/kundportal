@@ -10,6 +10,8 @@
 //   terminate säger upp och returnerar samma plan plus vad som gjordes
 //   undo      ångrar senaste uppsägningen ur journalen ({ found: false } när
 //             avtalet sades upp före journalen fanns, då ångrar webben som förut)
+//   undoCheck skriver ingenting: har avetableringen börjat (kontrollbesöket
+//             pågår, stationer upphämtade)? Till bekräftelsen före ångra
 //
 // Bara admin och koordinator. Logiken körs med service role i api/_lib/avetablering.ts.
 
@@ -18,6 +20,7 @@ import { createClient } from '@supabase/supabase-js'
 import { requireAuth } from './_lib/auth'
 import {
   applyTermination,
+  checkUndo,
   planTermination,
   undoTermination,
   type TerminationScope,
@@ -93,6 +96,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       if (!target) return res.status(400).json({ error: 'Ogiltig ångra' })
       const result = await undoTermination(supabase, target, actor)
       return res.status(200).json(result)
+    }
+    if (action === 'undoCheck') {
+      const target = parseUndo(body.undo)
+      if (!target) return res.status(400).json({ error: 'Ogiltig ångra' })
+      const check = await checkUndo(supabase, target)
+      return res.status(200).json({ check })
     }
     return res.status(400).json({ error: 'Okänd åtgärd' })
   } catch (err) {

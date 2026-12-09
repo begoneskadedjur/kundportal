@@ -49,7 +49,8 @@ import CaseDetailPanel from './CaseDetailPanel'
 import CustomerEquipmentSection from './CustomerEquipmentSection'
 import PaymentBlockSection, { PaymentBlockStrip } from './PaymentBlockSection'
 import { EmptyContractsIllustration } from './ContractGlyphs'
-import { contractState, todayKey } from '../../../../utils/contractLifecycle'
+import { contractState, isTerminatedButRunning, todayKey } from '../../../../utils/contractLifecycle'
+import { AngraUppsagningModal, SagUppAvtaletModal, angraUppsagningen, sagUppAvtalet } from './AvtalUppsagning'
 import { useContractWorkItems } from '../../../../hooks/useContractWorkItems'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
 import { Icon } from '../../../icons/Icon'
@@ -119,6 +120,9 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const [activeTab, setActiveTab] = useState<RecordTab>(initialView.tab)
   const [showOldMap, setShowOldMap] = useState(initialView.oldMap && !!onDataChanged)
   const [oldMapKey, setOldMapKey] = useState(0)
+  // Säg upp avtalet / Ångra uppsägningen (knappen vid flikraden)
+  const [uppsagningOppen, setUppsagningOppen] = useState(false)
+  const [uppsagningBusy, setUppsagningBusy] = useState(false)
   const [rawUrval, setRawUrval] = useState<string | null>(() =>
     initialView.urval ?? (data.customer.id !== data.root.id ? `enhet:${data.customer.id}` : null)
   )
@@ -534,6 +538,81 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const selUnit = selection.kind === 'enhet' ? findUnit(model, selection.unitId, selection.contractId) : null
   const selUnitCustomer = selection.kind === 'enhet' ? customerById.get(selection.unitId) ?? null : null
 
+  // Säg upp avtalet / Ångra uppsägningen vid flikraden. Avtalet följer urvalet
+  // i trädet. Är kunden vald med flera avtal väljs avtalet i rutan. Bara admin
+  // och koordinator (samma som servern i api/avetablering.ts).
+  const terminable = (c: RecordContract) =>
+    !c.fromCustomerRow && !c.terminated_at && ((c.status as string) === 'signed' || (c.status as string) === 'active')
+  const treeContracts = model.contracts.map((t) => t.contract)
+  const knappAvtal = selContract?.contract ?? (treeContracts.length === 1 ? treeContracts[0] : null)
+  const uppsagningLage: { kind: 'sag-upp'; contracts: RecordContract[]; initialId: string | null } | { kind: 'angra'; contract: RecordContract } | null =
+    !isOffice || !onDataChanged
+      ? null
+      : knappAvtal
+        ? isTerminatedButRunning(knappAvtal)
+          ? { kind: 'angra', contract: knappAvtal }
+          : terminable(knappAvtal)
+            ? { kind: 'sag-upp', contracts: [knappAvtal], initialId: knappAvtal.id }
+            : null
+        : treeContracts.some(terminable)
+          ? { kind: 'sag-upp', contracts: treeContracts.filter(terminable), initialId: null }
+          : null
+  const uppsagningKnapp = uppsagningLage && (
+    <button
+      type="button"
+      onClick={() => setUppsagningOppen(true)}
+      disabled={uppsagningBusy}
+      className={`mb-1.5 min-h-[44px] inline-flex items-center gap-2 px-3 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] disabled:opacity-50 ${
+        uppsagningLage.kind === 'sag-upp'
+          ? 'border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200'
+          : 'border-slate-600 text-slate-200 hover:bg-slate-800'
+      }`}
+    >
+      <Icon name={uppsagningLage.kind === 'sag-upp' ? 'avtalskarta.sagupp' : 'avtalskarta.angrauppsagning'} size={20} />
+      {uppsagningLage.kind === 'sag-upp' ? 'Säg upp avtalet' : 'Ångra uppsägningen'}
+    </button>
+  )
+  const stangUppsagning = () => setUppsagningOppen(false)
+  const uppsagningRuta =
+    uppsagningOppen && uppsagningLage ? (
+      uppsagningLage.kind === 'sag-upp' ? (
+        <SagUppAvtaletModal
+          contracts={uppsagningLage.contracts}
+          initialId={uppsagningLage.initialId}
+          busy={uppsagningBusy}
+          onClose={stangUppsagning}
+          onConfirm={async (contract, reason) => {
+            setUppsagningBusy(true)
+            try {
+              if (await sagUppAvtalet(contract, reason)) {
+                stangUppsagning()
+                await handleChanged()
+              }
+            } finally {
+              setUppsagningBusy(false)
+            }
+          }}
+        />
+      ) : (
+        <AngraUppsagningModal
+          contract={uppsagningLage.contract}
+          busy={uppsagningBusy}
+          onClose={stangUppsagning}
+          onConfirm={async () => {
+            setUppsagningBusy(true)
+            try {
+              if (await angraUppsagningen(uppsagningLage.contract)) {
+                stangUppsagning()
+                await handleChanged()
+              }
+            } finally {
+              setUppsagningBusy(false)
+            }
+          }}
+        />
+      )
+    ) : null
+
   // Brödsmulor: kunden (ihop med avtalet när det är ensamt), avtal, del eller avrop, enhet
   const crumbs: { label: string; sel: Selection }[] = [
     { label: single && model.contracts[0] ? `${customerName} · ${contractDisplayName(model.contracts[0].contract)}` : customerName, sel: KUND },
@@ -947,8 +1026,9 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             })}
           </nav>
 
-          {/* Flikrad */}
-          <div role="tablist" aria-label="Flikar" className="flex items-center gap-5 border-b border-slate-800 overflow-x-auto">
+          {/* Flikrad, med Säg upp avtalet / Ångra uppsägningen längst till höger (admin och koordinator) */}
+          <div className="flex flex-wrap-reverse items-end gap-x-4 gap-y-2 border-b border-slate-800">
+          <div role="tablist" aria-label="Flikar" className="flex flex-1 min-w-0 items-center gap-5 overflow-x-auto">
             {RECORD_TABS.filter((t) => t.id !== 'anteckningar' || isOffice).map((tab) => {
               const active = activeTab === tab.id
               const label =
@@ -975,6 +1055,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
                 </button>
               )
             })}
+          </div>
+          {uppsagningKnapp}
           </div>
 
           {/* Flikpaneler: göms med hidden, avmonteras aldrig (utom Utrustning) */}
@@ -1076,6 +1158,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       </div>
 
       {openCase && <CaseDetailPanel caseRow={openCase} onClose={() => setOpenCase(null)} />}
+      {uppsagningRuta}
     </div>
   )
 }

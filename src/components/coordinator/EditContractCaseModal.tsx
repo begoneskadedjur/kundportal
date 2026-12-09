@@ -356,6 +356,8 @@ export default function EditContractCaseModal({
   const [avetableringScope, setAvetableringScope] = useState<AvetableringScope | null>(null)
   const [visaAvetablering, setVisaAvetablering] = useState(false)
   const [avetableringNyckel, setAvetableringNyckel] = useState(0)
+  // Upphämtning i kontrollarket: avetableringslistan läser om (utan att kontrollen monteras om)
+  const [avetableringListaNyckel, setAvetableringListaNyckel] = useState(0)
   useEffect(() => {
     setVisaAvetablering(false)
     if (!isOpen || !isDecommissionCase || !caseData?.id) {
@@ -2990,6 +2992,7 @@ export default function EditContractCaseModal({
                   embedded
                   hideHeader
                   avetablering={avetableringScope}
+                  onStationerAndrade={() => setAvetableringListaNyckel(n => n + 1)}
                   beforeComplete={() =>
                     kontrolleraAvslut({ caseId: caseData.id, kalla: 'cases', serviceType: 'decommission' })
                       .then(h => h.filter(x => x.id !== 'stationer-okontrollerade').map(x => x.text))
@@ -3008,6 +3011,7 @@ export default function EditContractCaseModal({
                   technicianName={caseData.primary_technician_name ?? null}
                   lasEndast={(formData.status || '').toLowerCase().includes('avslutat')}
                   onAndrad={() => setAvetableringNyckel(n => n + 1)}
+                  laddaOmNyckel={avetableringListaNyckel}
                 />
               </Suspense>
             </div>
@@ -3567,6 +3571,7 @@ export default function EditContractCaseModal({
                       embedded
                       hideHeader
                       avetablering={isDecommissionCase ? avetableringScope : null}
+                      onStationerAndrade={isDecommissionCase ? () => setAvetableringListaNyckel(n => n + 1) : undefined}
                       beforeComplete={() =>
                         kontrolleraAvslut({ caseId: caseData.id, kalla: 'cases', serviceType: isDecommissionCase ? 'decommission' : 'inspection' })
                           // Stationerna räknar panelen själv (knappen är avstängd tills alla är kontrollerade)
@@ -3599,6 +3604,7 @@ export default function EditContractCaseModal({
                       technicianName={caseData.primary_technician_name ?? null}
                       lasEndast={(formData.status || '').toLowerCase().includes('avslutat')}
                       onAndrad={() => setAvetableringNyckel(n => n + 1)}
+                      laddaOmNyckel={avetableringListaNyckel}
                     />
                   </Suspense>
                 )}

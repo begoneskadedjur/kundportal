@@ -60,8 +60,7 @@ import { useAuth } from '../../../../contexts/AuthContext'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
 import ContractStamp from './ContractStamp'
 import DateField from '../../../ui/DateField'
-import AvetableringKonsekvens from '../AvetableringKonsekvens'
-import { useAvetableringPlan } from '../../../../hooks/useAvetableringPlan'
+import { AngraUppsagningModal, SagUppAvtaletModal, angraUppsagningen, sagUppAvtalet } from './AvtalUppsagning'
 import SagUppEnhetModal from '../SagUppEnhetModal'
 import { PriceListService } from '../../../../services/priceListService'
 import { useContractTypeOptions } from '../../../../hooks/useContractTypeOptions'
@@ -351,6 +350,8 @@ export default function ContractMapSection({ data, onChanged }: Props) {
   const [terminatePrompt, setTerminatePrompt] = useState<RecordContract | null>(null)
   // Släpp en § 1-rad på panelen = säg upp enheten (samma serverväg som hela avtalet)
   const [siteTerminate, setSiteTerminate] = useState<{ contract: RecordContract; cs: RecordContractSite; unitName: string } | null>(null)
+  /** Avtal vars uppsägning ska ångras (bekräftelserutan) */
+  const [reactivatePrompt, setReactivatePrompt] = useState<RecordContract | null>(null)
   const { options: contractTypes } = useContractTypeOptions()
   const [busy, setBusy] = useState(false)
   // Tillägg att besluta: kundens summa (samma källa som listan och notisen)
@@ -2086,35 +2087,20 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     setTerminatePrompt(null)
     setBusy(true)
     try {
-      const result = await ContractScopeService.terminateContract(contract.id, reason)
-      const endDate = result.plan.lastDay
-      const avetablering = result.createdDecommissions.length > 0
-        ? ` Avetablering bokad ${result.createdDecommissions.map((d) => formatDateSv(d.date)).join(', ')}.`
-        : ''
-      toast.success(
-        endDate < todayKey()
-          ? `${contractDisplayName(contract)} är avslutat (gällde t.o.m. ${formatDateSv(endDate)}).`
-          : `${contractDisplayName(contract)} uppsagt, löper till och med ${formatDateSv(endDate)}.${avetablering}`
-      )
-      for (const w of result.warnings) toast(w, { duration: 8000 })
-      await onChanged()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte säga upp avtalet')
+      if (await sagUppAvtalet(contract, reason)) await onChanged()
     } finally {
       setBusy(false)
     }
   }
 
-  const reactivate = async (contract: RecordContract) => {
+  // Ångra öppnar bekräftelserutan (varnar när avetableringen redan börjat)
+  const reactivate = (contract: RecordContract) => setReactivatePrompt(contract)
+
+  const confirmReactivate = async (contract: RecordContract) => {
+    setReactivatePrompt(null)
     setBusy(true)
     try {
-      await ContractScopeService.reactivateContract(contract.id)
-      toast.success(
-        `${contractDisplayName(contract)} är aktivt igen. Scheman återupptagna, borttagna besök återställda och avetableringen borttagen.`
-      )
-      await onChanged()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte återaktivera avtalet')
+      if (await angraUppsagningen(contract)) await onChanged()
     } finally {
       setBusy(false)
     }
@@ -3805,11 +3791,21 @@ export default function ContractMapSection({ data, onChanged }: Props) {
 
       {/* Säg upp avtalet */}
       {terminatePrompt && (
-        <TerminateModal
-          contract={terminatePrompt}
+        <SagUppAvtaletModal
+          contracts={[terminatePrompt]}
           busy={busy}
           onClose={() => setTerminatePrompt(null)}
-          onConfirm={(reason) => terminateContract(terminatePrompt, reason)}
+          onConfirm={(contract, reason) => terminateContract(contract, reason)}
+        />
+      )}
+
+      {/* Ångra uppsägningen: bekräftelse, varning när avetableringen börjat */}
+      {reactivatePrompt && (
+        <AngraUppsagningModal
+          contract={reactivatePrompt}
+          busy={busy}
+          onClose={() => setReactivatePrompt(null)}
+          onConfirm={() => confirmReactivate(reactivatePrompt)}
         />
       )}
 
@@ -4046,70 +4042,6 @@ export default function ContractMapSection({ data, onChanged }: Props) {
 // ---------------------------------------------------------------------------
 // Avtalsobjekt: avtalstexten från Oneflow (vad som ingår, stationer per plats)
 // ---------------------------------------------------------------------------
-
-// ---------------------------------------------------------------------------
-// Säg upp avtal — per avtal, inte per kund
-// ---------------------------------------------------------------------------
-
-function TerminateModal({
-  contract,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  contract: RecordContract
-  busy: boolean
-  onClose: () => void
-  onConfirm: (reason: string | null) => void
-}) {
-  // Sista dagen räknas fram på servern ur bindningstid och uppsägningstid och
-  // kan inte ändras (docs/avetablering/PLAN.md, beslut 11). Rutan visar
-  // konsekvensen före bekräftelsen: sista dag, avetablering, borttagna besök.
-  const scope = useMemo(() => ({ kind: 'contract' as const, contractId: contract.id }), [contract.id])
-  const { plan, error, loading } = useAvetableringPlan(scope)
-  const [reason, setReason] = useState('')
-
-  return (
-    <div className="fixed inset-0 z-[130] grid place-items-center bg-slate-950/70 p-4" onClick={onClose}>
-      <div
-        className="w-full max-w-md max-h-[90vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-2xl p-4 shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <h4 className="text-base font-semibold text-slate-100 mb-1">
-          Säg upp {contractDisplayName(contract)}
-        </h4>
-        <p className="text-xs text-slate-400 mb-3">
-          Avtalet bevaras som historik med all fakturering och alla ärenden. Bara detta avtal
-          påverkas, kundens övriga avtal löper vidare.
-        </p>
-
-        <AvetableringKonsekvens plan={plan} loading={loading} error={error} />
-
-        <label className="block text-xs font-medium text-slate-400 mb-1 mt-3">Anledning (valfritt)</label>
-        <input
-          type="text"
-          value={reason}
-          onChange={(e) => setReason(e.target.value)}
-          placeholder="t.ex. Ersatt av nytt avtal"
-          className="w-full bg-slate-800 border border-slate-700 text-slate-200 text-sm rounded-lg px-3 py-2 focus:outline-none focus:ring-2 focus:ring-[#20c58f]"
-        />
-
-        <div className="flex justify-end gap-2 mt-4 pt-3 border-t border-slate-700/50">
-          <button onClick={onClose} className="text-xs font-semibold text-slate-300 px-3 py-2 rounded-lg hover:bg-slate-800">
-            Avbryt
-          </button>
-          <button
-            onClick={() => onConfirm(reason.trim() || null)}
-            disabled={busy || loading || !plan || !!plan.blocked}
-            className="text-xs font-semibold text-[#fff] bg-amber-600 px-3 py-2 rounded-lg hover:bg-amber-500 disabled:opacity-40"
-          >
-            Säg upp avtalet
-          </button>
-        </div>
-      </div>
-    </div>
-  )
-}
 
 // ---------------------------------------------------------------------------
 // Signeringsdatum: när kunden faktiskt skrev under
