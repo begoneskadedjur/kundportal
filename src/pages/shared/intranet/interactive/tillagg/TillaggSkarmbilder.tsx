@@ -412,7 +412,7 @@ export function SkarmBorttagVarning() {
         <div>
           <p className="font-medium text-slate-300 mb-1">Status</p>
           <div className="grid grid-cols-3 gap-1.5">
-            {['Aktiv', 'Borttagen', 'Försvunnen'].map((s) => (
+            {['Aktiv', 'Borttagen', 'Saknas'].map((s) => (
               <span
                 key={s}
                 className={`px-2 py-1.5 rounded-lg border text-center ${s === 'Borttagen' ? 'border-slate-400 bg-slate-500/10 text-white font-medium' : 'border-slate-700 text-slate-400'}`}

@@ -123,6 +123,14 @@ describe('buildTree', () => {
     expect(model.todo).toBe(true)
   })
 
+  it('pausat schema (uppsagt avtal) saknas inte, inaktivt saknas', () => {
+    const base = feInput().schedules
+    const pausat = buildTree(feInput({ schedules: [...base, { id: 'r3', customer_id: 'e2', contract_id: 'c1', frequency: 'quarterly', status: 'paused', schedule_start_date: null, generated_until: null }] }))
+    expect(pausat.contracts[0].units.find((u) => u.unitId === 'e2')!.todos).toEqual([])
+    const inaktivt = buildTree(feInput({ schedules: [...base, { id: 'r3', customer_id: 'e2', contract_id: 'c1', frequency: 'quarterly', status: 'inactive', schedule_start_date: null, generated_until: null }] }))
+    expect(inaktivt.contracts[0].units.find((u) => u.unitId === 'e2')!.todos).toEqual(['schema'])
+  })
+
   it('avslutade omfattningsrader räknas inte', () => {
     const model = buildTree(
       feInput({ contractSites: [site('s1', 'c1', 'e1', { active_to: '2026-06-30' }), site('s2', 'c1', 'e2')], partsByContract: new Map() })

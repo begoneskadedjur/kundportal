@@ -192,8 +192,9 @@ function unitTodos(
   const out: UnitTodo[] = []
   if (input.pendingAddonUnits.has(unitId)) out.push('tillagg')
   if (serviceMode === 'on_demand') return out
+  // Ett pausat schema finns (till exempel under uppsägningen): det saknas inte
   const hasSchedule = input.schedules.some(
-    (s) => s.customer_id === unitId && s.status === 'active' && (!s.contract_id || s.contract_id === contractId)
+    (s) => s.customer_id === unitId && (s.status === 'active' || s.status === 'paused') && (!s.contract_id || s.contract_id === contractId)
   )
   if (!hasSchedule) out.push('schema')
   if (input.stationsByUnit && (input.stationsByUnit.get(unitId) ?? 0) === 0) out.push('etablering')

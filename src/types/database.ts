@@ -2309,7 +2309,7 @@ export const EQUIPMENT_STATUS_CONFIG = {
     borderColor: 'border-slate-500/40'
   },
   missing: {
-    label: 'Försvunnen',
+    label: 'Saknas',
     color: 'amber-500',
     bgColor: 'bg-amber-500/20',
     borderColor: 'border-amber-500/40'

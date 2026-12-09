@@ -105,7 +105,7 @@ export const GridEventCard = memo(function GridEventCard({
           <p className={`font-mono font-semibold truncate leading-tight ${style.text} ${effectiveCompact ? 'text-[9px]' : 'text-[10px]'}`}>
             {isContract && <span className="mr-0.5 opacity-70">★</span>}
             {isEstablishment && <span className="mr-0.5 text-lime-400 opacity-70">⬡</span>}
-            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 mr-0.5 text-orange-300 align-[-2px]" title="Avetablering" />}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 mr-0.5 text-fuchsia-300 align-[-2px]" title="Avetablering" />}
             {displayPrimary}
           </p>
         )}

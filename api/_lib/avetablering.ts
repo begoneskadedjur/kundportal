@@ -373,6 +373,64 @@ async function stationsOnUnit(sb: SB, customerId: string): Promise<StationRow[]>
   return out
 }
 
+/**
+ * Stationer på flera enheter med få frågor (torrkörningen): samma rader som
+ * stationsOnUnit per enhet, men i block om 100 enheter i stället för tre
+ * frågor per enhet. Varje fråga kostar en tur till databasen, och funktionen
+ * körs långt från den, så antalet frågor avgör tiden.
+ */
+async function stationsOnUnits(sb: SB, customerIds: string[]): Promise<Map<string, StationRow[]>> {
+  const out = new Map<string, StationRow[]>(customerIds.map((id) => [id, []]))
+  const chunks: string[][] = []
+  for (let i = 0; i < customerIds.length; i += 100) chunks.push(customerIds.slice(i, i + 100))
+  type Raw = { id: string; is_addon: boolean | null; addon_billing_model: string | null; status: string }
+  // PostgREST lämnar högst 1 000 rader per svar: läs sida för sida
+  const allPages = async <R,>(query: (from: number, to: number) => PromiseLike<{ data: unknown; error: { message: string } | null }>, what: string): Promise<R[]> => {
+    const rows: R[] = []
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await query(from, from + 999)
+      if (error) throw new Error(`Kunde inte läsa ${what}: ${error.message}`)
+      const page = (data ?? []) as R[]
+      rows.push(...page)
+      if (page.length < 1000) return rows
+    }
+  }
+  await Promise.all(chunks.map(async (ids) => {
+    const [eq, plans] = await Promise.all([
+      allPages<Raw & { customer_id: string }>((f, t) => sb.from('equipment_placements').select('id, customer_id, is_addon, addon_billing_model, status').in('customer_id', ids).in('status', ['active', 'damaged']).order('id').range(f, t), 'stationerna'),
+      allPages<{ id: string; customer_id: string }>((f, t) => sb.from('floor_plans').select('id, customer_id').in('customer_id', ids).order('id').range(f, t), 'planritningarna'),
+    ])
+    for (const r of eq) {
+      out.get(r.customer_id)?.push({ id: r.id, indoor: false, is_addon: r.is_addon === true, addon_billing_model: r.addon_billing_model, status: r.status })
+    }
+    const planOwner = new Map(plans.map((p) => [p.id, p.customer_id]))
+    const planIds = [...planOwner.keys()]
+    for (let i = 0; i < planIds.length; i += 200) {
+      const part = planIds.slice(i, i + 200)
+      const ins = await allPages<Raw & { floor_plan_id: string }>((f, t) => sb.from('indoor_stations').select('id, floor_plan_id, is_addon, addon_billing_model, status').in('floor_plan_id', part).in('status', ['active', 'damaged']).order('id').range(f, t), 'inomhusstationerna')
+      for (const r of ins) {
+        const owner = planOwner.get(r.floor_plan_id)
+        if (owner) out.get(owner)?.push({ id: r.id, indoor: true, is_addon: r.is_addon === true, addon_billing_model: r.addon_billing_model, status: r.status })
+      }
+    }
+  }))
+  return out
+}
+
+/** Kör fn för varje rad med högst `limit` samtidigt, resultatet i samma ordning. */
+async function mapLimit<T, R>(items: T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length)
+  let next = 0
+  const worker = async () => {
+    while (next < items.length) {
+      const i = next++
+      out[i] = await fn(items[i])
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker))
+  return out
+}
+
 async function paidThrough(sb: SB, s: StationRow): Promise<string | null> {
   if (s.addon_billing_model !== 'per_year' && s.addon_billing_model !== 'per_month') return null
   const { data, error } = await sb.rpc('addon_station_paid_through', { p_station_id: s.id, p_indoor: s.indoor })
@@ -831,18 +889,24 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
   }
 
   // Stationer per enhet
+  // (alla enheter i ett svep, ärendena per avtal samtidigt: frågorna kostar tid)
+  const allUnitIds = [...new Set(targets.flatMap((t) => t.units.map((u) => u.id)))]
+  const [stationsByUnit, futureByTarget] = await Promise.all([
+    stationsOnUnits(sb, allUnitIds),
+    Promise.all(targets.map((t) => futureCases(sb, t.units.map((u) => u.id), t.contractId, t.lastDay, scope.kind !== 'organization'))),
+  ])
   const work: UnitWork[] = []
   for (const t of targets) {
     for (const u of t.units) {
-      const stations = await stationsOnUnit(sb, u.id)
+      const stations = stationsByUnit.get(u.id) ?? []
       work.push({ target: t, contract: t.contractId ? contractsById.get(t.contractId) ?? null : null, unitId: u.id, stations })
     }
   }
 
   // Ärenden efter sista dagen
   const casesByUnit = new Map<string, CaseRow[]>()
-  for (const t of targets) {
-    const rows = await futureCases(sb, t.units.map((u) => u.id), t.contractId, t.lastDay, scope.kind !== 'organization')
+  for (const [ti] of targets.entries()) {
+    const rows = futureByTarget[ti]
     for (const r of rows) {
       const k = r.customer_id ?? ''
       if (scope.kind === 'site' && k !== (scope as { siteCustomerId: string }).siteCustomerId) continue
@@ -862,9 +926,13 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
   const removeIds = new Set<string>()
   const addonsUntilByUnit = new Map<string, string | null>()
   const groupsByUnit = new Map<string, ReturnType<typeof groupAddonsByPaidThrough>>()
+  // Betald till och med för alla tillägg, tio anrop åt gången
+  const addonStations = [...new Map(work.flatMap((w) => w.stations.filter((x) => x.is_addon)).map((s) => [s.id, s])).values()]
+  const paidThroughs = await mapLimit(addonStations, 10, (s) => paidThrough(sb, s))
+  const paidThroughById = new Map(addonStations.map((s, i) => [s.id, paidThroughs[i]]))
   for (const w of work) {
     const addons: AddonStationInfo[] = []
-    for (const s of w.stations.filter((x) => x.is_addon)) addons.push({ id: s.id, indoor: s.indoor, paidThrough: await paidThrough(sb, s) })
+    for (const s of w.stations.filter((x) => x.is_addon)) addons.push({ id: s.id, indoor: s.indoor, paidThrough: paidThroughById.get(s.id) ?? null })
     const groups = groupAddonsByPaidThrough(addons, w.target.lastDay)
     groupsByUnit.set(w.unitId, groups)
     const lastGroup = groups.later[groups.later.length - 1]
@@ -905,6 +973,36 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
     for (const r of (ex ?? []) as { customer_id: string }[]) existingDecomm.add(r.customer_id)
   }
 
+  // Teknikerna, deras bokningar och frånvaro hämtas samtidigt före
+  // slotsökningen (förut en enhet i taget). Bokningarna per tekniker gäller
+  // fönstret från första enheten med teknikern, som förut. Frånvaron läses över
+  // alla teknikerns besöksfönster: sökningen tittar bara på dagar inom besökets
+  // eget fönster, så resultatet blir detsamma.
+  const visitWork = work.filter((w) => !existingDecomm.has(w.unitId) && w.stations.length > 0)
+  const techList = await mapLimit(visitWork, 8, (w) => technicianForUnit(sb, w.unitId, w.target.contractId))
+  const techOf = new Map(visitWork.map((w, i) => [w, techList[i]]))
+  const busyFrom = new Map<string, string>()
+  const absWindow = new Map<string, { from: string; to: string }>()
+  for (const w of visitWork) {
+    const techId = techOf.get(w)?.id
+    if (!techId) continue
+    if (!busyFrom.has(techId)) busyFrom.set(techId, w.target.lastDay)
+    const dates = [w.target.lastDay, ...(groupsByUnit.get(w.unitId)?.later ?? []).map((g) => g.paidThrough)]
+    const lo = dates.reduce((a, b) => (b < a ? b : a))
+    const hi = dates.reduce((a, b) => (b > a ? b : a))
+    const cur = absWindow.get(techId)
+    absWindow.set(techId, { from: cur && cur.from < lo ? cur.from : lo, to: cur && cur.to > hi ? cur.to : hi })
+  }
+  const absByTech = new Map<string, { from: string; to: string }[]>()
+  await Promise.all([
+    ...[...busyFrom].map(async ([techId, lastDay]) => {
+      busyByTech.set(techId, await bookingsFor(sb, techId, endOfDayIso(addDaysIso(lastDay, -1)), endOfDayIso(addDaysIso(lastDay, 500)), removeIds))
+    }),
+    ...[...absWindow].map(async ([techId, win]) => {
+      absByTech.set(techId, await absencesFor(sb, techId, endOfDayIso(win.from), endOfDayIso(addDaysIso(win.to, 75))))
+    }),
+  ])
+
   for (const w of work) {
     const contractStations = w.stations.filter((s) => !s.is_addon)
     const groups = groupsByUnit.get(w.unitId)!
@@ -922,18 +1020,15 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
     for (const g of groups.later) visits.push({ afterDate: g.paidThrough, includesContract: false, addons: g.stations, paidThrough: g.paidThrough })
     if (visits.length === 0) continue
 
-    const tech = await technicianForUnit(sb, w.unitId, w.target.contractId)
+    const tech = techOf.get(w) ?? (await technicianForUnit(sb, w.unitId, w.target.contractId))
     if (!tech.id) warnings.push(`${name}: ingen tekniker äger schemat. Avetableringen bokas utan tekniker.`)
     for (const v of visits) {
       let busy: BusyInterval[] = []
       let absences: { from: string; to: string }[] = []
-      const fromIso = endOfDayIso(v.afterDate)
-      const toIso = endOfDayIso(addDaysIso(v.afterDate, 75))
       if (tech.id) {
-        const cached = busyByTech.get(tech.id)
-        busy = cached ?? (await bookingsFor(sb, tech.id, endOfDayIso(addDaysIso(w.target.lastDay, -1)), endOfDayIso(addDaysIso(w.target.lastDay, 500)), removeIds))
+        busy = busyByTech.get(tech.id) ?? []
         busyByTech.set(tech.id, busy)
-        absences = await absencesFor(sb, tech.id, fromIso, toIso)
+        absences = absByTech.get(tech.id) ?? []
       }
       const slot = findDecommissionSlot({
         afterDate: v.afterDate,

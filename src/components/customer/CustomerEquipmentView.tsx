@@ -37,6 +37,10 @@ import { CustomerIndoorStationDetailSheet } from './CustomerIndoorStationDetailS
 import LoadingSpinner from '../shared/LoadingSpinner'
 import toast from 'react-hot-toast'
 
+// Rubrikens antal och typräkningen gäller stationer på plats: upphämtade och
+// saknade räknas inte (en saknad station listas men ingår inte i antalet)
+const EJ_PA_PLATS = new Set(['removed', 'missing'])
+
 interface CustomerEquipmentViewProps {
   customerId: string
   companyName: string
@@ -166,7 +170,7 @@ const CustomerEquipmentView: React.FC<CustomerEquipmentViewProps> = ({
     const stats = new Map<string, { label: string; color: string; icon: string | null; count: number }>()
 
     // Upphämtade stationer räknas inte (de ligger kvar sist i tabellen)
-    equipment.filter(item => item.status !== 'removed').forEach(item => {
+    equipment.filter(item => !EJ_PA_PLATS.has(item.status)).forEach(item => {
       const typeName = item.station_type_data?.name || item.equipment_type || 'Okänd'
       const typeColor = item.station_type_data?.color || '#6b7280'
 
@@ -180,13 +184,13 @@ const CustomerEquipmentView: React.FC<CustomerEquipmentViewProps> = ({
     return stats
   }, [equipment])
 
-  // Total inomhusstationer (bara aktiva, upphämtade räknas inte)
+  // Total inomhusstationer (bara på plats, upphämtade och saknade räknas inte)
   const totalIndoorStations = useMemo(() => {
-    return Object.values(indoorStationsByPlan).reduce((sum, stations) => sum + stations.filter(s => s.status !== 'removed').length, 0)
+    return Object.values(indoorStationsByPlan).reduce((sum, stations) => sum + stations.filter(s => !EJ_PA_PLATS.has(s.status)).length, 0)
   }, [indoorStationsByPlan])
 
-  // Antal aktiva utomhusstationer (upphämtade räknas inte)
-  const activeOutdoorCount = useMemo(() => equipment.filter(e => e.status !== 'removed').length, [equipment])
+  // Antal utomhusstationer på plats (upphämtade och saknade räknas inte)
+  const activeOutdoorCount = useMemo(() => equipment.filter(e => !EJ_PA_PLATS.has(e.status)).length, [equipment])
 
   // Unika utomhustyper för filter-dropdown
   const outdoorTypes = useMemo(() => {
@@ -549,8 +553,8 @@ const CustomerEquipmentView: React.FC<CustomerEquipmentViewProps> = ({
 
           // Räkna stationstyper för denna planritning
           const planTypeStats = new Map<string, { label: string; color: string; count: number }>()
-          // Antal och typräkning gäller bara aktiva stationer
-          const activeStations = stations.filter(s => s.status !== 'removed')
+          // Antal och typräkning gäller bara stationer på plats (inte upphämtade eller saknade)
+          const activeStations = stations.filter(s => !EJ_PA_PLATS.has(s.status))
           activeStations.forEach(station => {
             const typeName = station.station_type_data?.name || station.station_type || 'Okänd'
             const typeColor = station.station_type_data?.color || '#6b7280'

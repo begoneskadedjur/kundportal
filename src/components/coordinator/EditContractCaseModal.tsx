@@ -1336,7 +1336,10 @@ export default function EditContractCaseModal({
         work_object: formData.work_object?.trim() || null,
         room_number: formData.room_number?.trim() || null,
         // 🧾 Märkning faktura — spara null istället för tom sträng
-        invoice_marking: formData.invoice_marking?.trim() || null
+        invoice_marking: formData.invoice_marking?.trim() || null,
+        // Formuläret visar saknat pris som 0. Är priset orört sparas det som
+        // förut (null blir inte 0, till exempel på avetableringen)
+        price: localCaseData.price == null && !Number(formData.price) ? null : formData.price
       }
 
       // Remove fields that don't exist in database
@@ -2116,6 +2119,11 @@ export default function EditContractCaseModal({
   // tiden i steget Framme (befintliga handleStartTimer) och går till nästa steg
   const gaVidare = async () => {
     if (!nastaSteg || stegUpptaget) return
+    // Spärren först (Jag är framme och Vidare): stoppar utan att spara eller starta tiden
+    if (!isCustomerView && sluttidForeStart(formData.scheduled_start, formData.scheduled_end)) {
+      toast.error(SLUTTID_FORE_START_FEL)
+      return
+    }
     setStegUpptaget(true)
     try {
       if (!isCustomerView && (harOsparat() || hasPendingImageChanges)) {

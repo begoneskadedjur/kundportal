@@ -62,10 +62,19 @@ export default function ServiceArticleSelector({
       ? ServiceCatalogService.getBookingServicesByGroup(groupId)
       : ServiceCatalogService.getActiveServicesByGroup(groupId)
     fetchFn
+      // Den valda tjänsten visas alltid, även när den inte bokas manuellt
+      // (till exempel tjänst 133 Avetablering avtal på en avetablering)
+      .then(async (list) => {
+        if (serviceId && !list.some((s) => s.id === serviceId)) {
+          const vald = await ServiceCatalogService.getServiceById(serviceId).catch(() => null)
+          if (vald && vald.group_id === groupId) return [...list, vald]
+        }
+        return list
+      })
       .then(setServices)
       .catch(() => setError('Kunde inte hämta tjänster'))
       .finally(() => setLoadingServices(false))
-  }, [groupId, bookingOnly])
+  }, [groupId, bookingOnly]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectClass =
     'w-full px-2.5 py-1.5 bg-slate-800/50 border border-slate-700 rounded-lg text-white text-sm focus:outline-none focus:ring-2 focus:ring-[#20c58f] focus:border-[#20c58f] disabled:opacity-50 disabled:cursor-not-allowed transition-colors'

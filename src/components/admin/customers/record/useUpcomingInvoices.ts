@@ -36,6 +36,10 @@ export function useUpcomingInvoices(rootId: string, contracts: RecordContract[],
   const [upcoming, setUpcoming] = useState<BillingPlanEntry[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
+  // Planen läses om när ett avtal sägs upp eller uppsägningen ångras (samma
+  // antal avtal och fakturor, men annan sista dag), så att utkasten som finns
+  // till och med sista dagen står kvar i listan och tidslinjen
+  const contractsKey = contracts.map((c) => `${c.id}:${c.terminated_at ?? ''}:${c.effective_end_date ?? ''}`).join('|')
   useEffect(() => {
     if (contracts.length === 0) {
       setUpcoming([])
@@ -67,7 +71,7 @@ export function useUpcomingInvoices(rootId: string, contracts: RecordContract[],
     return () => {
       cancelled = true
     }
-  }, [rootId, contracts.length, invoiceCount])
+  }, [rootId, contractsKey, invoiceCount]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const beyond = useMemo<BeyondPeriod[]>(() => {
     const known = new Set((upcoming ?? []).map((e) => `${e.contractId ?? ''}|${e.planned!.periodStart}`))

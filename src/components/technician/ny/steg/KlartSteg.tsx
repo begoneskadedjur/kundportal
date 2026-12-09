@@ -8,11 +8,13 @@
 // rondering). Utan onBaraBesoket och baraBesoket visas bara Hela ärendet.
 //
 // Steget har ingen egen sparlogik. Flödet för Hela ärendet:
-//   1. onSparaUtanAttStanga() sparar formuläret som det är (värdens vanliga
+//   1. kontroll() körs först mot det sparade. Hinder som inte beror på formuläret
+//      (rapporten och tiden kan vara ifyllda men osparade) stoppar utan att något sparas.
+//   2. onSparaUtanAttStanga() sparar formuläret som det är (värdens vanliga
 //      spara, utan statusbyte). Hoppas över när harOsparat() säger att inget är ändrat.
-//   2. kontroll() körs (kontrolleraAvslut i arendeAvslutService.ts). Hinder
+//   3. kontroll() körs igen (kontrolleraAvslut i arendeAvslutService.ts). Hinder
 //      visas med Gå till steget och rapporteras till stegraden via onHinderChange.
-//   3. Inga hinder: onStangHelaArendet() sätter status Avslutat och kör värdens
+//   4. Inga hinder: onStangHelaArendet() sätter status Avslutat och kör värdens
 //      vanliga spara, som själv kör modalens spärrar, besökspost, fakturering och provision.
 //
 // Användning:
@@ -39,6 +41,9 @@ import type { AvslutsHinder } from '../../../../services/arendeAvslutService'
 import type { StegDef, StegId } from './stegKonfig'
 import { KlartRapport } from '../rapporter/KlartRapport'
 import type { RapportHandlingar } from '../rapporter/rapportHandlingar'
+
+/** Hinder som beror på formulärets fält: med osparade ändringar kan de vara lösta */
+const FORMULARETS_HINDER = new Set(['rapport-saknas', 'sluttid-fore-start'])
 
 export interface KlartStegProps {
   /** Steget visas. När det blir aktivt körs kontrollen mot det som är sparat. */
@@ -212,17 +217,25 @@ export function KlartSteg({
   const stangHela = async () => {
     if (upptagen) return
     try {
-      // 1. Spara formuläret först, så att kontrollen ser det som är ifyllt
-      if (!harOsparat || harOsparat()) {
+      // 1. Kontrollera först, mot det som är sparat. Hinder som formuläret
+      //    självt kan ha löst (rapporten, tiden) räknas inte när det finns
+      //    osparade ändringar. Övriga hinder stoppar utan att något sparas.
+      const osparat = !harOsparat || harOsparat()
+      setFas('kontrollerar')
+      const forst = await korKontroll()
+      if (!forst) return
+      if (forst.some(h => !(osparat && FORMULARETS_HINDER.has(h.id)))) return
+      // 2. Spara formuläret, så att kontrollen ser det som är ifyllt
+      if (osparat) {
         setFas('sparar')
         const sparat = await onSparaUtanAttStanga()
         if (!sparat) return
       }
-      // 2. Kontrollera
+      // 3. Kontrollera igen med det sparade formuläret
       setFas('kontrollerar')
       const resultat = await korKontroll()
       if (!resultat || resultat.length > 0) return
-      // 3. Stäng med värdens vanliga spara
+      // 4. Stäng med värdens vanliga spara
       setFas('stanger')
       const stangt = await onStangHelaArendet()
       if (stangt) onHinderRef.current?.([])

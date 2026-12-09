@@ -50,8 +50,8 @@ export function getStatusStyle(status: string, caseType?: string) {
   }
 
   if (caseType === 'decommission') {
-    if (ls.includes('avslutat')) return { bg: 'bg-orange-700/25', border: 'border-l-orange-600', text: 'text-orange-200' }
-    return { bg: 'bg-orange-500/20', border: 'border-l-orange-500', text: 'text-orange-200' }
+    if (ls.includes('avslutat')) return { bg: 'bg-fuchsia-800/25', border: 'border-l-fuchsia-700', text: 'text-fuchsia-200' }
+    return { bg: 'bg-fuchsia-500/20', border: 'border-l-fuchsia-500', text: 'text-fuchsia-200' }
   }
 
   if (caseType === 'inspection') {
@@ -90,6 +90,8 @@ export const STATUS_LEGEND = [
   { label: 'Signerad',   color: 'bg-[#20c58f]' },
   { label: 'Återbesök',  color: 'bg-blue-500' },
   { label: 'Avtal',      color: 'bg-purple-500' },
+  // Avetablering: egen färg, skiljer sig från Bokad (bärnsten) och Avtal (lila)
+  { label: 'Avetablering', color: 'bg-fuchsia-500' },
   { label: 'Avslutat',   color: 'bg-emerald-600' },
 ] as const
 

@@ -66,7 +66,7 @@ export const INDOOR_STATION_STATUS_CONFIG: Record<IndoorStationStatus, {
     textColor: 'text-slate-400'
   },
   missing: {
-    label: 'Försvunnen',
+    label: 'Saknas',
     color: 'amber-500',
     bgColor: 'bg-amber-500/20',
     textColor: 'text-amber-400'

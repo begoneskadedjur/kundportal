@@ -35,7 +35,7 @@ export function EventHoverCard({ caseData }: EventHoverCardProps) {
           <p className="font-semibold text-white leading-tight">
             {isContract && <span className="text-purple-400 mr-1">★</span>}
             {isEstablishment && <Building2 className="inline w-3.5 h-3.5 text-lime-400 mr-1 mb-0.5" />}
-            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3.5 h-3.5 text-orange-300 mr-1 mb-0.5" title="Avetablering" />}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3.5 h-3.5 text-fuchsia-300 mr-1 mb-0.5" title="Avetablering" />}
             {caseData.company_name || caseData.bestallare || caseData.kontaktperson || caseData.title}
           </p>
           {caseData.case_number && (
