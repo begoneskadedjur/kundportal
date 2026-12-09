@@ -1142,7 +1142,20 @@ async function findOpenTermination(sb: SB, t: UndoTarget): Promise<{ id: string;
     q = q.eq('contract_id', t.contractId)
     q = t.siteCustomerId ? q.eq('scope_kind', 'site').eq('site_customer_id', t.siteCustomerId) : q.eq('scope_kind', 'contract')
   } else q = q.eq('customer_id', t.customerId).eq('scope_kind', 'organization')
-  const { data, error } = await q.maybeSingle()
+  let { data, error } = await q.maybeSingle()
+  // Ett avtal som sades upp med hela organisationen (kundlistan) har ingen egen
+  // rad: ångra på avtalet ångrar då organisationens uppsägning.
+  if (!error && !data && 'contractId' in t && !t.siteCustomerId) {
+    ;({ data, error } = await sb
+      .from('contract_terminations')
+      .select('id, journal, scope_kind, contract_id, last_day, plan')
+      .is('undone_at', null)
+      .eq('scope_kind', 'organization')
+      .contains('journal', { contracts: [{ id: t.contractId }] })
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle())
+  }
   if (error) throw new Error(`Kunde inte läsa uppsägningen: ${error.message}`)
   if (!data) return null
   const row = data as { id: string; journal: Partial<Journal>; scope_kind: string; contract_id: string | null; last_day: string; plan: TerminationPlan | null }

@@ -1,0 +1,145 @@
+# Avetablering: plan och beslut
+
+Utredd och planerad med Christian 2026-12-09. Byggd samma dag (se Byggt längst ner), inte pushad och inte klicktestad. Datakörningar mot databasen torrkörs och körs bara efter ja per steg.
+
+## Syfte
+När en kund eller en enhet sägs upp ska ett ärende för att hämta tillbaka stationerna bokas automatiskt på rätt dag, och ärenden efter avtalets slut ska bort. Teknikern gör en sista kontroll med åtgång och hämtar sedan upp stationerna. Kunden ser vad som hämtats.
+
+## Beslut
+1. **Ny ärendetyp "Avetablering"** i `cases` (`service_type = 'decommission'`, etikett "Avetablering"). Ingen databasmigration behövs för själva typen (`cases.service_type` saknar CHECK).
+2. **Kan inte bokas manuellt.** Typen läggs inte till i Nytt ärende, Boka in, `CreateCaseModal` eller valen för webbförfrågningar. Den syns i schemat, öppnas i samma modal som avtalsärenden och kan dras till annan dag eller tekniker.
+3. **Vanliga ärenden påverkas inte.** All skillnad styrs av en egen flagga för avetablering, som etableringen har i dag.
+4. **Skapas automatiskt vid uppsägning**, i båda uppsägningsvägarna, och vid uppsägning av en enskild enhet. Ångras uppsägningen tas avetableringen bort.
+5. **Bara om det finns utplacerade avtalsstationer** (inomhus eller utomhus) på kunden eller enheten. Bara tilläggsstationer ger ingen avetablering för avtalet.
+6. **En avetablering per enhet.** Varje enhet är ett eget besök på en egen adress.
+7. **Datum: första vardagen efter sista giltiga dag**, utan krock med något i teknikerns schema och inte på helgdag. Teknikern är den som äger kundens schema. Koordinatorn kan flytta ärendet.
+8. **Två besök.** Den sista ordinarie kontrollen före sista dagen ligger kvar. Avetableringen är ett eget besök.
+9. **Åtgång först, sedan upphämtning.** Kunden har betalat till och med sista dagen, så teknikern registrerar åtgång och fångst på varje station innan den hämtas. Avetableringen är i praktiken en sista kontroll där stationerna hämtas efter kontrollen.
+10. **Pris: tjänst 133 "Avetablering avtal"** på ärendet. Står en summa i avtalet tas den, annars är avetableringen gratis. Fältet "Avetableringsavgift" på avtalet anges för hand (0 kr som standard) tills avtalen är strukturerade. Koordinatorn kan ändra priset i ärendet som vanligt.
+11. **Inget fritt datum.** Sista dagen räknas alltid fram ur uppsägningstid och bindningstid och kan inte ändras. Därför behövs aldrig någon kredit.
+12. **Tilläggsstationer löper utanför avtalet.**
+    - De ingår inte i avtalets avetablering.
+    - De hämtas först när deras betalda period (betald till och med) har löpt ut, första vardagen efter.
+    - Faller den dagen samman med avtalets avetablering blir det ett besök, annars ett eget senare besök för tilläggen (grupperat per datum).
+    - De kontrolleras med schemats vanliga frekvens tills de hämtas upp. De kontrollerna gäller bara tilläggsstationerna.
+    - De faktureras inte vidare efter avtalets slut.
+13. **Kundportalen listar upphämtade stationer som borttagna**, med datum. De döljs inte.
+
+## Uppsägning av en enskild enhet
+Görs i den nya avtalskartan (kundkortet, `kundkort2`), med enheten vald i trädet: i enhetens Inställningar och i menyn på enheten.
+
+| Enhetens del | Kan sägas upp | Premien |
+|---|---|---|
+| Premie per enhet (`contract_parts.pricing_model = 'per_unit'`) | Ja | Delens premie minskar med enhetens pris från dagen efter sista dagen |
+| Fast premie, enheten ensam i delen | Ja | Delen avslutas och dess premie försvinner |
+| Fast premie med flera enheter (det vanliga avtalet) | Nej | Knappen gråad: "Enheten ingår i avtalets premie. Säg upp hela avtalet, eller ändra avtalet." |
+| Avrop (ingen egen premie) | Ja | Ingen premie påverkas |
+
+- Bara avtalsdelens andel stryks. Tilläggen på enheten löper vidare enligt beslut 12.
+- Rutan visar konsekvensen före bekräftelse: sista dag, antal kontroller som tas bort, hur premien ändras per år, avetableringens datum och tekniker, tilläggens avetablering om den blir senare.
+- Samma serverfunktion som vid uppsägning av hela avtalet, begränsad till enheten. Avtalet och övriga enheter löper vidare.
+- Gamla avtalskartans dra-gest (släpp en § 1-rad på panelen, `endCoverage` i `ContractMapSection.tsx`, som bara sätter `contract_sites.active_to` med fritt datum) byggs om till samma funktion eller tas bort.
+
+## Ärenden vid uppsägning
+
+| Ärende | Vad händer |
+|---|---|
+| Utförda | Rörs inte |
+| Bokade till och med sista dagen | Ligger kvar |
+| Bokade efter sista dagen, inga tillägg betalda längre | Tas bort (status Borttaget, kan ångras) |
+| Bokade efter sista dagen, tillägg betalda längre | Ligger kvar fram till tilläggens avetablering, bara för tilläggsstationerna. Efter den tas de bort |
+| Avetableringen | Skyddas, rensningen får aldrig ta bort den |
+| Återkommande scheman | Pausas när den sista kontroll som behövs har lagts ut |
+
+Luckor i dagens rensning (`cancelVisitsAfterEnd` i `src/services/terminationVisits.ts`) som ska täppas till:
+- Den tar bara ärenden med ett kopplat kontrollbesök (`station_inspection_sessions` med status scheduled). Fristående avtalsärenden efter sista dagen (extrabesök, kontroll utan kontrollbesök, rondering, egenkontroll, etablering) ligger kvar.
+- I avtalsvägen filtreras på `contract_id`, så äldre besök utan avtalskoppling missas.
+- Kontrollbesök med status in_progress berörs inte.
+
+Nattjobbet kontrollerar varje natt fram till sista dagen: placeras avtalsstationer ut efter uppsägningen skapas avetableringen, hämtas alla upp före datumet tas den bort.
+
+## Uppsägningen i dag och vad som ändras
+- **Per avtal**: `TerminateModal` i `ContractMapSection.tsx` → `ContractScopeService.terminateContract` (`src/services/contractScopeService.ts`). Förslaget räknas rätt med `terminationLastDay` (`src/shared/scheduleHorizon.ts`), men datumet går att ändra fritt. Låses.
+- **Per organisation**: `TerminateContractModal.tsx` från kundlistan. Räknar sista dag utan avtalets start och uppsägningstid (alltid 2 månader). Rättas och låses.
+- **Ångra**: `reactivateContract` återställer scheman och besök. Ska också ta bort avetableringen.
+- Logiken för avetablering och rensning läggs i en serverfunktion (RPC eller API), inte i klienten, för att slippa RLS-problemen som fick `rensa_schemats_framtida_besok` att flyttas till servern.
+- `api/cron/expire-contracts.ts` avslutar avtalet efter sista dagen som i dag.
+
+## Teknikern
+- `EditContractCaseModal` får flaggan för avetablering och steget "Gå till avetablering" (som "Gå till utplacering" för etablering).
+- Avetableringsläget på kundens stationer (byggs på `StationArk.tsx` "Hämta upp" och kontrollrundans "Kontrollera + hämta upp"):
+  - Varje station: registrera åtgång, sedan hämta upp. Status `removed`, historiken (kontroller och giftåtgång) finns kvar.
+  - "Hämta upp alla" som massåtgärd, med samma spärrar och faktureringssynk som enstaka upphämtning.
+  - Avtalsstationer får i dag inte hämtas av tekniker ("Kontakta kontoret"). Spärren släpps, men bara i ett avetableringsärende.
+  - Tilläggsstationer i avtalets avetablering syns men är inte valbara ("Tillägg, löper utanför avtalet"), om de inte avetableras samma dag.
+  - Stationer som inte finns på plats markeras Saknas.
+- "Färdig med avetablering" går bara när alla stationer i ärendet är upphämtade eller saknade. Ärendet avslutas och avetableringsrapporten skapas.
+- Typen registreras i teknikerns vyer: `teknikerDagService.ts`, `besokTyp.ts` (ny ikon i `icons/set/bokning.tsx`), `schemaLogik.ts`, `stegKonfig.ts`, `rapportLogik.ts` med test, `arendeMappning.ts`, `arendeAvslutService.ts`.
+
+## Kundportalen
+
+| Plats | Ändring |
+|---|---|
+| Kommande besök | "Avetablering" med datum |
+| Ärendet | Avetableringsrapport: sista kontrollen och hämtade stationer (som etableringsrapporten i `CaseDetailsModal.tsx`) |
+| Fällor och stationer | Upphämtade listas som borttagna med datum och visas genomstrukna på karta och planritning som i dag. Rubriken visar till exempel "Inga aktiva stationer, 24 upphämtade 2027-06-07" i stället för "(0 stationer)" |
+| Välkomstrutan | Visar i dag "Terminated" på engelska (`PremiumWelcomeHero.tsx`). Blir "Avtalet upphör 2027-06-06" och därefter "Avtalet har upphört" |
+| Avtalet | "Uppsagt" till sista dagen, därefter borta ur portalen, som i dag |
+| Etiketter | "Avetablering" i `CompletedCasesView`, `ServiceAssessmentSummary`, `CaseDetailsModal` och multisiteportalen |
+
+## Schemat (koordinatorn)
+Visning: `adaptCaseToBeGoneRow`, `handleOpenCaseModal` och `CONTRACT_CASE_TYPES` i `src/pages/coordinator/CoordinatorSchedule.tsx`, färg i `scheduleConstants.ts`, ikon i kortet. Etiketter och kategori i `src/constants/caseTypeLabels.ts` och `src/utils/caseCategory.ts` (annars räknas avetablering som merförsäljning).
+
+## Byggordning
+1. Typen, schemat och etiketterna. Ärendet syns och kan flyttas men inte bokas manuellt.
+2. Serverfunktionen: skapa avetableringar (avtalsstationer och tillägg per datum), låst sista dag, den bredare rensningen, ångra, nattjobbets kontroll. Rättning av organisationsuppsägningens datum.
+3. Uppsägning av enskild enhet i nya avtalskartan, med premieregeln ovan.
+4. Teknikerns avetableringsläge, "Hämta upp alla", spärren för avtalsstationer, "Färdig med avetablering".
+5. Avetableringsrapporten och kundportalen.
+6. Fältet Avetableringsavgift på avtalet och tjänst 133 med priset.
+7. Guide i intranätet, uppdateringsloggen, utbildningsmaterialet.
+
+## Byggt
+Byggt 2026-12-09 i ett svep, release 3.150.0. Inte pushat och inte klicktestat. Commits på main:
+
+| Steg | Vad | Var | Commit |
+|---|---|---|---|
+| 1 | Typen `decommission` med etikett Avetablering, orange i schemat med egen ikon (`bokning.avetablering`), öppnas i avtalsärendets modal, kan dras. Inte i Nytt ärende eller Boka in. Kategori Avetablering (räknas inte som merförsäljning). Ren logik med tester | `src/shared/avetablering.ts` (+ test), `caseTypeLabels.ts`, `caseCategory.ts`, `CoordinatorSchedule.tsx`, `scheduleConstants.ts`, schemakorten, `teknikerDagService.ts`, `besokTyp.ts`, `schemaLogik.ts`, `rapportLogik.ts`, `arendeMappning.ts` | d94d62c6 |
+| 2 | Serverfunktionen: torrkörning, uppsägning och ångra för avtal, organisation och enhet. Låst sista dag (organisationen räknar nu per avtal). Bredare rensning (alla bokade ärenden efter sista dagen, även fristående och utan avtalskoppling, och kontrollbesök i gång), skydd för avetableringen, kontroller kvar för tillägg betalda längre. Avetablering per enhet första vardagen efter, utan krock, hos schemats tekniker, tilläggen per betalt datum. Journal med värdet före för exakt ångra. Nattjobbets kontroll i `expire-contracts` | `api/avetablering.ts`, `api/_lib/avetablering.ts`, `api/cron/expire-contracts.ts`, `src/services/avetableringService.ts`, `TerminateContractModal.tsx`, `ContractMapSection.tsx` (TerminateModal och dra-gesten), `contractScopeService.ts`, `AvetableringKonsekvens.tsx`, `SagUppEnhetModal.tsx`, migration `20261209_avetablering.sql` | 56d03e96 |
+| 3 | Säg upp enheten i nya avtalskartan (enhetens Inställningar, delen Uppsägning), gråad med förklaring vid fast premie med flera enheter, Ångra uppsägningen. Premiesteget från dagen efter sista dagen (admin) | `kundkort2/SettingsTab.tsx`, `kundkort2/selection.ts` (`activeTo`) | 56cd14d8 |
+| 4 | Teknikerns avetableringsläge: Gå till avetablering, sista kontrollen med Kontrollera + hämta upp för avtalsstationer, listan med Hämta upp, Saknas och Hämta upp alla, tillägg utanför ärendet syns men går inte att välja, Klarmarkera spärrad tills allt är upphämtat eller saknat. Spärren för avtalsstationer i databasen (trigger) och RPC:n som släpper den i en avetablering | `EditContractCaseModal.tsx`, `StationInspectionPanel.tsx`, `AvetableringPanel.tsx`, `avetableringScope.ts`, `arendeAvslutService.ts`, `stegKonfig.ts` | 9d233c5c |
+| 5 | Avetableringsrapporten i kundens ärende, rubriken "Inga aktiva stationer, 24 upphämtade 2027-06-07", välkomstrutan "Avtalet upphör ÅÅÅÅ-MM-DD" och "Avtalet har upphört", etiketter i kundportalen och multisite | `AvetableringRapport.tsx`, `CaseDetailsModal.tsx`, `CustomerEquipmentView.tsx`, `PremiumWelcomeHero.tsx`, `CompletedCasesView.tsx`, `ServiceAssessmentSummary.tsx`, `CaseList.tsx`, `ServiceExcellenceDashboard.tsx`, `MultisiteDashboardView.tsx`, `OrganisationServiceActivityTimeline.tsx` | 58c3fe19 |
+| 6 | Fältet Avetableringsavgift i avtalets inställningar (nya avtalskartan), tjänst 133 med priset på avetableringen | `contracts.decommission_fee`, `SettingsTab.tsx`, `contractScopeService.setDecommissionFee`, `api/_lib/avetablering.ts` | a7b638c4 |
+| 7 | Uppdateringsloggen 3.150.0, två guider i kod, SQL för guiderna i databasen | `changelog.ts`, `guider/guide-avetablering.tsx`, `guider/guide-saga-upp-avtal-kontor.tsx`, `handbokSektioner.ts`, `supabase/scripts/avetablering_guider.sql` | se steg 7 i loggen |
+
+**Migration tillämpad i produktion:** `20261209_avetablering` (kolumnerna `contracts.decommission_fee` och `cases.decommission_scope`, tabellen `contract_terminations` med RLS, funktionerna `decommission_set_station_status`, `contract_terminations_is_office`, `guard_contract_station_pickup` och triggern `guard_contract_station_pickup` på `equipment_placements` och `indoor_stations`). Inga befintliga rader är ändrade.
+
+**Väntar på ja:** `supabase/scripts/avetablering_guider.sql` (två nya guider och en mening i guide-tillaggsstationer).
+
+**Prov:** `npx tsx --env-file=.env --env-file=.env.local scripts/regression/avetablering-demo-ab.live.mts` (torrkörning, skriver inget) och med `--kor` (säger upp Demo AB, kontrollerar, ångrar och jämför med före-läget).
+
+### Så fungerar det
+- Webben anropar `POST /api/avetablering` med `preview`, `terminate` eller `undo`. Bara admin och koordinator. Logiken körs med service role.
+- Allt uppsägningen ändrar sparas i `contract_terminations.journal` med värdet före. Ångra återställer bara rader som fortfarande har uppsägningens värde. Misslyckas en uppsägning halvvägs backas det som hann göras direkt.
+- Avetableringen är ett `cases`-ärende med kontrollbesök (`station_inspection_sessions`, utan schema) och tjänst 133 (`case_billing_items`). `cases.decommission_scope` säger om avtalsstationerna ingår och vilka tillägg ärendet tar.
+- Planerade fakturor tas bort av webben efter serverns svar (som förut). Premiesteget vid uppsägning av en enhet skrivs av webben (`ContractIndexService.correctPrice`, bara admin) och backas vid ångra.
+
+## Öppet
+Egna beslut under bygget (ändra om de är fel):
+- **Bara tillägg på en enhet:** inget besök för avtalet (beslut 5), men tilläggen hämtas ändå vid ett eget besök efter sin betalda period (beslut 12). Tillägg utan betalt framåt följer med avtalets dag.
+- **Tid och längd:** avetableringen läggs på schemats klockslag och längd (annars 08:00 och 60 minuter) och prövas i steg om 30 minuter inom teknikerns arbetstid. Hittas ingen ledig tid inom 60 dagar bokas första vardagen ändå och rutan säger att den krockar.
+- **Scheman pausas direkt** vid uppsägningen. Kontroller som redan är utlagda före tilläggens avetablering ligger kvar. Ligger tilläggens avetablering längre fram än schemats utlagda horisont blir det ett glapp utan kontroller. Ska nattjobbet lägga ut kontroller för tilläggen fram till deras avetablering?
+- **Sista kontrollen är avetableringens eget kontrollbesök** (utan schema). Den räknas därför i vyer som räknar kontrollbesök, till exempel Månadens kontroller. Kontrollera att det är rätt.
+- **Ett avtal som sades upp med hela organisationen** ångras från avtalskartan genom att organisationens uppsägning ångras (alla dess avtal).
+- **Enhet utan del i ett avtal med en enda enhet** kan inte sägas upp ensam: "Enheten är avtalets enda. Säg upp hela avtalet."
+- **Premie 0 kr efter uppsägning av en enhet** skrivs inte som premiesteg (det kräver mer än noll). Rutan säger att hela avtalet ska sägas upp.
+- **Avetablering i gamla arbetsvyn** visas i modalen efter Gå till avetablering (samma kontroll och lista som steget Arbetet i nya vyn). Fristående `/technician/inspection/:id` har inget avetableringsläge.
+- **Menyn på enheten** i nya avtalskartans träd finns inte i dag. Uppsägningen ligger bara i enhetens Inställningar.
+- **Spärren för avtalsstationer** gäller nu i databasen för alla vägar (även gamla utrustningsvyn) för rollen tekniker. Kontoret berörs inte.
+- **Ångra efter att teknikern avslutat avetableringen** lämnar den avslutade avetableringen kvar (med varning). Upphämtade stationer läggs inte tillbaka.
+- **Uppsägningar gjorda före journalen** ångras som förut (gamla vägen), utan avetablering.
+
+Frågor:
+- Ska avetableringens kontrollbesök räknas i Månadens kontroller och kontrollstatistiken?
+- Ska kunden få bokningsbekräftelse för avetableringen? Den skickas inte nu (`send_booking_confirmation = false`).
+- Bildspel och filmer som blir inaktuella (inte ändrade): Genomgang_tekniker_2026-11-26 (alla versioner) där avtalsstationer aldrig hämtas av tekniker, Klipp_kontrollrundan_2026-10-27.mp4 (Kontrollera + hämta upp gäller bara tillägg) och teknikerutbildningens material om uppsägning om sådant finns.

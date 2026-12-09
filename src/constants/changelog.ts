@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.150.0',
+    date: '2026-12-09',
+    title: 'Avetablering när ett avtal sägs upp',
+    items: [
+      { kind: 'nyhet', text: 'När ett avtal eller en enhet sägs upp bokas en avetablering automatiskt första vardagen efter sista dagen, hos teknikern som äger kundens schema och på en tid utan krock. Ärendet syns i schemat som Avetablering och kan flyttas som vanligt.' },
+      { kind: 'nyhet', text: 'Teknikern gör en sista kontroll med åtgång och hämtar sedan upp stationerna, en och en eller med Hämta upp alla. Stationer som inte finns på plats markeras Saknas. Avtalsstationer kan bara hämtas upp i en avetablering.' },
+      { kind: 'nyhet', text: 'En enskild enhet kan sägas upp i nya avtalskartan, under enhetens inställningar. Rutan visar sista dag, besöken som tas bort, avetableringen och hur premien ändras innan du bekräftar.' },
+      { kind: 'andring', text: 'Sista dagen vid uppsägning räknas alltid fram ur bindningstid och uppsägningstid och kan inte längre ändras. Alla bokade besök efter sista dagen tas bort, även extrabesök och besök utan avtalskoppling. Tilläggsstationer som är betalda längre hämtas när den betalda perioden är slut.' },
+      { kind: 'nyhet', text: 'Avtalet har fått fältet Avetableringsavgift (0 kr som standard). Beloppet läggs på avetableringen. Kunden ser de upphämtade stationerna som borttagna med datum, och välkomstrutan visar när avtalet upphör.' },
+    ],
+  },
+  {
     version: '3.149.0',
     date: '2026-12-09',
     title: 'Tilläggsfakturor per märkning för äldre utkast',

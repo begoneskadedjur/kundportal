@@ -51,6 +51,7 @@ export const HANDBOK_SEKTIONER: HandbokSektion[] = [
       'guide-kundkortet-avtalet-kontor',
       'guide-tillaggsstationer', 'guide-tillaggsstationer-koordinator',
       'guide-stationer-sidan', 'guide-aterbesok-avtal', 'guide-aterkommande-schema', 'guide-manadens-kontroller',
+      'guide-avetablering', 'guide-saga-upp-avtal-kontor',
       'guide-specialrapporter', 'guide-specialrapporter-kontor',
     ],
   },
