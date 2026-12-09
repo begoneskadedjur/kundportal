@@ -279,3 +279,20 @@ export function stationInDecommission(
 export function decommissionComplete(stations: Pick<DecommissionStation, 'status'>[]): boolean {
   return stations.every((s) => s.status === 'removed' || s.status === 'missing')
 }
+
+// ─── Kundportalen ───
+
+/**
+ * Rubrikens antal i Fällor och stationer. Med aktiva stationer: "(24 stationer)".
+ * Utan aktiva men med upphämtade: "Inga aktiva stationer, 24 upphämtade 2027-06-07"
+ * (senaste upphämtningsdagen i svensk tid). Utan några: "(0 stationer)".
+ */
+export function stationCountHeading(active: number, removed: { status_updated_at?: string | null }[]): string {
+  if (active > 0 || removed.length === 0) return `(${active} ${active === 1 ? 'station' : 'stationer'})`
+  const days = removed
+    .map((r) => (r.status_updated_at ? new Date(r.status_updated_at).toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' }) : null))
+    .filter((d): d is string => !!d)
+    .sort()
+  const last = days[days.length - 1]
+  return `Inga aktiva stationer, ${removed.length} upphämtade${last ? ` ${last}` : ''}`
+}

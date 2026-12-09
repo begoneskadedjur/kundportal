@@ -18,6 +18,7 @@ const SERVICE_TYPE_FILTERS = [
   { value: 'all', label: 'Alla typer' },
   { value: 'inspection', label: 'Inspektion' },
   { value: 'establishment', label: 'Etablering' },
+  { value: 'decommission', label: 'Avetablering' },
   { value: 'acute', label: 'Akut' },
   { value: 'service', label: 'Service' },
 ]

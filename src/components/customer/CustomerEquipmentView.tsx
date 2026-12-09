@@ -1,5 +1,6 @@
 // src/components/customer/CustomerEquipmentView.tsx - Kompakt kundanpassad utrustningsvy
 import React, { useState, useEffect, useMemo, useCallback } from 'react'
+import { stationCountHeading } from '../../shared/avetablering'
 import { format } from 'date-fns'
 import { sv } from 'date-fns/locale'
 import {
@@ -364,7 +365,7 @@ const CustomerEquipmentView: React.FC<CustomerEquipmentViewProps> = ({
               <h2 className="text-lg font-semibold text-white flex items-center gap-2">
                 <MapPin className="w-5 h-5 text-emerald-400" />
                 Utomhus
-                <span className="text-sm font-normal text-slate-400">({activeOutdoorCount} stationer)</span>
+                <span className="text-sm font-normal text-slate-400">{stationCountHeading(activeOutdoorCount, equipment.filter(e => e.status === 'removed'))}</span>
               </h2>
             </div>
 
@@ -568,7 +569,7 @@ const CustomerEquipmentView: React.FC<CustomerEquipmentViewProps> = ({
                   <h2 className="text-lg font-semibold text-white">
                     {plan.building_name ? `${plan.building_name} - ` : ''}{plan.name}
                   </h2>
-                  <span className="text-sm text-slate-400">({activeStations.length} stationer)</span>
+                  <span className="text-sm text-slate-400">{stationCountHeading(activeStations.length, stations.filter(st => st.status === 'removed'))}</span>
                 </div>
                 {/* Typräkning för planritningen */}
                 <div className="flex items-center gap-3">

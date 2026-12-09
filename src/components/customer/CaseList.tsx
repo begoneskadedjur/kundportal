@@ -34,6 +34,7 @@ function getStatusLabel(status: string, revisitCount?: number): string {
 const SERVICE_TYPE_LABELS: Record<string, { label: string; cls: string }> = {
   inspection: { label: 'Servicebesök', cls: 'bg-blue-500/20 text-blue-400 border-blue-500/30' },
   establishment: { label: 'Etablering', cls: 'bg-purple-500/20 text-purple-400 border-purple-500/30' },
+  decommission: { label: 'Avetablering', cls: 'bg-orange-500/20 text-orange-400 border-orange-500/30' },
   acute: { label: 'Akut', cls: 'bg-red-500/20 text-red-400 border-red-500/30' },
   service: { label: 'Service', cls: 'bg-emerald-500/20 text-emerald-400 border-emerald-500/30' }
 }

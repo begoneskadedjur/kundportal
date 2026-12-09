@@ -167,7 +167,7 @@ function SingleSiteDashboard({ siteId, sites }: { siteId: string; sites: SiteOpt
 // ALLA ENHETER → Tabbar per enhet + aggregerad översikt
 // =============================================
 
-const SCHEDULED_TYPES = ['inspection', 'routine', 'establishment']
+const SCHEDULED_TYPES = ['inspection', 'routine', 'establishment', 'decommission']
 
 interface AggregatedKPIs {
   completedInspections: number

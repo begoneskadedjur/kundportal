@@ -1,5 +1,6 @@
 // src/components/customer/CaseDetailsModal.tsx - Med kunduppgifter för PDF
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useState, useCallback, type ComponentProps } from 'react'
+import AvetableringRapport from './AvetableringRapport'
 import { createPortal } from 'react-dom'
 import { apiFetch } from '../../lib/api'
 import { isDocumentStepStatus } from '../../shared/documentStatus'
@@ -865,6 +866,7 @@ export default function CaseDetailsModal({
     if (t === 'routine') return 'Servicebesök'
     if (t === 'inspection') return 'Inspektion stationer'
     if (t === 'establishment') return 'Etablering'
+    if (t === 'decommission') return 'Avetablering'
     if (t === 'acute') return 'Akut'
     return t
   }
@@ -1297,6 +1299,11 @@ export default function CaseDetailsModal({
                     </div>
                   )}
                 </div>
+              )}
+
+              {/* Avetablering: sista kontrollen och de upphämtade stationerna */}
+              {(fallbackData.service_type as string | null) === 'decommission' && (
+                <AvetableringRapport caseRow={fallbackData as unknown as ComponentProps<typeof AvetableringRapport>['caseRow']} />
               )}
 
               {/* Etablering — informationsrik rapport */}

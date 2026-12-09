@@ -42,6 +42,7 @@ const SERVICE_TYPE_LABEL: Record<string, string> = {
   other: 'Övrigt',
   inspection: 'Inspektion stationer',
   establishment: 'Etablering',
+  decommission: 'Avetablering',
 }
 
 const ServiceAssessmentSummary: React.FC<ServiceAssessmentSummaryProps> = ({
@@ -73,7 +74,7 @@ const ServiceAssessmentSummary: React.FC<ServiceAssessmentSummaryProps> = ({
 
       // Bara servicebesök (routine/acute/other) bedömer skadedjurssituation
       const assessableCases = (cases || []).filter(c =>
-        c.service_type !== 'inspection' && c.service_type !== 'establishment'
+        c.service_type !== 'inspection' && c.service_type !== 'establishment' && c.service_type !== 'decommission'
       )
 
       const casesWithAssessments = assessableCases.filter(c =>

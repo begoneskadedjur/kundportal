@@ -7,6 +7,9 @@ interface PremiumWelcomeHeroProps {
     contact_person: string
     contract_start_date: string | null
     contract_status: string | null
+    /** Uppsägning: sista giltiga dag visas i stället för statusordet */
+    terminated_at?: string | null
+    effective_end_date?: string | null
   }
   onRefresh: () => void
   refreshing: boolean
@@ -42,9 +45,18 @@ const PremiumWelcomeHeroComponent: React.FC<PremiumWelcomeHeroProps> = ({
       day: 'numeric'
     })
 
-  const isActive =
-    customer.contract_status === 'signed' ||
-    customer.contract_status === 'active'
+  // Avtalets läge i klartext (aldrig databasens engelska statusord).
+  // Uppsagt: "Avtalet upphör ÅÅÅÅ-MM-DD" till och med sista dagen, därefter "Avtalet har upphört".
+  const idag = new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
+  const sistaDag = customer.terminated_at ? customer.effective_end_date ?? null : null
+  const avtalsLage: { text: string; punkt: string; farg: string } =
+    sistaDag && sistaDag >= idag
+      ? { text: `Avtalet upphör ${sistaDag}`, punkt: 'bg-amber-400', farg: 'text-amber-300' }
+      : sistaDag || customer.contract_status === 'terminated' || customer.contract_status === 'ended' || customer.contract_status === 'expired'
+        ? { text: 'Avtalet har upphört', punkt: 'bg-slate-500', farg: 'text-slate-400' }
+        : customer.contract_status === 'signed' || customer.contract_status === 'active'
+          ? { text: 'Aktivt avtal', punkt: 'bg-emerald-500', farg: 'text-emerald-400' }
+          : { text: 'Inget aktivt avtal', punkt: 'bg-slate-500', farg: 'text-slate-400' }
 
   const firstName = customer.contact_person?.split(' ')[0] || 'Kund'
 
@@ -58,20 +70,10 @@ const PremiumWelcomeHeroComponent: React.FC<PremiumWelcomeHeroProps> = ({
             </h1>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="text-slate-400">{customer.company_name}</span>
-              {isActive ? (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-xs font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 inline-block" />
-                  Aktivt avtal
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-slate-700/50 border border-slate-600/50 text-slate-400 text-xs font-medium">
-                  <span className="w-1.5 h-1.5 rounded-full bg-slate-500 inline-block" />
-                  {customer.contract_status
-                    ? customer.contract_status.charAt(0).toUpperCase() +
-                      customer.contract_status.slice(1)
-                    : 'Inaktivt'}
-                </span>
-              )}
+              <span className={`inline-flex items-center gap-1.5 text-xs font-medium ${avtalsLage.farg}`}>
+                <span className={`w-1.5 h-1.5 rounded-full ${avtalsLage.punkt} inline-block`} />
+                {avtalsLage.text}
+              </span>
             </div>
           </div>
 

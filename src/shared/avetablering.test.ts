@@ -9,6 +9,7 @@ import {
   siteTerminability,
   stationInDecommission,
   SITE_IN_FIXED_PREMIUM,
+  stationCountHeading,
 } from './avetablering'
 
 // Väggtid som UTC-ögonblick räcker för testerna: krocken jämförs i samma skala
@@ -166,5 +167,21 @@ describe('teknikerns avetablering', () => {
   it('flaggan', () => {
     expect(isDecommission('decommission')).toBe(true)
     expect(isDecommission('establishment')).toBe(false)
+  })
+})
+
+describe('stationCountHeading', () => {
+  it('aktiva stationer som förut', () => {
+    expect(stationCountHeading(24, [])).toBe('(24 stationer)')
+    expect(stationCountHeading(1, [{ status_updated_at: '2027-06-07T08:00:00Z' }])).toBe('(1 station)')
+  })
+  it('alla upphämtade: antal och senaste dag', () => {
+    expect(stationCountHeading(0, [
+      { status_updated_at: '2027-06-07T08:00:00+02:00' },
+      { status_updated_at: '2027-06-06T22:30:00Z' }, // 00:30 svensk tid 7 juni
+    ])).toBe('Inga aktiva stationer, 2 upphämtade 2027-06-07')
+  })
+  it('inga stationer alls', () => {
+    expect(stationCountHeading(0, [])).toBe('(0 stationer)')
   })
 })

@@ -28,7 +28,7 @@ const ServiceExcellenceDashboard: React.FC<ServiceExcellenceDashboardProps> = ({
 
         if (casesError) throw casesError
 
-        const SCHEDULED_TYPES = ['inspection', 'routine', 'establishment']
+        const SCHEDULED_TYPES = ['inspection', 'routine', 'establishment', 'decommission']
         const activeCount = casesData?.filter(caseItem =>
           !isCompletedStatus(caseItem.status) &&
           !SCHEDULED_TYPES.includes(caseItem.service_type ?? '')
