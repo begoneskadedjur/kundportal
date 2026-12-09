@@ -102,6 +102,8 @@ export interface TreeUnit {
   contractId: string
   /** contract_sites-raden, null när enheten omfattas via täcker-alla eller avtalet på enheten */
   contractSiteId: string | null
+  /** Sista dag i avtalet när enheten är uppsagd (contract_sites.active_to), annars null */
+  activeTo: string | null
   partId: string | null
   serviceMode: 'inspection' | 'on_demand'
   /** Enhetens egen takt på contract_sites, null = ärvs från delen eller avtalet */
@@ -232,6 +234,7 @@ export function buildTree(input: BuildTreeInput): TreeModel {
           name: rowName(cust),
           contractId: contract.id,
           contractSiteId: cs.id,
+          activeTo: cs.active_to ?? null,
           partId,
           serviceMode: mode,
           visitFrequency: cs.visit_frequency ?? null,
@@ -253,6 +256,7 @@ export function buildTree(input: BuildTreeInput): TreeModel {
         name: rowName(u),
         contractId: contract.id,
         contractSiteId: null,
+        activeTo: null,
         partId: null,
         serviceMode: defaultMode,
         visitFrequency: null,

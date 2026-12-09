@@ -33,7 +33,10 @@ import type { ContractLine, OnSiteByType } from './useKundkortData'
 import { PremieAndring } from './PremieKonsekvens'
 import { carrierRow, medFlytt, premieUnderlag, sparHinder, underlagHinder, useDelSparande } from './premieUnderlag'
 import type { TreeContract, TreePart, TreeUnit } from './selection'
-import { FALT, KNAPP_PRIMAR, KORT, kallText } from './styles'
+import { FALT, KNAPP_PRIMAR, KNAPP_SEKUNDAR, KORT, kallText } from './styles'
+import SagUppEnhetModal from '../../SagUppEnhetModal'
+import { angraUppsagdEnhet } from '../../../../../services/avetableringService'
+import { siteTerminability } from '../../../../../shared/avetablering'
 import { Paragraf, StatusPunkt, TomText } from './ui'
 
 const SETTINGS_GROUP_HINT: Record<SettingsGroup, string> = {
@@ -824,7 +827,87 @@ export function UnitSettings({
           </div>
         </>
       )}
+
+      {siteId && !tc.contract.terminated_at && (
+        <EnhetUppsagning tc={tc} unit={unit} onSaved={() => { setReloadKey((k) => k + 1); onSaved() }} />
+      )}
     </div>
+  )
+}
+
+/**
+ * Uppsägning av en enskild enhet (docs/avetablering/PLAN.md). Knappen är
+ * gråad när enheten ingår i en fast premie med flera enheter. Konsekvensen
+ * visas i rutan före bekräftelsen.
+ */
+function EnhetUppsagning({ tc, unit, onSaved }: { tc: TreeContract; unit: TreeUnit; onSaved: () => void }) {
+  const [oppen, setOppen] = useState(false)
+  const [angrar, setAngrar] = useState(false)
+  const del = unit.partId ? tc.parts.find((p) => p.part.id === unit.partId) ?? null : null
+  const iSammaDel = (del ? del.units : tc.units.filter((u) => !u.partId)).filter((u) => !u.activeTo && u.serviceMode !== 'on_demand').length
+  const regel = siteTerminability({
+    part: del ? { id: del.part.id, pricing_model: del.part.pricing_model, unit_price: del.part.unit_price } : null,
+    serviceMode: unit.serviceMode,
+    sitesInPart: Math.max(1, iSammaDel),
+  })
+
+  const angra = async () => {
+    setAngrar(true)
+    try {
+      const res = await angraUppsagdEnhet(tc.contract.id, unit.unitId, unit.name)
+      if (!res.found) {
+        toast.error('Uppsägningen gjordes före avetableringen och kan inte ångras här. Öppna enheten i avtalskartan.')
+        return
+      }
+      if (res.premiumError) toast.error(`Uppsägningen är ångrad men premien kunde inte återställas (${res.premiumError}).`, { duration: 10000 })
+      toast.success(`Uppsägningen av ${unit.name} är ångrad`)
+      onSaved()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunde inte ångra uppsägningen')
+    } finally {
+      setAngrar(false)
+    }
+  }
+
+  return (
+    <Paragraf rubrik="Uppsägning">
+      {unit.activeTo ? (
+        <>
+          <p className="text-sm text-slate-200"><StatusPunkt ton="gul">Uppsagd, ingår i avtalet till och med {unit.activeTo}</StatusPunkt></p>
+          <div className="pt-2">
+            <button type="button" onClick={() => void angra()} disabled={angrar} className={`${KNAPP_SEKUNDAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
+              {angrar ? 'Ångrar' : 'Ångra uppsägningen'}
+            </button>
+          </div>
+        </>
+      ) : (
+        <>
+          <p className="text-xs text-slate-500 pb-1">
+            Sista dagen räknas fram ur avtalets bindnings- och uppsägningstid. Besök efter den tas bort och avetableringen bokas. Avtalet och övriga enheter löper vidare.
+          </p>
+          <button
+            type="button"
+            onClick={() => setOppen(true)}
+            disabled={!regel.allowed}
+            className={`${KNAPP_SEKUNDAR} w-full sm:w-auto px-6 disabled:opacity-50`}
+          >
+            Säg upp enheten
+          </button>
+          {!regel.allowed && regel.reason && <p className="text-xs text-slate-400 pt-1">{regel.reason}</p>}
+          {oppen && (
+            <SagUppEnhetModal
+              isOpen
+              contractId={tc.contract.id}
+              contractName={contractDisplayName(tc.contract)}
+              siteCustomerId={unit.unitId}
+              unitName={unit.name}
+              onClose={() => setOppen(false)}
+              onDone={onSaved}
+            />
+          )}
+        </>
+      )}
+    </Paragraf>
   )
 }
 
