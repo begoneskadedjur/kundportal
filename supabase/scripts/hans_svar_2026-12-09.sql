@@ -1,4 +1,4 @@
--- KÖRD 2026-12-09 av Christian i SQL-editorn: block A, C och B (v_torr = false). Block D och E EJ körda.
+-- KÖRD 2026-12-09 av Christian i SQL-editorn: block A, C, B, D och E (v_torr = false). Anteckningar inlagda på FEV, WBAB och Falu kommun.
 -- Hans Normans svar 2026-12-09 och Christians beslut samma dag:
 -- FEV, WBAB, Falu kommun och Lugnet (GNU 2026/60).
 -- Inga Fortnox-anrop. Tre fristående block, alla med v_torr = true som förval:
