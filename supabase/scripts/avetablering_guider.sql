@@ -73,7 +73,7 @@ values (
   'handbok', 'utrustning',
   $json$[
     {"type":"intro","roller":["admin","koordinator"],"var":"Kundkortet › Avtalet › enheten i trädet › Inställningar","tar":"4 min","behover":"En kund med avtal","enhet":"dator"},
-    {"type":"kortsvar","text":"Välj enheten i avtalskartan och tryck [[Säg upp enheten]] under Uppsägning. Rutan visar sista dag, besöken som tas bort, avetableringen och premien innan du bekräftar. Hela avtalet sägs upp med [[Säg upp avtalet]] i avtalskartan, och en hel organisation från kundlistan."},
+    {"type":"kortsvar","text":"Välj enheten i avtalskartan och tryck [[Säg upp enheten]] under Uppsägning. Rutan visar sista dag, besöken som tas bort, avetableringen och premien innan du bekräftar. Hela avtalet sägs upp med den röda knappen [[Säg upp avtalet]] till höger om flikarna i kundkortet, och en hel organisation från kundlistan."},
     {"type":"visning","steg":[
       {"text":"Öppna kundkortet och välj enheten i avtalets träd.","ser":"Inställningar för enheten visas."},
       {"text":"Tryck [[Säg upp enheten]] under Uppsägning.","ser":"Rutan visar Sista giltiga dag, Avetablering, Schemat och Premien."},
@@ -90,7 +90,7 @@ values (
       "Alla bokade besök efter sista dagen tas bort, även extrabesök. Besök till och med sista dagen ligger kvar.",
       "Avetableringen bokas första vardagen efter sista dagen hos teknikern som äger kundens schema, på en tid utan krock. Den kan flyttas som vanligt.",
       "Tilläggsstationer som är betalda längre hämtas när den betalda perioden är slut, vid ett eget besök.",
-      "Ångra uppsägningen återställer besöken och schemat och tar bort avetableringen. Avetableringsavgiften anges under avtalets inställningar."
+      "Ångra uppsägningen (samma knapp i kundkortet, eller under Löptid) frågar först och återställer sedan besöken och schemat och tar bort avetableringen. Har avetableringen redan börjat varnar rutan att upphämtade stationer inte läggs tillbaka av sig själva. Avetableringsavgiften anges under avtalets inställningar."
     ]},
     {"type":"ovning","uppdrag":"Exempel AB har sagt upp butiken på Exempelgatan. Lagret ska vara kvar. Säg upp butiken."},
     {"type":"quiz","fragor":[

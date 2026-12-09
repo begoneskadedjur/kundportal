@@ -142,6 +142,23 @@ Inte pushat och inte klicktestat. Committat på main.
 | Samma ruta | Uppsägningsrutan och ångra flyttade till en gemensam fil som både gamla avtalskartan och knappen använder (Modal.tsx) | `record/AvtalUppsagning.tsx`, `ContractMapSection.tsx` |
 | Ångra med bekräftelse | Bekräftelseruta före ångra i båda vyerna. Servern läser journalen (`undoCheck`, skriver inget): pågår kontrollbesöket eller har stationer i avetableringens omfattning hämtats upp eller markerats saknade sedan besöket startade (annars sedan uppsägningen) visas en varning att de inte återställs automatiskt. Avslutade avetableringar nämns | `api/_lib/avetablering.ts` (`checkUndo`), `api/avetablering.ts`, `avetableringService.ts` |
 
+### Tidslinjen och klicktestets fel, 3.152.0 (2026-12-09)
+Inte pushat och inte klicktestat. Committat på main.
+
+| Punkt | Vad | Var |
+|---|---|---|
+| Avtalets tidslinje | Löptid i nya kundkortets Översikt, en per avtal (kunden vald) eller för valt avtal. Fyra lägen: bindning (år X av Y, kvar, sista uppsägningsdag, förlängningsår streckade), förlängningsår (vilket år, månader in, nästa sista uppsägningsdag och vad som händer om den missas), uppsagt (sista dag, avetablering, tilläggens senare avetablering, Ångra uppsägningen), tills vidare (sista dagen vid uppsägning i dag). Lägesberäkningen är ren logik med tester. Avetableringarna läses ur ärendena (`decommission_scope.contract_id`). Mobil: linjen utan etiketter, datumen i faktaraden | `src/shared/avtalsTidslinje.ts` (+ test), `kundkort2/AvtalsTidslinje.tsx`, `CustomerRecordContent.tsx` |
+| Snabbare uppsägningsruta | Torrkörningen läser stationerna för alla enheter i block, tilläggens betalda datum tio åt gången, tekniker, bokningar och frånvaro parallellt före slotsökningen. Samma plan som förut (jämfört JSON för fyra avtal i produktion), 4 till 7 gånger snabbare lokalt (53 enheter: 6,6 s till 1,0 s). Funktionen körs i Vercels standardregion långt från databasen (eu-north-1), så varje fråga kostar mer där. Region nära databasen (arn1) är inte ändrad, kräver ja | `api/_lib/avetablering.ts` |
+| Saknas | Etiketten Försvunnen heter Saknas överallt. Kundens rubrikantal och typräkning räknar inte saknade | `types/database.ts`, `types/indoor.ts`, `CustomerEquipmentView.tsx` |
+| Upphämtare inomhus | `decommission_set_station_status` sparar profilens id i `indoor_stations.status_updated_by` (FK mot profiles) | migration `20261209_avetablering_rattningar` (körd) |
+| addon_removed_on | Triggern `addon_station_dates` sätter datumet bara på tillägg. Gamla rader (6 ute, 1 inne, inga med addon_contract_id) rättas av `supabase/scripts/avetablering_addon_removed_on.sql`, **väntar på ja** | migration `20261209_avetablering_rattningar` (körd) |
+| Tjänst 133 och priset | Tjänsteväljaren visar vald tjänst även när den inte bokas manuellt. Orört pris (null) sparas inte som 0 | `ServiceArticleSelector.tsx`, `EditContractCaseModal.tsx` |
+| Pausat schema | Räknas som schema i Att göra och trädets punkt. Kommande fakturor läses om när avtalet sägs upp eller ångras | `kundkort2/selection.ts` (+ test), `useUpcomingInvoices.ts` |
+| Schemats färg | Avetablering fuchsia (Bokad är bärnsten), i färgförklaringen | `scheduleConstants.ts`, schemakorten |
+| Spärren först | Stäng hela ärendet kör avslutskontrollen före sparandet och stoppar utan att spara. Hinder som formuläret kan ha löst (rapporten, tiden) väntar tills det sparats. Vidare och Jag är framme stoppar på tidsspärren innan något sparas | `KlartSteg.tsx`, `EditContractCaseModal.tsx` |
+
+Fakturautkasten under uppsägning: planeraren ger båda utkasten (jan 2027, jan 2028) som "keep" för Demo AB uppsagt till 2028-12-30 (provat i minnet, inget skrivet), och utkasten raderades inte. Felet kunde inte återskapas i koden. Rättat det som kunde orsaka det: kommande fakturor räknades bara om när antalet avtal eller fakturor ändrades, nu också vid uppsägning och ångra. Behöver klicktestas igen, gärna med skärmbild om det kvarstår.
+
 ### Så fungerar det
 - Webben anropar `POST /api/avetablering` med `preview`, `terminate` eller `undo`. Bara admin och koordinator. Logiken körs med service role.
 - Allt uppsägningen ändrar sparas i `contract_terminations.journal` med värdet före. Ångra återställer bara rader som fortfarande har uppsägningens värde. Misslyckas en uppsägning halvvägs backas det som hann göras direkt.

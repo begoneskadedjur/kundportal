@@ -58,6 +58,7 @@ import type { SettingsGroup } from './contractCompleteness'
 import ContractTree from './kundkort2/ContractTree'
 import { partLabel } from './kundkort2/agreement'
 import AgreementDocument from './kundkort2/AgreementDocument'
+import AvtalsTidslinje from './kundkort2/AvtalsTidslinje'
 import AttGora from './kundkort2/AttGora'
 import { buildTodos, type TodoItem } from './kundkort2/todos'
 import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
@@ -123,6 +124,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   // Säg upp avtalet / Ångra uppsägningen (knappen vid flikraden)
   const [uppsagningOppen, setUppsagningOppen] = useState(false)
   const [uppsagningBusy, setUppsagningBusy] = useState(false)
+  // Ångra uppsägningen från tidslinjen i Löptid (samma bekräftelseruta)
+  const [angraFranTidslinje, setAngraFranTidslinje] = useState<RecordContract | null>(null)
   const [rawUrval, setRawUrval] = useState<string | null>(() =>
     initialView.urval ?? (data.customer.id !== data.root.id ? `enhet:${data.customer.id}` : null)
   )
@@ -564,7 +567,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       disabled={uppsagningBusy}
       className={`mb-1.5 min-h-[44px] inline-flex items-center gap-2 px-3 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] disabled:opacity-50 ${
         uppsagningLage.kind === 'sag-upp'
-          ? 'border-red-500/40 text-red-300 hover:bg-red-500/10 hover:text-red-200'
+          ? 'border-red-400/45 bg-red-900/25 text-red-200 hover:bg-red-900/40'
           : 'border-slate-600 text-slate-200 hover:bg-slate-800'
       }`}
     >
@@ -709,6 +712,10 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             }}
           />
         )}
+        <AvtalsTidslinje
+          contract={tc.contract}
+          onAngra={isOffice && onDataChanged && isTerminatedButRunning(tc.contract) ? () => setAngraFranTidslinje(tc.contract) : undefined}
+        />
         <AgreementDocument
           tc={tc}
           owner={owner}
@@ -1159,6 +1166,24 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
       {openCase && <CaseDetailPanel caseRow={openCase} onClose={() => setOpenCase(null)} />}
       {uppsagningRuta}
+      {angraFranTidslinje && (
+        <AngraUppsagningModal
+          contract={angraFranTidslinje}
+          busy={uppsagningBusy}
+          onClose={() => setAngraFranTidslinje(null)}
+          onConfirm={async () => {
+            setUppsagningBusy(true)
+            try {
+              if (await angraUppsagningen(angraFranTidslinje)) {
+                setAngraFranTidslinje(null)
+                await handleChanged()
+              }
+            } finally {
+              setUppsagningBusy(false)
+            }
+          }}
+        />
+      )}
     </div>
   )
 }

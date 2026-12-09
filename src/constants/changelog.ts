@@ -45,6 +45,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.152.0',
+    date: '2026-12-09',
+    title: 'Avtalets tidslinje och rättningar efter avetableringen',
+    items: [
+      { kind: 'nyhet', text: 'Kundkortets översikt visar avtalets löptid som en tidslinje: signerat, start, bindningstid, sista uppsägningsdag, när bindningen löper ut och förlängningsåren. Under linjen står hur mycket som är kvar och nästa avtalsår. Ett uppsagt avtal visar sista dagen, avetableringen och knappen Ångra uppsägningen.' },
+      { kind: 'buggfix', text: 'Uppsägningsrutan visar sista dagen och avetableringen mycket snabbare, även för avtal med många enheter.' },
+      { kind: 'buggfix', text: 'En station som inte finns på plats heter Saknas överallt, och kunden ser den inte längre i antalet stationer.' },
+      { kind: 'buggfix', text: 'Avetableringen visar tjänst 133 Avetablering avtal i ärendet, och priset ändras inte när ärendet sparas utan ändringar.' },
+      { kind: 'buggfix', text: 'Ett pausat schema räknas inte som saknat under Att göra, och avetableringen har en egen färg i schemat som står i färgförklaringen.' },
+      { kind: 'andring', text: 'Stäng hela ärendet kontrollerar först och sparar ingenting om något saknas. Jag är framme stoppar på en felaktig tid innan något sparas.' },
+    ],
+  },
+  {
     version: '3.151.0',
     date: '2026-12-09',
     title: 'Säg upp avtalet direkt i kundkortet',
