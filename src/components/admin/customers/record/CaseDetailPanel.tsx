@@ -412,7 +412,7 @@ export default function CaseDetailPanel({ caseRow, onClose }: Props) {
   const glyph =
     category === 'recurring' ? (
       <RecurringGlyph size={48} total={4} done={caseRow.completed_date ? 1 : 0} />
-    ) : category === 'establishment' ? (
+    ) : category === 'establishment' || category === 'decommission' ? (
       <EstablishmentGlyph size={48} />
     ) : (
       <ExtraGlyph size={48} />

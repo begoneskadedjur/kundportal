@@ -6,6 +6,7 @@ import { getStatusStyle } from './scheduleConstants'
 import { formatTime, cityAddress } from './scheduleUtils'
 import { EventHoverCard } from './EventHoverCard'
 import { getCaseKindLabel } from '../../../constants/caseTypeLabels'
+import { Icon } from '../../icons/Icon'
 
 interface GridEventCardProps {
   caseData: BeGoneCaseRow
@@ -40,6 +41,7 @@ export const GridEventCard = memo(function GridEventCard({
 
   const isContract = (caseData as any).case_type === 'contract'
   const isEstablishment = (caseData as any).case_type === 'establishment'
+  const isDecommissionCase = (caseData as { case_type?: string }).case_type === 'decommission'
 
   const caseNumber = caseData.case_number || caseData.title || ''
 
@@ -103,6 +105,7 @@ export const GridEventCard = memo(function GridEventCard({
           <p className={`font-mono font-semibold truncate leading-tight ${style.text} ${effectiveCompact ? 'text-[9px]' : 'text-[10px]'}`}>
             {isContract && <span className="mr-0.5 opacity-70">★</span>}
             {isEstablishment && <span className="mr-0.5 text-lime-400 opacity-70">⬡</span>}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 mr-0.5 text-orange-300 align-[-2px]" title="Avetablering" />}
             {displayPrimary}
           </p>
         )}

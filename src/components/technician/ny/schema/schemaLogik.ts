@@ -337,7 +337,7 @@ export const STANGDA_GRUPP = { id: 'stangda', rubrik: 'Stängda', text: 'Stängd
 export const ENSKILDA_STATUSAR: string[] = ALL_VALID_STATUSES.filter(s => s !== 'Borttaget')
 
 export const ALLA_TYPER: BesokTyp[] = [
-  'inspection', 'establishment', 'routine', 'contract_extra', 'rondering', 'egenkontroll', 'contract', 'private', 'business',
+  'inspection', 'establishment', 'decommission', 'routine', 'contract_extra', 'rondering', 'egenkontroll', 'contract', 'private', 'business',
 ]
 
 export interface SchemaFilter {
@@ -361,9 +361,9 @@ export function syns(b: DagBesok, f: SchemaFilter): boolean {
   return true
 }
 
-/** Stationsantal visas för kontrollbesök och etableringar */
+/** Stationsantal visas för kontrollbesök, etableringar och avetableringar */
 export function visaStationer(b: DagBesok): boolean {
-  return b.kalla === 'cases' && (b.typ === 'inspection' || b.typ === 'establishment')
+  return b.kalla === 'cases' && (b.typ === 'inspection' || b.typ === 'establishment' || b.typ === 'decommission')
 }
 
 // ─── Sök ───

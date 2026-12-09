@@ -22,6 +22,7 @@ export type ArendeKalla = 'cases' | 'private' | 'business'
 export type BesokTyp =
   | 'inspection'
   | 'establishment'
+  | 'decommission'
   | 'routine'
   | 'contract_extra'
   | 'rondering'
@@ -123,6 +124,7 @@ export function kortDag(dag: string | null, idag: string = svenskDag()): string 
 export const TYP_ETIKETT: Record<BesokTyp, string> = {
   inspection: 'Kontrollbesök',
   establishment: 'Etablering',
+  decommission: 'Avetablering',
   routine: 'Rutinbesök',
   contract_extra: 'Extrabesök',
   rondering: 'Rondering',
@@ -206,6 +208,7 @@ export function typForServiceType(st: string | null | undefined): BesokTyp {
   switch (st) {
     case 'inspection': return 'inspection'
     case 'establishment': return 'establishment'
+    case 'decommission': return 'decommission'
     case 'routine': return 'routine'
     case 'contract_extra': return 'contract_extra'
     case 'rondering_trafikkontoret': return 'rondering'

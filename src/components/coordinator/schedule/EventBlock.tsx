@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom'
 import { BeGoneCaseRow } from '../../../types/database'
 import { eventX, eventWidth, clampToGrid, formatTime, shortAddress } from './scheduleUtils'
 import { getStatusStyle, ROW_HEIGHT } from './scheduleConstants'
+import { Icon } from '../../icons/Icon'
 import { EventHoverCard } from './EventHoverCard'
 import type { ViewMode } from './ScheduleHeader'
 
@@ -46,6 +47,7 @@ export const EventBlock = memo(function EventBlock({ caseData, onClick, viewMode
   const endStr = formatTime(end)
   const isContract = caseData.case_type === 'contract'
   const isEstablishment = caseData.case_type === 'establishment'
+  const isDecommissionCase = (caseData as { case_type?: string }).case_type === 'decommission'
   const displayName = caseData.company_name || caseData.bestallare || caseData.kontaktperson || caseData.title || ''
   const caseNum = caseData.case_number
   // Rollen på just den här teknikerraden: samma ärende kan ligga på flera
@@ -105,6 +107,7 @@ export const EventBlock = memo(function EventBlock({ caseData, onClick, viewMode
           <span className={`${isWeek || isCompact ? 'text-[9px]' : 'text-xs'} font-semibold truncate ${style.text}`}>
             {isContract && <span className="text-purple-400 mr-0.5">★</span>}
             {isEstablishment && <span className="text-lime-400 mr-0.5">⬡</span>}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 text-orange-300 mr-0.5 align-[-2px]" title="Avetablering" />}
             {displayName}
           </span>
           {isCoTechRow && (

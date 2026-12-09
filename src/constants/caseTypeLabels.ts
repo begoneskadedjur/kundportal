@@ -46,6 +46,11 @@ const LABELS: Record<string, CaseKindLabel> = {
     short: 'Etablering',
     subtitle: 'Utplacering av stationer vid avtalsstart',
   },
+  decommission: {
+    label: 'Avetablering Avtalskund',
+    short: 'Avetablering',
+    subtitle: 'Upphämtning av stationer när avtalet har upphört. Skapas vid uppsägning',
+  },
   rondering_trafikkontoret: {
     label: 'Rondering Trafikkontoret',
     short: 'Rondering TK',

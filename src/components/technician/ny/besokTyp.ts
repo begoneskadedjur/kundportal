@@ -9,6 +9,7 @@ export type Ton = 'gron' | 'gul' | 'rod' | 'bla' | 'gra'
 export const TYP_IKON: Record<BesokTyp, IconName> = {
   inspection: 'station.runda',
   establishment: 'bokning.etablering',
+  decommission: 'bokning.avetablering',
   routine: 'arende.aterbesok',
   contract_extra: 'bokning.extrabesok',
   rondering: 'arende.rondering',

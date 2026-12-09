@@ -23,6 +23,15 @@ export const bokningIcons = {
       <circle cx="12" cy="16" r="1.8" />
     </>
   ),
+  // Avetablering: fällbox med pil upp (stationerna hämtas tillbaka)
+  'bokning.avetablering': (
+    <>
+      <path d="M12 9.4V3M9.2 5.6 12 2.8l2.8 2.8" />
+      <rect x="4" y="12.5" width="16" height="7" rx="2" />
+      <path d="M4 16h2.5M17.5 16H20" />
+      <circle cx="12" cy="16" r="1.8" />
+    </>
+  ),
   // Bokningsförslag: kalenderblad med lupp
   'bokning.forslag': (
     <>

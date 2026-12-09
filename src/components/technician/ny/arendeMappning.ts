@@ -10,6 +10,7 @@ export function mappaAvtalsarende(c: Rad, technicianId: string | null | undefine
   const customer = c.customer || {}
   const caseType = c.service_type === 'inspection' ? 'inspection'
     : c.service_type === 'establishment' ? 'establishment'
+    : c.service_type === 'decommission' ? 'decommission'
     : c.service_type === 'rondering_trafikkontoret' ? 'rondering'
     : c.service_type === 'egenkontroll_trafikkontoret' ? 'egenkontroll'
     : 'contract'

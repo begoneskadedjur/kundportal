@@ -12,7 +12,7 @@
 
 import type { RecordCase } from '../hooks/useCustomerRecord'
 
-export type CaseCategory = 'recurring' | 'establishment' | 'extra'
+export type CaseCategory = 'recurring' | 'establishment' | 'decommission' | 'extra'
 
 /** Ärendetyper som utförs enligt ett löpande schema. */
 const RECURRING_TYPES = new Set([
@@ -33,6 +33,8 @@ export function caseCategory(c: Pick<RecordCase, 'service_type'>): CaseCategory 
   const t = c.service_type ?? ''
   if (RECURRING_TYPES.has(t)) return 'recurring'
   if (t === 'establishment') return 'establishment'
+  // Avetablering: upphämtningen när avtalet upphört. Inte merförsäljning.
+  if (t === 'decommission') return 'decommission'
   // 'routine', företagsärenden och allt okänt = arbete utanför avtalet
   return 'extra'
 }
@@ -40,6 +42,7 @@ export function caseCategory(c: Pick<RecordCase, 'service_type'>): CaseCategory 
 export const CATEGORY_LABEL: Record<CaseCategory, string> = {
   recurring: 'Återkommande & kontroll',
   establishment: 'Etablering',
+  decommission: 'Avetablering',
   extra: 'Extraärenden',
 }
 

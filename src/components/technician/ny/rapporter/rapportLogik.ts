@@ -70,7 +70,7 @@ export function matcharTyp(rad: Pick<RapportRad, 'typ'>, filter: RapportTypFilte
     case 'foretag': return rad.typ === 'business'
     case 'kontroll': return rad.typ === 'inspection'
     case 'rondering': return rad.typ === 'rondering'
-    case 'avtal': return rad.typ === 'contract_extra' || rad.typ === 'establishment' || rad.typ === 'routine' || rad.typ === 'contract'
+    case 'avtal': return rad.typ === 'contract_extra' || rad.typ === 'establishment' || rad.typ === 'decommission' || rad.typ === 'routine' || rad.typ === 'contract'
   }
 }
 

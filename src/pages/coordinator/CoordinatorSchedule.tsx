@@ -165,6 +165,8 @@ export default function CoordinatorSchedule() {
       tertiary_assignee_email: (contractCase as any).tertiary_technician_email || null,
       case_type: (
         contractCase.service_type === 'establishment' ? 'establishment' :
+        // Avetablering: skapas bara vid uppsägning, öppnas som avtalsärende
+        (contractCase.service_type as string) === 'decommission' ? 'decommission' :
         contractCase.service_type === 'inspection' ? 'inspection' :
         contractCase.service_type === 'rondering_trafikkontoret' ? 'rondering' :
         contractCase.service_type === 'egenkontroll_trafikkontoret' ? 'egenkontroll' :
@@ -471,7 +473,7 @@ export default function CoordinatorSchedule() {
   }, [])
 
   const handleOpenCaseModal = useCallback((caseData: BeGoneCaseRow) => {
-    if (caseData.case_type === 'contract' || caseData.case_type === 'establishment' || caseData.case_type === 'inspection' || (caseData as any).case_type === 'rondering' || (caseData as any).case_type === 'egenkontroll') {
+    if (caseData.case_type === 'contract' || caseData.case_type === 'establishment' || (caseData as { case_type?: string }).case_type === 'decommission' || caseData.case_type === 'inspection' || (caseData as any).case_type === 'rondering' || (caseData as any).case_type === 'egenkontroll') {
       const cc = contractCases.find(c => c.id === caseData.id)
       if (cc) openContractCase(cc)
     } else {
@@ -596,7 +598,7 @@ export default function CoordinatorSchedule() {
       // Avtalsbaserade ärenden ligger i cases-tabellen men får case_type efter
       // sin tjänstetyp vid inläsning (adaptCaseToBeGoneRow) — alla dessa måste
       // skrivas till cases, inte private/business_cases.
-      const CONTRACT_CASE_TYPES = ['contract', 'establishment', 'inspection', 'rondering', 'egenkontroll']
+      const CONTRACT_CASE_TYPES = ['contract', 'establishment', 'decommission', 'inspection', 'rondering', 'egenkontroll']
       if (CONTRACT_CASE_TYPES.includes(caseData.case_type as string)) {
         const updateData: Record<string, string> = {
           scheduled_start: newStart.toISOString(),

@@ -67,7 +67,8 @@ const DAY = 86_400_000
 
 function toCat(c: RecordCase): Cat {
   const k = caseCategory(c)
-  return k === 'recurring' ? 'kontroll' : k === 'establishment' ? 'etabl' : 'extra'
+  // Avetableringen är avtalets sista kontroll (åtgång före upphämtning)
+  return k === 'recurring' || k === 'decommission' ? 'kontroll' : k === 'establishment' ? 'etabl' : 'extra'
 }
 
 /** Blå inspektion, lila bekämpning — samma färgspråk som rumsvyn. */

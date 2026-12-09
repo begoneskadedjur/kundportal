@@ -2,6 +2,7 @@
 import { BeGoneCaseRow } from '../../../types/database'
 import { formatAddress, formatTime } from './scheduleUtils'
 import { getStatusStyle } from './scheduleConstants'
+import { Icon } from '../../icons/Icon'
 import { MapPin, Users, Bug, Clock, Footprints, Building2 } from 'lucide-react'
 
 interface EventHoverCardProps {
@@ -15,6 +16,7 @@ export function EventHoverCard({ caseData }: EventHoverCardProps) {
   const endTime = caseData.due_date ? formatTime(new Date(caseData.due_date)) : ''
   const isContract = caseData.case_type === 'contract'
   const isEstablishment = caseData.case_type === 'establishment'
+  const isDecommissionCase = (caseData as { case_type?: string }).case_type === 'decommission'
 
   // Fler än en tekniker: peka ut vem som är huvudansvarig
   const coTechs = [caseData.secondary_assignee_name, caseData.tertiary_assignee_name].filter(Boolean)
@@ -33,6 +35,7 @@ export function EventHoverCard({ caseData }: EventHoverCardProps) {
           <p className="font-semibold text-white leading-tight">
             {isContract && <span className="text-purple-400 mr-1">★</span>}
             {isEstablishment && <Building2 className="inline w-3.5 h-3.5 text-lime-400 mr-1 mb-0.5" />}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3.5 h-3.5 text-orange-300 mr-1 mb-0.5" title="Avetablering" />}
             {caseData.company_name || caseData.bestallare || caseData.kontaktperson || caseData.title}
           </p>
           {caseData.case_number && (
