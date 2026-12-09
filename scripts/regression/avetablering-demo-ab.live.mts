@@ -7,8 +7,13 @@
 //       före-läge och torrkörning (avtal, enhet, organisation). Skriver ingenting.
 //   npx tsx --env-file=.env --env-file=.env.local scripts/regression/avetablering-demo-ab.live.mts --kor
 //       säger upp Demo AB:s avtal på riktigt, kontrollerar avetableringen, de
-//       borttagna ärendena och schemana, ångrar och kontrollerar att allt är
-//       som före. Exitkod 1 vid avvikelse.
+//       borttagna ärendena och schemana, tilläggens kontroller, ångrar och
+//       kontrollerar att allt är som före. Exitkod 1 vid avvikelse.
+//
+// Tilläggens kontroller (Christian 2026-12-09): tillägg som är betalda längre
+// än avtalet kontrolleras med schemats frekvens fram till sin avetablering.
+// Provet visar kontrollerna i torrkörningen och kontrollerar att inga läggs ut
+// när tilläggen är betalda till samma dag som avtalet (eller saknas).
 //
 // Skickar ingenting externt: inga mejl, SMS, Fortnox- eller Oneflow-anrop.
 // Teknikeraviseringar som databasen köar för ärendena (technician_booking_notifications)
@@ -127,6 +132,9 @@ function printPlan(rubrik: string, p: TerminationPlan) {
   for (const c of p.casesRemoved) rad(`    ${c.case_number} ${c.service_type} ${c.day} ${c.status}`)
   rad(`  Ärenden som ligger kvar för tilläggen: ${p.casesKeptForAddons.length}`)
   for (const c of p.casesKeptForAddons) rad(`    ${c.case_number} ${c.service_type} ${c.day}`)
+  const controls = p.addonControls ?? []
+  rad(`  Kontroller som läggs ut för tilläggen: ${controls.length}`)
+  for (const c of controls) rad(`    ${c.unitName}: ${c.startIso.slice(0, 16)}, ${c.addonStations.length} tillägg betalda t.o.m. ${c.paidThrough}, schema ${c.scheduleId.slice(0, 8)}${c.conflictWarning ? ' (KROCK)' : ''}`)
   rad(`  Scheman som pausas: ${p.schedulesPaused.length}`)
   if (p.site) {
     rad(`  Enheten: ${p.site.allowed ? 'kan sägas upp' : `kan inte sägas upp (${p.site.reason})`}, premien ${p.site.premiumChangePerYear === 0 ? 'påverkas inte' : `${p.site.premiumBefore} → ${p.site.premiumAfter} kr/år från ${p.site.effectiveFrom}`}${p.site.endsPart ? ', delen avslutas' : ''}`)
@@ -158,7 +166,7 @@ function byId(rows: Record<string, unknown>[]) {
 }
 
 /** Jämför före och efter fält för fält. Nya rader är bara tillåtna som avetableringar med status Borttaget. */
-function compare(before: Snapshot, after: Snapshot, decommIds: Set<string>, decommSessionIds: Set<string>): string[] {
+function compare(before: Snapshot, after: Snapshot, decommIds: Set<string>, decommSessionIds: Set<string>, controlIds: Set<string> = new Set()): string[] {
   const diffs: string[] = []
   const cmpRows = (name: string, a: Record<string, unknown>[], b: Record<string, unknown>[], allowNew: (r: Record<string, unknown>) => string | null) => {
     const am = byId(a)
@@ -187,10 +195,14 @@ function compare(before: Snapshot, after: Snapshot, decommIds: Set<string>, deco
   cmpRows('del', before.parts, after.parts, () => 'oväntad del')
   cmpRows('schema', before.schedules, after.schedules, () => 'oväntat schema')
   cmpRows('ärende', before.cases, after.cases, (r) =>
-    decommIds.has(String(r.id)) ? (r.status === 'Borttaget' ? null : `avetableringen har status ${r.status}, väntat Borttaget`) : 'oväntat ärende'
+    decommIds.has(String(r.id)) || controlIds.has(String(r.id))
+      ? (r.status === 'Borttaget' ? null : `${decommIds.has(String(r.id)) ? 'avetableringen' : 'kontrollen för tilläggen'} har status ${r.status}, väntat Borttaget`)
+      : 'oväntat ärende'
   )
   cmpRows('kontrollbesök', before.sessions, after.sessions, (r) =>
-    decommSessionIds.has(String(r.id)) ? (r.status === 'cancelled' ? null : `avetableringens kontrollbesök har status ${r.status}`) : 'oväntat kontrollbesök'
+    decommSessionIds.has(String(r.id)) || controlIds.has(String(r.case_id))
+      ? (r.status === 'cancelled' ? null : `kontrollbesöket ${r.id} har status ${r.status}, väntat cancelled`)
+      : 'oväntat kontrollbesök'
   )
   cmpRows('station', before.stations, after.stations, () => 'oväntad station')
   return diffs
@@ -232,6 +244,25 @@ async function main() {
   }
   rad('\nTorrkörningen skrev ingenting.')
 
+  // Tilläggens kontroller: bara när tillägg är betalda längre än avtalet
+  const senare = plan.decommissions.filter((d) => !d.includesContractStations && d.addonsPaidThrough && d.addonsPaidThrough > plan.lastDay)
+  const kontroller = plan.addonControls ?? []
+  if (senare.length === 0) {
+    if (kontroller.length > 0) {
+      rad(`FEL: tilläggen löper inte längre än avtalet men ${kontroller.length} kontroller skulle läggas ut`)
+      process.exit(1)
+    }
+    rad('Tilläggen är betalda till samma dag som avtalet (eller saknas): inga extra kontroller läggs ut. OK')
+  } else {
+    const sista = senare.reduce((m, d) => (d.addonsPaidThrough! > m ? d.addonsPaidThrough! : m), plan.lastDay)
+    const utanfor = kontroller.filter((k) => k.date <= plan.lastDay || k.date > sista)
+    if (utanfor.length > 0) {
+      rad(`FEL: ${utanfor.length} kontroller för tilläggen ligger utanför ${plan.lastDay} till ${sista}`)
+      process.exit(1)
+    }
+    rad(`Tilläggen löper till ${sista}: ${kontroller.length} kontroller läggs ut, alla efter sista dagen och senast ${sista}. OK`)
+  }
+
   if (!KOR) {
     rad('Kör med --kor för att säga upp, kontrollera och ångra på riktigt.')
     return
@@ -270,6 +301,15 @@ async function main() {
     const s = mid.sessions.find((y) => y.case_id === r.id)
     if (s && s.status !== 'cancelled') fel.push(`kontrollbesöket för ${r.case_number} har status ${s.status}`)
   }
+  const controlIds = new Set(res.addonControlCaseIds ?? [])
+  if (controlIds.size !== (plan.addonControls ?? []).length) fel.push(`${controlIds.size} kontroller för tilläggen utlagda, väntat ${(plan.addonControls ?? []).length}`)
+  for (const id of controlIds) {
+    const x = mid.cases.find((y) => y.id === id)
+    const s = mid.sessions.find((y) => y.case_id === id)
+    if (x?.status !== 'Bokad') fel.push(`kontrollen för tilläggen ${x?.case_number ?? id} har status ${x?.status}`)
+    if (!s || s.status !== 'scheduled') fel.push(`kontrollen för tilläggen ${x?.case_number ?? id} saknar bokat kontrollbesök`)
+    else rad(`  Kontroll för tilläggen ${x?.case_number} ${String(x?.scheduled_start).slice(0, 16)} OK`)
+  }
   for (const s of plan.schedulesPaused) {
     const x = mid.schedules.find((y) => y.id === s.id)
     if (x?.status !== 'paused') fel.push(`schemat ${s.id} har status ${x?.status}, väntat paused`)
@@ -286,15 +326,15 @@ async function main() {
   const undoStart = new Date(Date.now() - 5_000).toISOString()
   const u = await undoTermination(sb, { contractId }, actor)
   rad(`  Tystade aviseringar: ${await tystaAviseringar(demo.id, undoStart)}`)
-  rad(`  Ångrad: ${u.found ? 'ja' : 'NEJ'}, ${u.restoredCases} ärenden återställda, ${u.resumedSchedules} scheman återupptagna, ${u.removedDecommissions} avetableringar borttagna`)
+  rad(`  Ångrad: ${u.found ? 'ja' : 'NEJ'}, ${u.restoredCases} ärenden återställda, ${u.resumedSchedules} scheman återupptagna, ${u.removedDecommissions} avetableringar borttagna, ${u.removedAddonControls} kontroller för tilläggen borttagna`)
   u.warnings.forEach((w) => rad(`  Obs: ${w}`))
 
   const after = await snapshot(demo.id)
-  const diffs = compare(before, after, decommIds, new Set(decommSessions.map((s) => String(s.id))))
+  const diffs = compare(before, after, decommIds, new Set(decommSessions.map((s) => String(s.id))), controlIds)
   if (diffs.length) {
     rad('  FEL: läget efter ångra skiljer sig från före-läget:')
     diffs.forEach((d) => rad(`    ${d}`))
-  } else rad('  Allt är återställt som i före-läget (avetableringarna ligger kvar som Borttaget).')
+  } else rad('  Allt är återställt som i före-läget (avetableringarna och tilläggens kontroller ligger kvar som Borttaget).')
 
   if (fel.length || diffs.length || !u.found) process.exit(1)
 }

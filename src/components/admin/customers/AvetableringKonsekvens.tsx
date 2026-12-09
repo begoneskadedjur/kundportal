@@ -17,6 +17,7 @@ function Punkt({ ton }: { ton: 'gron' | 'gul' | 'gra' | 'rod' }) {
 
 export default function AvetableringKonsekvens({ plan, loading, error }: { plan: TerminationPlan | null; loading: boolean; error: string | null }) {
   const [visaArenden, setVisaArenden] = useState(false)
+  const [visaKontroller, setVisaKontroller] = useState(false)
   if (loading) {
     return (
       <p className="text-xs text-slate-400 flex items-center gap-2">
@@ -108,6 +109,28 @@ export default function AvetableringKonsekvens({ plan, loading, error }: { plan:
         )}
         {plan.casesKeptForAddons.length > 0 && (
           <p className="flex gap-2 text-slate-300"><Punkt ton="gra" />{plan.casesKeptForAddons.length} kontroller ligger kvar för tilläggsstationerna fram till deras avetablering.</p>
+        )}
+        {(plan.addonControls ?? []).length > 0 && (
+          <>
+            <p className="flex gap-2 text-slate-300">
+              <Punkt ton="gra" />
+              <span>
+                {plan.addonControls.length === 1 ? '1 kontroll läggs ut' : `${plan.addonControls.length} kontroller läggs ut`} för tilläggsstationerna med schemats frekvens fram till deras avetablering.
+                <button type="button" onClick={() => setVisaKontroller((v) => !v)} className="ml-1 underline text-slate-400 hover:text-slate-200">
+                  {visaKontroller ? 'Dölj' : 'Visa'}
+                </button>
+              </span>
+            </p>
+            {visaKontroller && (
+              <ul className="ml-4 mt-1 space-y-0.5 text-slate-400">
+                {plan.addonControls.map((c) => (
+                  <li key={`${c.scheduleId}-${c.startIso}`}>
+                    {avetableringTid(c.startIso)}, {c.addonStations.length} tillägg{plan.decommissions.length > 1 || new Set(plan.addonControls.map((x) => x.unitCustomerId)).size > 1 ? `, ${c.unitName}` : ''}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </>
         )}
         {plan.schedulesPaused.length > 0 && (
           <p className="flex gap-2 text-slate-300"><Punkt ton="gra" />{plan.schedulesPaused.length === 1 ? 'Schemat pausas.' : `${plan.schedulesPaused.length} scheman pausas.`} Bokade besök till och med sista dagen ligger kvar.</p>

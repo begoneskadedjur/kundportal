@@ -4,7 +4,10 @@
 // (api/_lib/avetablering.ts) och nattjobbet. Beslut i docs/avetablering/PLAN.md.
 
 import { isSwedishWorkday } from '../utils/swedishHolidays'
-import { addDaysIso, parseLocalDate } from './contractPlanner'
+import { generateInspectionDates } from '../utils/inspectionDateGenerator'
+import type { WorkSchedule } from '../types/database'
+import type { CustomFrequencyConfig, RecurringDayPattern, RecurringFrequency } from '../types/recurringSchedule'
+import { addDaysIso, parseLocalDate, toLocalIsoDate } from './contractPlanner'
 
 /** cases.service_type för avetablering. Typen saknar CHECK i databasen. */
 export const DECOMMISSION_SERVICE_TYPE = 'decommission' as const
@@ -17,6 +20,17 @@ export const DECOMMISSION_LABEL = 'Avetablering'
 /** Ärendet är en avetablering (flaggan som styr allt avetableringsspecifikt). */
 export function isDecommission(serviceType: string | null | undefined): boolean {
   return serviceType === DECOMMISSION_SERVICE_TYPE
+}
+
+/**
+ * Ärendet är en avtalad kontroll i kontrollstatistiken. Avetableringens sista
+ * kontroll räknas som en kontroll (Christian 2026-12-09): i kundportalen,
+ * multisite, kundkortet och Månadens kontroller.
+ */
+export function countsAsControl(serviceType: string | null | undefined, status?: string | null): boolean {
+  if (serviceType === 'inspection') return true
+  // En avetablering som tagits bort (ångrad uppsägning) var aldrig en kontroll
+  return serviceType === DECOMMISSION_SERVICE_TYPE && status !== 'Borttaget'
 }
 
 // ─── Datum ───
@@ -172,6 +186,116 @@ export function groupAddonsByPaidThrough(addons: AddonStationInfo[], lastDay: st
     withContract,
     later: [...later.entries()].sort(([a], [b]) => a.localeCompare(b)).map(([paidThrough, stations]) => ({ paidThrough, stations })),
   }
+}
+
+// ─── Kontroller för tilläggen efter avtalets slut ───
+
+/** Tilläggen som fortfarande är betalda en viss dag (kontrolleras den dagen). */
+export function addonsControlledOn(day: string, later: AddonGrouping['later']): AddonStationInfo[] {
+  return later.filter((g) => day <= g.paidThrough).flatMap((g) => g.stations)
+}
+
+/**
+ * Fönstret där schemat lägger ut kontroller för tilläggen (Christian
+ * 2026-12-09): tillägg som är betalda längre än avtalet kontrolleras med
+ * schemats frekvens fram till sin egen avetablering. Fönstret börjar där
+ * schemats utlagda kontroller slutar (generated_until, men aldrig före i dag)
+ * och slutar efter den sista gruppens betalda dag (hardEnd är exklusivt, som
+ * för ett uppsagt avtal). null när inga tillägg löper längre eller när
+ * schemat redan har lagt ut allt.
+ */
+export function addonControlWindow(args: {
+  later: AddonGrouping['later']
+  lastDay: string
+  generatedUntil: string | null
+  today: string
+}): { start: string; hardEnd: string } | null {
+  if (args.later.length === 0) return null
+  const lastPaid = args.later.reduce((m, g) => (g.paidThrough > m ? g.paidThrough : m), args.later[0].paidThrough)
+  if (lastPaid <= args.lastDay) return null
+  const hardEnd = addDaysIso(lastPaid, 1)
+  const from = args.generatedUntil ? args.generatedUntil.slice(0, 10) : addDaysIso(args.lastDay, 1)
+  const start = from > args.today ? from : args.today
+  if (start >= hardEnd) return null
+  return { start, hardEnd }
+}
+
+export interface AddonControlSchedule {
+  frequency: RecurringFrequency
+  dayPattern: RecurringDayPattern
+  preferredDayOfMonth?: number | null
+  preferredTime: string
+  durationMinutes: number
+  /** schedule_start_date, perioderna räknas härifrån */
+  scheduleStart: string
+  generatedUntil: string | null
+  customFrequencyConfig?: CustomFrequencyConfig | null
+}
+
+export interface AddonControlDate {
+  /** Svensk kalenderdag */
+  day: string
+  start: Date
+  end: Date
+  /** Tilläggen som kontrolleras (betalda den dagen) */
+  stations: AddonStationInfo[]
+  conflictWarning: boolean
+}
+
+const svDag = (d: Date) => d.toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
+
+/**
+ * Kontrollerna schemat ska lägga ut för tilläggen efter avtalets sista dag,
+ * med samma datumgenerator som nattjobbet (frekvens, dagmönster, röda dagar,
+ * teknikerns arbetstid och krockar). Inga kontroller efter tilläggens sista
+ * betalda dag. Perioder där en kontroll redan ligger (existingDays) hoppas
+ * över, så att inget dubbleras. Varje kontroll tar de tillägg som är betalda
+ * den dagen, så att varje grupp kontrolleras fram till sin avetablering.
+ */
+export function addonControlDates(args: {
+  schedule: AddonControlSchedule
+  later: AddonGrouping['later']
+  lastDay: string
+  today: string
+  /** Dagar (svensk tid) där schemat redan har en kontroll som ligger kvar */
+  existingDays: string[]
+  workSchedule?: WorkSchedule | null
+  absences?: { start_date: string; end_date: string }[]
+  bookings?: { start: Date; end: Date }[]
+  /** 'Europe/Stockholm' på servern (Vercel kör UTC). Utelämnad i webbläsaren. */
+  timeZone?: string
+}): AddonControlDate[] {
+  const w = addonControlWindow({ later: args.later, lastDay: args.lastDay, generatedUntil: args.schedule.generatedUntil, today: args.today })
+  if (!w) return []
+  const s = args.schedule
+  const dates = generateInspectionDates({
+    frequency: s.frequency,
+    dayPattern: s.dayPattern,
+    preferredDayOfMonth: s.preferredDayOfMonth ?? undefined,
+    preferredTime: String(s.preferredTime || '09:00').slice(0, 5),
+    estimatedDurationMinutes: s.durationMinutes || 60,
+    startDate: parseLocalDate(w.start),
+    endDate: parseLocalDate(w.hardEnd),
+    periodAnchor: parseLocalDate(s.scheduleStart.slice(0, 10)),
+    hardEndDate: parseLocalDate(w.hardEnd),
+    technicianWorkSchedule: args.workSchedule ?? null,
+    technicianAbsences: args.absences ?? [],
+    existingBookings: args.bookings ?? [],
+    customFrequencyConfig: s.customFrequencyConfig ?? undefined,
+    timeZone: args.timeZone,
+  })
+  const out: AddonControlDate[] = []
+  for (const d of dates) {
+    const day = svDag(d.date)
+    if (day <= args.lastDay) continue
+    const pStart = toLocalIsoDate(d.periodStart)
+    const pEnd = toLocalIsoDate(d.periodEnd)
+    if (args.existingDays.some((x) => x === day || (x >= pStart && x <= pEnd))) continue
+    const stations = addonsControlledOn(day, args.later)
+    if (stations.length === 0) continue
+    out.push({ day, start: d.date, end: d.endDate, stations, conflictWarning: d.hasConflictWarning === true })
+  }
+  return out
 }
 
 // ─── Ärenden vid uppsägning ───

@@ -25,6 +25,7 @@ import { loadPremiumSteps } from '../../src/shared/contractIndexLoader'
 import {
   DECOMMISSION_SERVICE_ID,
   DECOMMISSION_SERVICE_TYPE,
+  addonControlDates,
   caseFate,
   findDecommissionSlot,
   firstWorkdayAfter,
@@ -35,6 +36,8 @@ import {
   type CaseFate,
   type WorkDay,
 } from '../../src/shared/avetablering'
+import type { CustomFrequencyConfig, RecurringDayPattern, RecurringFrequency } from '../../src/types/recurringSchedule'
+import type { WorkSchedule } from '../../src/types/database'
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type SB = SupabaseClient<any, any, any>
@@ -71,6 +74,27 @@ export interface PlannedDecommission {
   /** Tilläggens betalda datum när besöket bara gäller tillägg */
   addonsPaidThrough: string | null
   price: number
+}
+
+/**
+ * Kontroll som schemat lägger ut för tilläggen efter avtalets sista dag, fram
+ * till tilläggens avetablering (Christian 2026-12-09). Gäller bara tilläggen.
+ */
+export interface PlannedAddonControl {
+  unitCustomerId: string
+  unitName: string
+  scheduleId: string
+  contractId: string | null
+  date: string
+  startIso: string
+  endIso: string
+  technicianId: string | null
+  technicianName: string | null
+  serviceType: string
+  addonStations: { id: string; indoor: boolean }[]
+  /** Senaste betalda dagen bland tilläggen som kontrolleras */
+  paidThrough: string
+  conflictWarning: boolean
 }
 
 export interface PlannedCase {
@@ -116,6 +140,8 @@ export interface TerminationPlan {
   decommissions: PlannedDecommission[]
   casesRemoved: PlannedCase[]
   casesKeptForAddons: PlannedCase[]
+  /** Nya kontroller för tilläggen efter sista dagen (saknas i planer sparade före 3.150.1) */
+  addonControls: PlannedAddonControl[]
   schedulesPaused: { id: string; customer_id: string }[]
   site: SitePlan | null
   warnings: string[]
@@ -133,6 +159,9 @@ interface Journal {
   schedules: { id: string; before: { status: string } }[]
   decommission_case_ids: string[]
   decommission_session_ids: string[]
+  /** Kontroller som lades ut för tilläggen (ärende och kontrollbesök), tas bort vid ångra */
+  addon_control_case_ids: string[]
+  addon_control_session_ids: string[]
   decommission_billing_item_ids: string[]
   warnings: string[]
 }
@@ -140,7 +169,8 @@ interface Journal {
 function emptyJournal(): Journal {
   return {
     contracts: [], customers: [], contract_sites: [], contract_parts: [], cases: [], sessions: [], schedules: [],
-    decommission_case_ids: [], decommission_session_ids: [], decommission_billing_item_ids: [], warnings: [],
+    decommission_case_ids: [], decommission_session_ids: [], decommission_billing_item_ids: [],
+    addon_control_case_ids: [], addon_control_session_ids: [], warnings: [],
   }
 }
 
@@ -490,6 +520,202 @@ async function futureCases(sb: SB, unitIds: string[], contractId: string | null,
   return [...byId.values()]
 }
 
+// ─── Kontroller för tilläggen ───
+
+interface ScheduleRow {
+  id: string
+  customer_id: string
+  contract_id: string | null
+  technician_id: string | null
+  frequency: string
+  day_pattern: string | null
+  preferred_day_of_month: number | null
+  preferred_time: string | null
+  estimated_duration_minutes: number | null
+  schedule_start_date: string
+  generated_until: string | null
+  custom_frequency_config: CustomFrequencyConfig | null
+}
+
+const SCHEDULE_COLS =
+  'id, customer_id, contract_id, technician_id, frequency, day_pattern, preferred_day_of_month, preferred_time, estimated_duration_minutes, schedule_start_date, generated_until, custom_frequency_config'
+
+/** Samma tjänst som schemats ärenden (SCHEDULED_CASE_SERVICE_NAME i nattjobbet) */
+const SCHEDULED_CASE_SERVICE_NAME = 'Återbesök / Uppföljning'
+
+/** Schemats ärendetyp ärvs från dess senaste ärende (som nattjobbet), annars inspection. */
+async function scheduleServiceType(sb: SB, scheduleId: string): Promise<string> {
+  const { data } = await sb
+    .from('station_inspection_sessions')
+    .select('case:cases(service_type)')
+    .eq('recurring_schedule_id', scheduleId)
+    .not('case_id', 'is', null)
+    .order('scheduled_at', { ascending: false })
+    .limit(1)
+    .maybeSingle()
+  const c = (data as { case?: { service_type?: string | null } | { service_type?: string | null }[] | null } | null)?.case
+  const t = Array.isArray(c) ? c[0]?.service_type : c?.service_type
+  return t && t !== DECOMMISSION_SERVICE_TYPE ? t : 'inspection'
+}
+
+/**
+ * Kontrollerna enhetens scheman ska lägga ut för tilläggen efter sista dagen
+ * (src/shared/avetablering.ts addonControlDates). Teknikerns kalender och
+ * avetableringarna i samma uppsägning räknas som krockar.
+ */
+async function planAddonControlsForUnit(
+  sb: SB,
+  a: {
+    unitId: string
+    unitName: string
+    scheduleIds: string[]
+    later: ReturnType<typeof groupAddonsByPaidThrough>['later']
+    lastDay: string
+    today: string
+    removeIds: Set<string>
+    busyByTech: Map<string, BusyInterval[]>
+  }
+): Promise<PlannedAddonControl[]> {
+  const { data, error } = await sb.from('recurring_schedules').select(SCHEDULE_COLS).in('id', a.scheduleIds)
+  if (error) throw new Error(`Kunde inte läsa schemat: ${error.message}`)
+  const out: PlannedAddonControl[] = []
+  for (const s of (data ?? []) as ScheduleRow[]) {
+    // Kontroller som ligger kvar efter sista dagen (inte de som tas bort nu)
+    const { data: sess } = await sb
+      .from('station_inspection_sessions')
+      .select('case_id, scheduled_at')
+      .eq('recurring_schedule_id', s.id)
+      .in('status', ['scheduled', 'in_progress', 'completed'])
+      .gt('scheduled_at', endOfDayIso(a.lastDay))
+      .range(0, 999)
+    const existingDays = ((sess ?? []) as { case_id: string | null; scheduled_at: string | null }[])
+      .filter((r) => !r.case_id || !a.removeIds.has(r.case_id))
+      .map((r) => daySv(r.scheduled_at))
+      .filter((d): d is string => !!d)
+
+    let techName: string | null = null
+    let workSchedule: WorkSchedule | null = null
+    let busy: BusyInterval[] = []
+    let absences: { start_date: string; end_date: string }[] = []
+    if (s.technician_id) {
+      const { data: t } = await sb.from('technicians').select('name, work_schedule').eq('id', s.technician_id).maybeSingle()
+      techName = (t as { name: string | null } | null)?.name ?? null
+      workSchedule = ((t as { work_schedule: WorkSchedule | null } | null)?.work_schedule ?? null)
+      const cached = a.busyByTech.get(s.technician_id)
+      busy = cached ?? (await bookingsFor(sb, s.technician_id, endOfDayIso(addDaysIso(a.lastDay, -1)), endOfDayIso(addDaysIso(a.lastDay, 500)), a.removeIds))
+      a.busyByTech.set(s.technician_id, busy)
+      const { data: abs } = await sb
+        .from('technician_absences')
+        .select('start_date, end_date')
+        .eq('technician_id', s.technician_id)
+        .gte('end_date', endOfDayIso(a.lastDay))
+      absences = (abs ?? []) as { start_date: string; end_date: string }[]
+    }
+
+    const dates = addonControlDates({
+      schedule: {
+        frequency: s.frequency as RecurringFrequency,
+        dayPattern: (s.day_pattern ?? 'first_weekday') as RecurringDayPattern,
+        preferredDayOfMonth: s.preferred_day_of_month,
+        preferredTime: String(s.preferred_time ?? '09:00'),
+        durationMinutes: s.estimated_duration_minutes || 60,
+        scheduleStart: s.schedule_start_date,
+        generatedUntil: s.generated_until,
+        customFrequencyConfig: s.custom_frequency_config,
+      },
+      later: a.later,
+      lastDay: a.lastDay,
+      today: a.today,
+      existingDays,
+      workSchedule,
+      absences,
+      bookings: busy.map((b) => ({ start: new Date(b.start), end: new Date(b.end) })),
+      timeZone: TZ,
+    })
+    if (dates.length === 0) continue
+    const serviceType = await scheduleServiceType(sb, s.id)
+    for (const d of dates) {
+      // Nästa schema och senare uppsägningar i samma körning får inte krocka med den här
+      busy.push({ start: d.start.getTime(), end: d.end.getTime() })
+      out.push({
+        unitCustomerId: a.unitId,
+        unitName: a.unitName,
+        scheduleId: s.id,
+        contractId: s.contract_id,
+        date: d.day,
+        startIso: isoSv(d.start.getTime()),
+        endIso: isoSv(d.end.getTime()),
+        technicianId: s.technician_id,
+        technicianName: techName,
+        serviceType,
+        addonStations: d.stations.map((x) => ({ id: x.id, indoor: x.indoor })),
+        paidThrough: d.stations.reduce((m, x) => (x.paidThrough && x.paidThrough > m ? x.paidThrough : m), a.lastDay),
+        conflictWarning: d.conflictWarning,
+      })
+    }
+  }
+  return out
+}
+
+/** Skapar kontrollens ärende och kontrollbesök i par, som nattjobbet. */
+async function createAddonControl(
+  sb: SB,
+  c: PlannedAddonControl,
+  ctx: { serviceId: string | null; customer: CustomerRow | undefined }
+): Promise<{ caseId: string; sessionId: string | null }> {
+  const nr = await caseNumber(sb)
+  const cu = ctx.customer
+  const { data: created, error } = await sb
+    .from('cases')
+    .insert([
+      {
+        customer_id: c.unitCustomerId,
+        contract_id: c.contractId,
+        title: nr,
+        description: `Schemalagd stationskontroll av ${c.addonStations.length} tilläggsstationer, som är betalda till och med ${c.paidThrough} och löper efter avtalets slut.`,
+        status: 'Bokad',
+        priority: 'normal',
+        service_type: c.serviceType,
+        service_id: ctx.serviceId,
+        scheduled_start: c.startIso,
+        scheduled_end: c.endIso,
+        primary_technician_id: c.technicianId,
+        primary_technician_name: c.technicianName,
+        case_number: nr,
+        contact_person: cu?.contact_person ?? null,
+        contact_email: cu?.contact_email ?? null,
+        contact_phone: cu?.contact_phone ?? null,
+        address: cu?.contact_address ? { formatted_address: cu.contact_address } : null,
+        send_booking_confirmation: false,
+      },
+    ])
+    .select('id')
+    .single()
+  if (error || !created) throw new Error(`Kunde inte lägga ut kontrollen för tilläggen ${c.date}: ${error?.message ?? 'tomt svar'}`)
+  const caseId = (created as { id: string }).id
+  const { data: sess, error: sessErr } = await sb
+    .from('station_inspection_sessions')
+    .insert([
+      {
+        case_id: caseId,
+        customer_id: c.unitCustomerId,
+        contract_id: c.contractId,
+        technician_id: c.technicianId,
+        scheduled_at: c.startIso,
+        scheduled_end: c.endIso,
+        recurring_schedule_id: c.scheduleId,
+        status: 'scheduled',
+        total_outdoor_stations: c.addonStations.filter((s) => !s.indoor).length,
+        total_indoor_stations: c.addonStations.filter((s) => s.indoor).length,
+        notes: `Kontroll av tilläggsstationerna, betalda till och med ${c.paidThrough}`,
+      },
+    ])
+    .select('id')
+    .single()
+  if (sessErr) console.error('[avetablering] Kontrollbesöket för tilläggen kunde inte skapas:', sessErr.message)
+  return { caseId, sessionId: sessErr ? null : (sess as { id: string }).id }
+}
+
 // ─── Plan ───
 
 interface UnitWork {
@@ -760,6 +986,32 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
     }
   }
 
+  // Kontroller för tilläggen som är betalda längre än avtalet: schemat pausas,
+  // men dess kontroller läggs ut fram till tilläggens avetablering
+  const addonControls: PlannedAddonControl[] = []
+  for (const w of work) {
+    const groups = groupsByUnit.get(w.unitId)
+    if (!groups || groups.later.length === 0) continue
+    const name = w.target.units.find((u) => u.id === w.unitId)?.name ?? 'Enheten'
+    const unitSchedules = schedulesPaused.filter((s) => s.customer_id === w.unitId)
+    if (unitSchedules.length === 0) {
+      warnings.push(`${name}: tilläggen löper längre än avtalet men enheten har inget aktivt schema. Inga kontroller läggs ut för dem.`)
+      continue
+    }
+    const planned = await planAddonControlsForUnit(sb, {
+      unitId: w.unitId,
+      unitName: name,
+      scheduleIds: unitSchedules.map((s) => s.id),
+      later: groups.later,
+      lastDay: w.target.lastDay,
+      today,
+      removeIds,
+      busyByTech,
+    })
+    addonControls.push(...planned)
+  }
+  for (const c of addonControls) if (c.conflictWarning) warnings.push(`${c.unitName}: kontrollen för tilläggen ${c.date} krockar och behöver flyttas.`)
+
   const lastDay = targets.reduce((m, t) => (t.lastDay > m ? t.lastDay : m), targets[0]?.lastDay ?? today)
   return {
     scope,
@@ -769,6 +1021,7 @@ export async function planTermination(sb: SB, scope: TerminationScope, opts: { t
     decommissions: decommissions.sort((a, b) => a.startIso.localeCompare(b.startIso)),
     casesRemoved: casesRemoved.sort((a, b) => (a.day ?? '').localeCompare(b.day ?? '')),
     casesKeptForAddons: casesKept,
+    addonControls: addonControls.sort((a, b) => a.startIso.localeCompare(b.startIso)),
     schedulesPaused,
     site,
     warnings,
@@ -906,6 +1159,8 @@ export interface ApplyResult {
   createdDecommissions: { caseId: string; date: string; unitName: string }[]
   removedCases: number
   pausedSchedules: number
+  /** Kontroller som lades ut för tilläggen efter sista dagen */
+  addonControlCaseIds: string[]
   warnings: string[]
 }
 
@@ -1066,6 +1321,22 @@ export async function applyTermination(sb: SB, scope: TerminationScope, opts: { 
     }
     await saveJournal()
 
+    // 4b. Kontroller för tilläggen som löper längre än avtalet, med schemats
+    //     frekvens fram till tilläggens avetablering
+    const addonControls = plan.addonControls ?? []
+    if (addonControls.length > 0) {
+      const { data: svc } = await sb.from('services').select('id').eq('name', SCHEDULED_CASE_SERVICE_NAME).eq('is_active', true).maybeSingle()
+      const serviceId = (svc as { id: string } | null)?.id ?? null
+      const contacts = await loadCustomers(sb, addonControls.map((c) => c.unitCustomerId))
+      for (const c of addonControls) {
+        const res = await createAddonControl(sb, c, { serviceId, customer: contacts.get(c.unitCustomerId) })
+        j.addon_control_case_ids.push(res.caseId)
+        if (res.sessionId) j.addon_control_session_ids.push(res.sessionId)
+        else j.warnings.push(`Kontrollen för tilläggen ${c.date} fick inget kontrollbesök. Lägg till det från ärendet.`)
+      }
+      await saveJournal()
+    }
+
     // 5. Avetableringarna
     const created: ApplyResult['createdDecommissions'] = []
     const customers = await loadCustomers(sb, plan.decommissions.map((d) => d.unitCustomerId))
@@ -1097,6 +1368,7 @@ export async function applyTermination(sb: SB, scope: TerminationScope, opts: { 
         `Gäller t.o.m. ${plan.lastDay}`,
         j.schedules.length > 0 ? `${j.schedules.length} schema pausade` : null,
         j.cases.length > 0 ? `${j.cases.length} besök efter slutdatumet borttagna` : null,
+        j.addon_control_case_ids.length > 0 ? `${j.addon_control_case_ids.length} kontroller utlagda för tilläggen` : null,
         created.length > 0 ? `Avetablering ${created.map((c) => c.date).join(', ')}` : 'Ingen avetablering (inga utplacerade avtalsstationer)',
       ].filter(Boolean).join(' · ')
       await sb.from('contract_events').insert({ contract_id: cid, event_type: 'other', title, detail, metadata: { termination_id: terminationId }, created_by_name: opts.actor.name })
@@ -1104,7 +1376,7 @@ export async function applyTermination(sb: SB, scope: TerminationScope, opts: { 
 
     j.warnings.push(...plan.warnings)
     await saveJournal()
-    return { terminationId, plan, createdDecommissions: created, removedCases: j.cases.length, pausedSchedules: j.schedules.length, warnings: j.warnings }
+    return { terminationId, plan, createdDecommissions: created, removedCases: j.cases.length, pausedSchedules: j.schedules.length, addonControlCaseIds: j.addon_control_case_ids, warnings: j.warnings }
   } catch (err) {
     // Det som hann göras finns i journalen: ångra det direkt så att inget halvt ligger kvar
     await saveJournal()
@@ -1129,6 +1401,8 @@ export interface UndoResult {
   terminationId: string | null
   restoredCases: number
   removedDecommissions: number
+  /** Tilläggens kontroller som togs bort */
+  removedAddonControls: number
   resumedSchedules: number
   warnings: string[]
   /** Enhetens premieändring vid uppsägningen, så att webben kan backa premiesteget */
@@ -1169,7 +1443,7 @@ async function findOpenTermination(sb: SB, t: UndoTarget): Promise<{ id: string;
  */
 export async function undoTermination(sb: SB, target: UndoTarget, actor: Actor): Promise<UndoResult> {
   const run = await findOpenTermination(sb, target)
-  if (!run) return { found: false, terminationId: null, restoredCases: 0, removedDecommissions: 0, resumedSchedules: 0, warnings: [], site: null }
+  if (!run) return { found: false, terminationId: null, restoredCases: 0, removedDecommissions: 0, removedAddonControls: 0, resumedSchedules: 0, warnings: [], site: null }
   const j = run.journal
   const warnings: string[] = []
 
@@ -1186,6 +1460,19 @@ export async function undoTermination(sb: SB, target: UndoTarget, actor: Actor):
   }
   if (j.decommission_session_ids.length > 0) {
     await sb.from('station_inspection_sessions').update({ status: 'cancelled' }).in('id', j.decommission_session_ids).in('status', ['scheduled', 'in_progress'])
+  }
+
+  // Tilläggens kontroller bort (schemat återupptas nedan och lägger ut sina
+  // egna). Utförda kontroller ligger kvar.
+  let removedAddonControls = 0
+  for (const id of j.addon_control_case_ids) {
+    const { data, error } = await sb.from('cases').update({ status: 'Borttaget' }).eq('id', id).not('status', 'in', '("Avslutat","Borttaget")').select('id')
+    if (error) warnings.push(`Kontrollen ${id} för tilläggen kunde inte tas bort: ${error.message}`)
+    else if ((data ?? []).length > 0) removedAddonControls++
+    else warnings.push('En kontroll för tilläggen var redan utförd och ligger kvar.')
+  }
+  if (j.addon_control_session_ids.length > 0) {
+    await sb.from('station_inspection_sessions').update({ status: 'cancelled' }).in('id', j.addon_control_session_ids).in('status', ['scheduled', 'in_progress'])
   }
 
   // Borttagna ärenden tillbaka (bara de som fortfarande är borttagna)
@@ -1240,13 +1527,14 @@ export async function undoTermination(sb: SB, target: UndoTarget, actor: Actor):
         resumedSchedules > 0 ? `${resumedSchedules} schema återupptagna` : null,
         restoredCases > 0 ? `${restoredCases} besök återställda` : null,
         removedDecommissions > 0 ? `${removedDecommissions} avetablering borttagen` : null,
+        removedAddonControls > 0 ? `${removedAddonControls} kontroller för tilläggen borttagna` : null,
         'Kör om fakturagenereringen vid behov.',
       ].filter(Boolean).join(' · '),
       metadata: { termination_id: run.id },
       created_by_name: actor.name,
     })
   }
-  return { found: true, terminationId: run.id, restoredCases, removedDecommissions, resumedSchedules, warnings, site: run.plan?.site ?? null }
+  return { found: true, terminationId: run.id, restoredCases, removedDecommissions, removedAddonControls, resumedSchedules, warnings, site: run.plan?.site ?? null }
 }
 
 // ─── Nattjobbet ───

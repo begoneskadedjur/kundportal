@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import {
+  addonControlDates,
+  addonControlWindow,
+  addonsControlledOn,
   caseFate,
+  countsAsControl,
   decommissionComplete,
   findDecommissionSlot,
   firstWorkdayAfter,
@@ -183,5 +187,77 @@ describe('stationCountHeading', () => {
   })
   it('inga stationer alls', () => {
     expect(stationCountHeading(0, [])).toBe('(0 stationer)')
+  })
+})
+
+describe('kontroller för tilläggen efter avtalets slut', () => {
+  const lastDay = '2027-06-06'
+  const sched = {
+    frequency: 'monthly' as const,
+    dayPattern: 'first_weekday' as const,
+    preferredTime: '09:00',
+    durationMinutes: 60,
+    scheduleStart: '2026-01-01',
+    generatedUntil: '2027-06-07',
+  }
+  const grupp = (paidThrough: string, ...ids: string[]) => ({ paidThrough, stations: ids.map((id) => ({ id, indoor: false, paidThrough })) })
+
+  it('inget fönster när inga tillägg löper längre', () => {
+    expect(addonControlWindow({ later: [], lastDay, generatedUntil: '2027-06-07', today: '2026-12-09' })).toBeNull()
+    expect(addonControlDates({ schedule: sched, later: [], lastDay, today: '2026-12-09', existingDays: [] })).toEqual([])
+  })
+
+  it('fönstret börjar där schemat slutar och slutar efter sista betalda dagen', () => {
+    expect(addonControlWindow({ later: [grupp('2027-09-30', 'a')], lastDay, generatedUntil: '2027-06-07', today: '2026-12-09' }))
+      .toEqual({ start: '2027-06-07', hardEnd: '2027-10-01' })
+    // Aldrig före i dag
+    expect(addonControlWindow({ later: [grupp('2027-09-30', 'a')], lastDay, generatedUntil: '2027-06-07', today: '2027-07-15' }))
+      .toEqual({ start: '2027-07-15', hardEnd: '2027-10-01' })
+    // Schemat har redan lagt ut allt
+    expect(addonControlWindow({ later: [grupp('2027-09-30', 'a')], lastDay, generatedUntil: '2027-12-01', today: '2026-12-09' })).toBeNull()
+  })
+
+  it('månadskontroller fram till tilläggens avetablering, ingen efter', () => {
+    const d = addonControlDates({ schedule: sched, later: [grupp('2027-09-30', 'a', 'b')], lastDay, today: '2026-12-09', existingDays: [] })
+    expect(d.map((x) => x.day)).toEqual(['2027-07-01', '2027-08-02', '2027-09-01'])
+    expect(d.every((x) => x.day > lastDay && x.day <= '2027-09-30')).toBe(true)
+    expect(d[0].stations.map((s) => s.id)).toEqual(['a', 'b'])
+  })
+
+  it('grupper med olika betalda datum: varje grupp kontrolleras till sin avetablering', () => {
+    const later = [grupp('2027-07-31', 'kort'), grupp('2027-10-31', 'lang')]
+    const d = addonControlDates({ schedule: sched, later, lastDay, today: '2026-12-09', existingDays: [] })
+    expect(d.map((x) => x.day)).toEqual(['2027-07-01', '2027-08-02', '2027-09-01', '2027-10-01'])
+    expect(d[0].stations.map((s) => s.id)).toEqual(['kort', 'lang'])
+    expect(d[1].stations.map((s) => s.id)).toEqual(['lang'])
+    expect(addonsControlledOn('2027-07-31', later).map((s) => s.id)).toEqual(['kort', 'lang'])
+    expect(addonsControlledOn('2027-08-01', later).map((s) => s.id)).toEqual(['lang'])
+  })
+
+  it('perioder som redan har en kontroll dubbleras inte', () => {
+    const d = addonControlDates({ schedule: sched, later: [grupp('2027-09-30', 'a')], lastDay, today: '2026-12-09', existingDays: ['2027-07-05'] })
+    expect(d.map((x) => x.day)).toEqual(['2027-08-02', '2027-09-01'])
+  })
+
+  it('kvartalsschema: bara kontroller med schemats frekvens', () => {
+    const d = addonControlDates({ schedule: { ...sched, frequency: 'quarterly' }, later: [grupp('2027-12-31', 'a')], lastDay, today: '2026-12-09', existingDays: [] })
+    expect(d.map((x) => x.day)).toEqual(['2027-07-01', '2027-10-01'])
+  })
+
+  it('tillägg betalda till samma dag som avtalet ger inga kontroller', () => {
+    const g = groupAddonsByPaidThrough([{ id: 'a', indoor: false, paidThrough: lastDay }], lastDay)
+    expect(g.later).toEqual([])
+    expect(addonControlDates({ schedule: sched, later: g.later, lastDay, today: '2026-12-09', existingDays: [] })).toEqual([])
+  })
+})
+
+describe('countsAsControl', () => {
+  it('kontroll och avetablering räknas, borttagen avetablering och andra typer inte', () => {
+    expect(countsAsControl('inspection')).toBe(true)
+    expect(countsAsControl('decommission')).toBe(true)
+    expect(countsAsControl('decommission', 'Avslutat')).toBe(true)
+    expect(countsAsControl('decommission', 'Borttaget')).toBe(false)
+    expect(countsAsControl('establishment')).toBe(false)
+    expect(countsAsControl(null)).toBe(false)
   })
 })
