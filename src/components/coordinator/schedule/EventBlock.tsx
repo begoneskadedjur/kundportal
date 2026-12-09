@@ -107,7 +107,7 @@ export const EventBlock = memo(function EventBlock({ caseData, onClick, viewMode
           <span className={`${isWeek || isCompact ? 'text-[9px]' : 'text-xs'} font-semibold truncate ${style.text}`}>
             {isContract && <span className="text-purple-400 mr-0.5">★</span>}
             {isEstablishment && <span className="text-lime-400 mr-0.5">⬡</span>}
-            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 text-fuchsia-300 mr-0.5 align-[-2px]" title="Avetablering" />}
+            {isDecommissionCase && <Icon name="bokning.avetablering" size={16} className="inline w-3 h-3 text-rose-300 mr-0.5 align-[-2px]" title="Avetablering" />}
             {displayName}
           </span>
           {isCoTechRow && (

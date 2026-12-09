@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.152.1',
+    date: '2026-12-09',
+    title: 'Rättningar efter andra klicktestet av avetableringen',
+    items: [
+      { kind: 'buggfix', text: 'Avtalets tidslinje, faktaraden, § 5 Löptid och uppsägningsrutan visar samma sista dag och samma sista uppsägningsdag för samma avtal, och tiden kvar räknas till den sista dagen. Förlängningsåret heter efter året det gäller.' },
+      { kind: 'buggfix', text: 'Kommande fakturor i kundkortet räknas fram snabbare och visar en laddningsmarkering medan de räknas, i tidslinjen, under § 4 och i Fakturering.' },
+      { kind: 'andring', text: 'Säg upp avtalet och Ångra uppsägningen ligger nu till höger om sökvägen ovanför flikarna, så att alla flikar syns både på datorn och mobilen.' },
+      { kind: 'buggfix', text: 'Stoppar kontrollen Stäng hela ärendet visas vad som saknas direkt, och sidan scrollar upp till rutan med det som saknas.' },
+      { kind: 'andring', text: 'Avetableringen har en rosa röd färg i schemat som inte går att förväxla med avtalens lila, och knappen Hämta upp radbryts inte längre på mobilen.' },
+    ],
+  },
+  {
     version: '3.152.0',
     date: '2026-12-09',
     title: 'Avtalets tidslinje och rättningar efter avetableringen',

@@ -159,6 +159,20 @@ Inte pushat och inte klicktestat. Committat på main.
 
 Fakturautkasten under uppsägning: planeraren ger båda utkasten (jan 2027, jan 2028) som "keep" för Demo AB uppsagt till 2028-12-30 (provat i minnet, inget skrivet), och utkasten raderades inte. Felet kunde inte återskapas i koden. Rättat det som kunde orsaka det: kommande fakturor räknades bara om när antalet avtal eller fakturor ändrades, nu också vid uppsägning och ångra. Behöver klicktestas igen, gärna med skärmbild om det kvarstår.
 
+### Klicktest två, 3.152.1 (2026-12-09)
+Inte pushat och inte klicktestat. Committat på main.
+
+| Punkt | Vad | Var |
+|---|---|---|
+| Samma sista dag | 19 avtal utan Oneflow-koppling (bl.a. Demo AB, start 2026-01-01, `contract_end_date` 2028-12-31) ändras inte i databasen (Christians beslut). Tidslinjen räknar nu med uppsägningens funktion (`terminationLastDay`): sista giltiga dag är dagen före periodskiftet (Demo AB 2028-12-30), sista uppsägningsdag är densamma, "kvar" räknas till sista dagen (2 år och 21 dagar den 2026-12-09, före och efter uppsägning), "Missas den" visar sista dagen. Ny rad "Sägs avtalet upp i dag är sista dagen ..." med samma datum som uppsägningsrutan. § 5 "senast" använder samma funktion (`nastaSistaUppsagningsdag`) i stället för egen Date-räkning. Avtalstid i fritext tolkas som i `scheduleHorizon` (`contractLengthMonths`). `terminationLastDay` och data är orörda | `src/shared/avtalsTidslinje.ts` (+ test), `kundkort2/AvtalsTidslinje.tsx`, `kundkort2/AgreementDocument.tsx` |
+| Förlängningsårets namn | Året heter efter året det mest gäller (`arsNamn`, mittpunkten): 2028-12-31 till 2029-12-31 heter 2029. Ingressen: "En uppsägning gäller tidigast från bindningstidens slut." | `avtalsTidslinje.ts`, `AvtalsTidslinje.tsx` |
+| Kommande fakturor | Laddningsmarkering (`allman.laddar`) i kundkortets tidslinje, under § 4 Nästa faktura och i Fakturering. Planen räknas en gång per kundkort (Fakturering-fliken fick egen parallell räkning av samma plan, fliken är monterad men dold). Planeraren läser oberoende saker parallellt: avtalen per kund och enhet, betalvillkor, källor, kund, befintliga fakturor och tilläggens uppräkningar. Samma plan som förut | `useUpcomingInvoices.ts`, `CustomerRecordContent.tsx`, `BillingChainSection.tsx`, `AgreementDocument.tsx`, `services/contractInvoiceGenerator.ts` |
+| Flikraden | Säg upp avtalet / Ångra uppsägningen flyttad till brödsmulornas rad (höger). Flikarna radbryts på smala skärmar i stället för att kapas. Datum i faktaraden radbryts inte | `CustomerRecordContent.tsx`, `AvtalsTidslinje.tsx` |
+| Spärren syns | Stoppar avslutskontrollen Stäng hela ärendet kommer en toast med vad som saknas och rutan med hindren scrollas fram och får fokus | `technician/ny/steg/KlartSteg.tsx` |
+| Schemat | Avetablering rose (rosa röd) i stället för fuchsia, i korten och färgförklaringen. Färgförklaringen radbryts hellre än att trycka ut Sök ärende. Teknikerns Hämta upp: knapparna i full bredd på mobil och radbryts inte | `scheduleConstants.ts`, `StatusLegend.tsx`, `ScheduleHeader.tsx`, `ScheduleSearch.tsx`, schemakorten, `AvetableringPanel.tsx` |
+
+Tidsvinsten för kommande fakturor är inte mätt i produktion (ingen körning mot databasen, planeraren kör synk-RPC:er). Tiden bör klicktestas igen.
+
 ### Så fungerar det
 - Webben anropar `POST /api/avetablering` med `preview`, `terminate` eller `undo`. Bara admin och koordinator. Logiken körs med service role.
 - Allt uppsägningen ändrar sparas i `contract_terminations.journal` med värdet före. Ångra återställer bara rader som fortfarande har uppsägningens värde. Misslyckas en uppsägning halvvägs backas det som hann göras direkt.
@@ -179,6 +193,10 @@ Egna beslut under bygget (ändra om de är fel):
 - **Spärren för avtalsstationer** gäller nu i databasen för alla vägar (även gamla utrustningsvyn) för rollen tekniker. Kontoret berörs inte.
 - **Ångra efter att teknikern avslutat avetableringen** lämnar den avslutade avetableringen kvar (med varning). Upphämtade stationer läggs inte tillbaka.
 - **Uppsägningar gjorda före journalen** ångras som förut (gamla vägen), utan avetablering.
+
+- **§ 5 Avtalstid och kortets huvud** visar fortfarande `contract_end_date` som det står i databasen ("2026-01-01 till 2028-12-31" för Demo AB). Bara "senast" i § 5 följer uppsägningen. Ska Avtalstid också visa sista giltiga dag (2028-12-30)?
+- **Avetableringens färg** i schemat är rose (Bokad bärnsten, Avtal lila, Stängt röd står inte i färgförklaringen). Kundportalen och tidslinjen visar avetableringen orange som förut.
+- **Flikarna** radbryts på smala skärmar (två eller tre rader på mobil) i stället för att scrolla.
 
 Frågor:
 - Bildspel och filmer som blir inaktuella (inte ändrade): Genomgang_tekniker_2026-11-26 (alla versioner) där avtalsstationer aldrig hämtas av tekniker, Klipp_kontrollrundan_2026-10-27.mp4 (Kontrollera + hämta upp gäller bara tillägg) och teknikerutbildningens material om uppsägning om sådant finns.

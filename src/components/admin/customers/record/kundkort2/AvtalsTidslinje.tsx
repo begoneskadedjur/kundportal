@@ -73,7 +73,7 @@ function markorer(t: Tidslinje): Markor[] {
   if (t.lage === 'bindning') {
     if (t.sistaUppsagningsdag && t.bindningSlut && t.sistaUppsagningsdag < t.bindningSlut)
       m.push({ id: 'uppsagning', datum: t.sistaUppsagningsdag, ikon: 'allman.klocka', rubrik: 'Sista uppsägningsdag', farg: 'text-amber-500', datumFarg: 'text-amber-300' })
-    if (t.bindningSlut) m.push({ id: 'slut', datum: t.bindningSlut, ikon: 'upphandling.avtalsklocka', rubrik: 'Bindningen löper ut', farg: 'text-slate-200' })
+    if (t.bindningSistaDag) m.push({ id: 'slut', datum: t.bindningSistaDag, ikon: 'upphandling.avtalsklocka', rubrik: 'Bindningens sista dag', farg: 'text-slate-200' })
     // Förlängningsåren: etiketten mitt på det streckade året
     t.segment
       .filter((x) => x.typ === 'framtid')
@@ -82,13 +82,13 @@ function markorer(t: Tidslinje): Markor[] {
           id: `f${s.fran}`,
           datum: addDaysIso(s.fran, Math.round(dagarMellan(s.fran, s.till) / 2)),
           ikon: i === 0 ? 'upphandling.forlangning' : null,
-          rubrik: i === 0 ? `Förlängning ${s.fran.slice(0, 4)}` : s.fran.slice(0, 4),
+          rubrik: s.etikett ?? '',
           farg: 'text-slate-500',
         })
       )
   }
   if (t.lage === 'forlangning') {
-    if (t.bindningSlut) m.push({ id: 'slut', datum: t.bindningSlut, ikon: 'upphandling.avtalsklocka', rubrik: 'Bindningen löpte ut', farg: 'text-slate-400' })
+    if (t.bindningSistaDag) m.push({ id: 'slut', datum: t.bindningSistaDag, ikon: 'upphandling.avtalsklocka', rubrik: 'Bindningens sista dag', farg: 'text-slate-400' })
     if (t.sistaUppsagningsdag && t.periodSlut && t.sistaUppsagningsdag <= t.periodSlut)
       m.push({ id: 'uppsagning', datum: t.sistaUppsagningsdag, ikon: 'allman.klocka', rubrik: 'Sista uppsägningsdag', farg: 'text-amber-500', datumFarg: 'text-amber-300' })
     if (t.periodSlut) m.push({ id: 'skifte', datum: t.periodSlut, ikon: 'upphandling.forlangning', rubrik: 'Nästa förlängning', farg: 'text-slate-500' })
@@ -130,11 +130,14 @@ const SEGMENT_MONSTER: Record<string, string | undefined> = {
   lopande: 'repeating-linear-gradient(90deg, rgba(32,197,143,0.55) 0 14px, rgba(32,197,143,0.2) 14px 16px)',
 }
 
+/** Ett datum radbryts aldrig ("2026-01-" / "01" på mobil) */
+const DATUM = /^\d{4}-\d{2}-\d{2}$/
+
 function Fakta({ etikett, varde, not, varnande }: { etikett: string; varde: string; not?: string | null; varnande?: 'gul' | 'rod' }) {
   return (
     <div className="pt-4 flex flex-col gap-1 min-w-0">
       <span className="text-xs text-slate-400">{etikett}</span>
-      <span className={`text-base font-semibold tabular-nums ${varnande === 'gul' ? 'text-amber-300' : varnande === 'rod' ? 'text-red-200' : 'text-slate-50'}`}>{varde}</span>
+      <span className={`text-base font-semibold tabular-nums ${DATUM.test(varde) ? 'whitespace-nowrap' : ''} ${varnande === 'gul' ? 'text-amber-300' : varnande === 'rod' ? 'text-red-200' : 'text-slate-50'}`}>{varde}</span>
       {not && <span className="text-xs text-slate-400">{not}</span>}
     </div>
   )
@@ -149,7 +152,8 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
     () =>
       avtalsTidslinje(
         {
-          contract_start_date: contract.contract_start_date ?? null,
+          // Som uppsägningen på servern (lastDayFor): avtalets startdag, annars start_date
+          contract_start_date: contract.contract_start_date ?? (contract as { start_date?: string | null }).start_date ?? null,
           contract_end_date: contract.contract_end_date ?? null,
           notice_period_months: contract.notice_period_months ?? null,
           renewal_mode: contract.renewal_mode ?? null,
@@ -187,7 +191,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
         ? 'Avtalet gäller till slutdatumet. Förlängs bara om optionen nyttjas.'
         : avtalsTyp === 'fast'
           ? 'Avtalet gäller till slutdatumet och förlängs inte.'
-          : 'Avtalet går inte att säga upp före bindningstidens slut. Därefter löper det vidare ett år i taget.'
+          : 'En uppsägning gäller tidigast från bindningstidens slut. Utan uppsägning löper avtalet vidare ett år i taget.'
       : t.lage === 'forlangning'
         ? `Bindningstiden har löpt ut och avtalet förlängs ett år i taget. ${manaderText(t.manaderIn ?? 0)} in i året.`
         : t.lage === 'uppsagt'
@@ -252,7 +256,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
             style={{ left: `${Math.min(94, Math.max(6, p.pos * 100))}%`, top: p.rad * radHojd }}
           >
             <span className="text-xs text-slate-400 leading-tight">{p.rubrik}</span>
-            {p.ikon && <span className={`text-xs tabular-nums ${p.datumFarg ?? 'text-slate-200'}`}>{p.datum}</span>}
+            {p.ikon && <span className={`text-xs tabular-nums whitespace-nowrap ${p.datumFarg ?? 'text-slate-200'}`}>{p.datum}</span>}
           </div>
         ))}
       </div>
@@ -263,7 +267,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
           <>
             {signeratFakta}
             {startFakta}
-            <Fakta etikett="Bindningstid" varde={t.bindningAr ? arText(t.bindningAr) : 'Okänd'} not={t.bindningSlut ? `Löper ut ${t.bindningSlut}` : null} />
+            <Fakta etikett="Bindningstid" varde={t.bindningAr ? arText(t.bindningAr) : 'Okänd'} not={t.bindningSistaDag ? `Sista dag ${t.bindningSistaDag}` : null} />
             {t.sistaUppsagningsdag ? (
               <Fakta etikett="Sista uppsägningsdag" varde={t.sistaUppsagningsdag} not={`Uppsägningstid ${manaderText(notice)}`} varnande="gul" />
             ) : (
@@ -276,11 +280,11 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
           <>
             {signeratFakta}
             {startFakta}
-            <Fakta etikett="Bindningstid" varde={t.bindningAr ? arText(t.bindningAr) : 'Okänd'} not={t.bindningSlut ? `Löpte ut ${t.bindningSlut}` : null} />
+            <Fakta etikett="Bindningstid" varde={t.bindningAr ? arText(t.bindningAr) : 'Okänd'} not={t.bindningSistaDag ? `Sista dag var ${t.bindningSistaDag}` : null} />
             <Fakta
               etikett="Sista uppsägningsdag"
               varde={t.sistaUppsagningsdag ?? 'Okänd'}
-              not={t.omMissasLoperTill ? `Missas den löper avtalet till ${t.omMissasLoperTill}` : null}
+              not={t.omMissasLoperTill ? `Missas den löper avtalet till och med ${t.omMissasLoperTill}` : null}
               varnande="gul"
             />
             <Fakta
@@ -316,8 +320,15 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
 
       {t.lage === 'forlangning' && t.sistaUppsagningsdag && t.omMissasLoperTill && (
         <p className="text-sm text-slate-300">
-          Nästa sista uppsägningsdag <span className="text-amber-300 tabular-nums">{t.sistaUppsagningsdag}</span>. Missas den löper avtalet till{' '}
-          <span className="tabular-nums">{t.omMissasLoperTill}</span>.
+          Nästa sista uppsägningsdag <span className="text-amber-300 tabular-nums whitespace-nowrap">{t.sistaUppsagningsdag}</span>. Missas den löper avtalet till och med{' '}
+          <span className="tabular-nums whitespace-nowrap">{t.omMissasLoperTill}</span>.
+        </p>
+      )}
+
+      {/* Samma sista dag som uppsägningsrutan (terminationLastDay) */}
+      {(t.lage === 'bindning' || t.lage === 'forlangning') && t.sistaDagOmIdag && (
+        <p className="text-sm text-slate-400">
+          Sägs avtalet upp i dag är sista dagen <span className="text-slate-200 tabular-nums whitespace-nowrap">{t.sistaDagOmIdag}</span>.
         </p>
       )}
 

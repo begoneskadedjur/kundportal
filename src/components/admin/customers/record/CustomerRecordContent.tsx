@@ -283,7 +283,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   // Kommande fakturor ur planeraren: utkast som väntar, perioder som skapas
   // längre fram och första perioden efter horisonten. Samma källa som
   // Fakturering-flikens "Kommande fakturor", så tidslinjen och listan stämmer.
-  const { upcoming, beyond } = useUpcomingInvoices(root.id, liveContracts, data.invoices.length)
+  const { upcoming, error: upcomingError, beyond } = useUpcomingInvoices(root.id, liveContracts, data.invoices.length)
+  const sharedUpcoming = useMemo(() => ({ upcoming, error: upcomingError }), [upcoming, upcomingError])
   const timelineEvents = useMemo(
     () => [...baseTimelineEvents, ...buildUpcomingInvoiceEvents(upcoming, beyond, liveContracts)],
     [baseTimelineEvents, upcoming, beyond, liveContracts]
@@ -565,7 +566,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       type="button"
       onClick={() => setUppsagningOppen(true)}
       disabled={uppsagningBusy}
-      className={`mb-1.5 min-h-[44px] inline-flex items-center gap-2 px-3 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] disabled:opacity-50 ${
+      className={`min-h-[44px] inline-flex items-center gap-2 px-3 rounded-lg border text-sm font-semibold whitespace-nowrap transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] disabled:opacity-50 ${
         uppsagningLage.kind === 'sag-upp'
           ? 'border-red-400/45 bg-red-900/25 text-red-200 hover:bg-red-900/40'
           : 'border-slate-600 text-slate-200 hover:bg-slate-800'
@@ -838,6 +839,12 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           {contractHistory}
           <section>
             <h2 className="text-sm font-semibold text-slate-300 mb-3">Tidslinje</h2>
+            {upcoming === null && !upcomingError && liveContracts.length > 0 && (
+              <p role="status" className="flex items-center gap-2 mb-3 text-sm text-slate-400">
+                <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
+                Kommande fakturor räknas fram ur avtalen
+              </p>
+            )}
             <ContractTimeline events={timelineEvents} emptyText="Inga avtalshändelser ännu." />
           </section>
         </div>
@@ -1009,8 +1016,10 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         </div>
 
         <main className="min-w-0">
-          {/* Brödsmulor */}
-          <nav aria-label="Brödsmulor" className="flex flex-wrap items-center gap-1 mb-2">
+          {/* Brödsmulor, med Säg upp avtalet / Ångra uppsägningen till höger (admin och
+              koordinator). Knappen låg förut i flikraden och kapade sista fliken. */}
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 mb-2">
+          <nav aria-label="Brödsmulor" className="flex flex-wrap items-center gap-1 min-w-0">
             {crumbs.map((c, i) => {
               const last = i === crumbs.length - 1
               return (
@@ -1032,10 +1041,12 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
               )
             })}
           </nav>
+          {uppsagningKnapp}
+          </div>
 
-          {/* Flikrad, med Säg upp avtalet / Ångra uppsägningen längst till höger (admin och koordinator) */}
-          <div className="flex flex-wrap-reverse items-end gap-x-4 gap-y-2 border-b border-slate-800">
-          <div role="tablist" aria-label="Flikar" className="flex flex-1 min-w-0 items-center gap-5 overflow-x-auto">
+          {/* Flikrad: alla flikar syns, radbryts på smala skärmar i stället för att kapas */}
+          <div className="border-b border-slate-800">
+          <div role="tablist" aria-label="Flikar" className="flex flex-wrap items-center gap-x-5">
             {RECORD_TABS.filter((t) => t.id !== 'anteckningar' || isOffice).map((tab) => {
               const active = activeTab === tab.id
               const label =
@@ -1063,7 +1074,6 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
               )
             })}
           </div>
-          {uppsagningKnapp}
           </div>
 
           {/* Flikpaneler: göms med hidden, avmonteras aldrig (utom Utrustning) */}
@@ -1137,7 +1147,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
           <div hidden={activeTab !== 'fakturering'} className="pt-5">
             <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-            <BillingChainSection root={root} units={unitsF} contracts={contractsF} invoices={invoicesF} cases={casesF} billingItems={billingF} />
+            <BillingChainSection root={root} units={unitsF} contracts={contractsF} invoices={invoicesF} cases={casesF} billingItems={billingF} sharedUpcoming={sharedUpcoming} />
           </div>
 
           <div hidden={activeTab !== 'intakter'} className="pt-5">

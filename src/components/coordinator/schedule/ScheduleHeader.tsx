@@ -208,9 +208,9 @@ export function ScheduleHeader({
         </button>
       </div>
 
-      {/* Höger: legend + filter + knappar */}
-      <div className="flex items-center gap-3">
-        <div className="hidden xl:block">
+      {/* Höger: legend + filter + knappar. Legenden radbryts hellre än att trycka ut sökfältet */}
+      <div className="flex items-center gap-3 min-w-0">
+        <div className="hidden xl:block min-w-0">
           <StatusLegend />
         </div>
 

@@ -11,7 +11,6 @@ import {
   contractDisplayName,
   contractEffectiveAnnualValue,
   contractState,
-  lastNoticeDate,
   type RecordContract,
   type RecordContractSite,
   type RecordCustomer,
@@ -24,6 +23,7 @@ import { addonSummary, antal, includedServices, isoDate, kr, partLabel, taktText
 import type { RecordTab, Selection, TreeContract } from './selection'
 import type { ContractLine } from './useKundkortData'
 import { LANK } from './styles'
+import { nastaSistaUppsagningsdag } from '../../../../../shared/avtalsTidslinje'
 import { FaktaRad, Paragraf, StatusPunkt, TomText } from './ui'
 
 export interface AgreementDocumentProps {
@@ -111,7 +111,18 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
   const upcomingForContract = (p.upcoming ?? []).filter((e) => e.contractId === c.id && e.planned)
   const nextInvoice = upcomingForContract[0] ?? null
   const beyondForContract = p.beyond.find((b) => b.contract.id === c.id) ?? null
-  const notice = lastNoticeDate(c)
+  // Samma sista uppsägningsdag som tidslinjen och uppsägningsrutan (terminationLastDay)
+  const notice = nastaSistaUppsagningsdag(
+    {
+      contract_start_date: start ?? null,
+      contract_end_date: c.contract_end_date ?? null,
+      notice_period_months: c.notice_period_months ?? null,
+      renewal_mode: c.renewal_mode ?? null,
+      terminated_at: c.terminated_at ?? null,
+      contract_length: (c as { contract_length?: string | null }).contract_length ?? null,
+    },
+    new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
+  )
   const index = indexText(c)
 
   const siteFor = (unitId: string) => p.contractSites.find((cs) => cs.contract_id === c.id && cs.customer_id === unitId && !cs.active_to)
@@ -249,7 +260,15 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
         {addons && addons.stations > 0 && <FaktaRad etikett="Tillägg" varde="egen faktura per år" not={`${kr(addons.perYear)}/år`} />}
         <FaktaRad etikett="Ärenden" varde={ADHOC_TEXT[p.adhocGrouping ?? 'per_case'] ?? 'per ärende'} not="Er referens från enheten" />
         {p.upcoming == null ? (
-          <FaktaRad etikett="Nästa faktura" varde="räknas fram" />
+          <FaktaRad
+            etikett="Nästa faktura"
+            varde={
+              <span role="status" className="inline-flex items-center gap-2 text-slate-400">
+                <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
+                Räknas fram ur avtalet
+              </span>
+            }
+          />
         ) : nextInvoice?.planned ? (
           <FaktaRad
             etikett="Nästa faktura"
@@ -281,7 +300,7 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
         <FaktaRad
           etikett="Uppsägning"
           varde={c.notice_period_months ? antal(c.notice_period_months, 'månad', 'månader') : 'ej satt'}
-          not={notice ? `senast ${localDay(notice)}` : ''}
+          not={notice ? `senast ${notice}` : ''}
         />
         <FaktaRad etikett="Prisjustering" varde={index.varde} not={index.not} />
       </Paragraf>
@@ -294,9 +313,4 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
       </footer>
     </article>
   )
-}
-
-/** Lokal ÅÅÅÅ-MM-DD ur ett Date (aldrig toISOString, den ger UTC-dagen) */
-function localDay(d: Date): string {
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
 }

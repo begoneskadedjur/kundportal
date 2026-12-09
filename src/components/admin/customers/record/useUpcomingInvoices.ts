@@ -6,6 +6,11 @@
 //   beyond    första perioden i nästa förlängning per avtal (inte planerad än),
 //             med sista uppsägningsdag och dagen utkastet skapas
 // Samma periodmatematik som planeraren, aldrig egen räkning i vyerna.
+//
+// Planen räknas en gång per kundkort: kundkortet räknar och skickar den till
+// Fakturering-fliken (shared), som annars räknade samma plan en gång till
+// parallellt (fliken är monterad men dold). upcoming = null medan den räknas,
+// vyerna visar då en laddningsmarkering.
 
 import { useEffect, useMemo, useState } from 'react'
 import { ContractInvoiceGenerator, type BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
@@ -32,15 +37,23 @@ export interface UpcomingInvoices {
   beyond: BeyondPeriod[]
 }
 
-export function useUpcomingInvoices(rootId: string, contracts: RecordContract[], invoiceCount: number): UpcomingInvoices {
-  const [upcoming, setUpcoming] = useState<BillingPlanEntry[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+export function useUpcomingInvoices(
+  rootId: string,
+  contracts: RecordContract[],
+  invoiceCount: number,
+  /** Planen som redan räknas av kundkortet. Anges den räknar kroken inte själv. */
+  shared?: { upcoming: BillingPlanEntry[] | null; error: string | null }
+): UpcomingInvoices {
+  const [ownUpcoming, setUpcoming] = useState<BillingPlanEntry[] | null>(null)
+  const [ownError, setError] = useState<string | null>(null)
+  const useShared = shared !== undefined
 
   // Planen läses om när ett avtal sägs upp eller uppsägningen ångras (samma
   // antal avtal och fakturor, men annan sista dag), så att utkasten som finns
   // till och med sista dagen står kvar i listan och tidslinjen
   const contractsKey = contracts.map((c) => `${c.id}:${c.terminated_at ?? ''}:${c.effective_end_date ?? ''}`).join('|')
   useEffect(() => {
+    if (useShared) return
     if (contracts.length === 0) {
       setUpcoming([])
       return
@@ -71,7 +84,10 @@ export function useUpcomingInvoices(rootId: string, contracts: RecordContract[],
     return () => {
       cancelled = true
     }
-  }, [rootId, contractsKey, invoiceCount]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rootId, contractsKey, invoiceCount, useShared]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  const upcoming = useShared ? shared.upcoming : ownUpcoming
+  const error = useShared ? shared.error : ownError
 
   const beyond = useMemo<BeyondPeriod[]>(() => {
     const known = new Set((upcoming ?? []).map((e) => `${e.contractId ?? ''}|${e.planned!.periodStart}`))

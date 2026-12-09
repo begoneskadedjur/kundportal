@@ -35,6 +35,7 @@
 //   />
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import toast from 'react-hot-toast'
 import { Icon, type IconName } from '../../../icons/Icon'
 import { HjalpText } from '../hjalp/HjalpText'
 import type { AvslutsHinder } from '../../../../services/arendeAvslutService'
@@ -214,6 +215,25 @@ export function KlartSteg({
 
   const upptagen = fas !== 'vilar'
 
+  // När spärren stoppar Stäng hela ärendet: hindret står högst upp och
+  // teknikern längst ner, så rutan scrollas fram och en toast säger vad som
+  // saknas (klicktest två 2026-12-09: ingen reaktion syntes).
+  const hinderRutaRef = useRef<HTMLDivElement>(null)
+  const visaHinder = (lista: AvslutsHinder[]) => {
+    if (lista.length === 0) return
+    const forsta = lista[0].text
+    toast.error(
+      lista.length === 1 ? `Ärendet kan inte stängas: ${forsta}` : `Ärendet kan inte stängas, ${lista.length} saker saknas. ${forsta}`,
+      { id: 'klart-hinder', duration: 6000 }
+    )
+    requestAnimationFrame(() => {
+      const ruta = hinderRutaRef.current
+      if (!ruta) return
+      ruta.scrollIntoView({ behavior: 'smooth', block: 'center' })
+      ruta.focus({ preventScroll: true })
+    })
+  }
+
   const stangHela = async () => {
     if (upptagen) return
     try {
@@ -223,8 +243,15 @@ export function KlartSteg({
       const osparat = !harOsparat || harOsparat()
       setFas('kontrollerar')
       const forst = await korKontroll()
-      if (!forst) return
-      if (forst.some(h => !(osparat && FORMULARETS_HINDER.has(h.id)))) return
+      if (!forst) {
+        toast.error('Kontrollen kunde inte köras. Försök igen.', { id: 'klart-hinder' })
+        return
+      }
+      const stoppar = forst.filter(h => !(osparat && FORMULARETS_HINDER.has(h.id)))
+      if (stoppar.length > 0) {
+        visaHinder(stoppar)
+        return
+      }
       // 2. Spara formuläret, så att kontrollen ser det som är ifyllt
       if (osparat) {
         setFas('sparar')
@@ -234,7 +261,11 @@ export function KlartSteg({
       // 3. Kontrollera igen med det sparade formuläret
       setFas('kontrollerar')
       const resultat = await korKontroll()
-      if (!resultat || resultat.length > 0) return
+      if (!resultat) return
+      if (resultat.length > 0) {
+        visaHinder(resultat)
+        return
+      }
       // 4. Stäng med värdens vanliga spara
       setFas('stanger')
       const stangt = await onStangHelaArendet()
@@ -304,7 +335,11 @@ export function KlartSteg({
           </p>
         )}
         {hinder && hinder.length > 0 && (
-          <div className="rounded-2xl border border-amber-500/50 bg-amber-500/10 p-3 flex flex-col gap-3">
+          <div
+            ref={hinderRutaRef}
+            tabIndex={-1}
+            className="rounded-2xl border border-amber-500/50 bg-amber-500/10 p-3 flex flex-col gap-3 scroll-mt-24 focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-400"
+          >
             <p className="text-[15px] font-semibold text-amber-200">
               {hinder.length === 1 ? '1 sak saknas' : `${hinder.length} saker saknas`} innan ärendet kan stängas.
             </p>

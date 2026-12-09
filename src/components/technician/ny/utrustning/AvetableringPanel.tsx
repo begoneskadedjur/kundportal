@@ -223,12 +223,13 @@ export default function AvetableringPanel({
                   </div>
                 </div>
               </div>
+              {/* Knapparna i full bredd på mobil (390 px radbröt "Hämta upp"), indragna från sm */}
               {!lasEndast && aktiv && (
-                <div className="grid grid-cols-2 gap-2 pl-[52px]">
+                <div className="grid grid-cols-2 gap-2 sm:pl-[52px]">
                   <button type="button" onClick={() => void en(r, 'missing')} disabled={arbetar != null} className={RADKNAPP}>
                     Saknas
                   </button>
-                  <button type="button" onClick={() => void en(r, 'removed')} disabled={arbetar != null} className={RADKNAPP}>
+                  <button type="button" onClick={() => void en(r, 'removed')} disabled={arbetar != null} className={`${RADKNAPP} whitespace-nowrap`}>
                     <Icon name={arbetar === r.id ? 'allman.laddar' : 'station.hamtaupp'} size={20} className={arbetar === r.id ? 'animate-spin' : ''} />
                     Hämta upp
                   </button>

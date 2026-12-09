@@ -468,13 +468,10 @@ export class ContractInvoiceGenerator {
    */
   static async planAllForCustomer(customerId: string): Promise<BillingPlan[]> {
     const contracts = await this.liveContractsForFamily(customerId)
-    const plans: BillingPlan[] = []
-    for (const contract of contracts) {
-      // Enhetsavtal faktureras på sin egen kundrad: planen (och fakturan)
-      // hör till enheten, inte till huvudkontoret.
-      plans.push(await this.planForContract(contract, { customerId: contract.customer_id ?? customerId }))
-    }
-    return plans
+    // Avtalen planeras parallellt (oberoende av varandra, samma ordning ut).
+    // Enhetsavtal faktureras på sin egen kundrad: planen (och fakturan)
+    // hör till enheten, inte till huvudkontoret.
+    return Promise.all(contracts.map((contract) => this.planForContract(contract, { customerId: contract.customer_id ?? customerId })))
   }
 
   /**
@@ -483,15 +480,19 @@ export class ContractInvoiceGenerator {
    * customer_id gav noll avtal och "Fakturorna stämmer redan med avtalen".
    */
   private static async liveContractsForFamily(customerId: string): Promise<ContractWithBilling[]> {
-    const own = await ContractService.getActiveContracts(customerId)
-    const { data: unitRows } = await supabase.from('customers').select('id').eq('parent_customer_id', customerId)
+    const [own, { data: unitRows }] = await Promise.all([
+      ContractService.getActiveContracts(customerId),
+      supabase.from('customers').select('id').eq('parent_customer_id', customerId),
+    ])
     const unitIds = (unitRows ?? []).map((u) => (u as { id: string }).id)
     if (unitIds.length === 0) return own
 
     const seen = new Set(own.map((c) => c.id))
     const all = [...own]
-    for (const unitId of unitIds) {
-      for (const c of await ContractService.getActiveContracts(unitId)) {
+    // Enheternas avtal hämtas parallellt, gås igenom i samma ordning som förut
+    const perUnit = await Promise.all(unitIds.map((unitId) => ContractService.getActiveContracts(unitId)))
+    for (const unitContracts of perUnit) {
+      for (const c of unitContracts) {
         // Synth-avtal från en enhets kundrad är inte ett eget avtal att
         // fakturera när huvudkontoret redan har riktiga avtal.
         if (isSyntheticContract(c) && own.some((o) => !isSyntheticContract(o))) continue
@@ -560,25 +561,28 @@ export class ContractInvoiceGenerator {
 
     const customerId = opts?.customerId ?? contract.customer_id
     const isSynth = isSyntheticContract(contract)
-    const paymentTermsDays = await PaymentTermsService.getDays('contract')
 
     // Synth-avtal: kundradens fält, ingen trappa, generiska rader (eller
     // importcontainerns § 4-rader via legacy-vägen).
     if (isSynth) {
+      const [paymentTermsDays, existing] = await Promise.all([PaymentTermsService.getDays('contract'), this.loadExisting(customerId, null)])
       const planned = computePlannedPeriods(contract as PlanningContract, { paymentTermsDays })
-      const existing = await this.loadExisting(customerId, null)
       const entries = this.buildDiff(planned, existing, { real: false })
       return { customerId, contractId: null, entries, summary: summarize(entries) }
     }
 
-    const sources = await this.loadContractSources(contract.id)
-    const billingCustomer = await this.loadCustomer(customerId)
+    // Oberoende läsningar parallellt (kommande fakturor i kundkortet väntar på dem)
+    const [paymentTermsDays, sources, billingCustomer, existing, consolidatedInvoices] = await Promise.all([
+      PaymentTermsService.getDays('contract'),
+      this.loadContractSources(contract.id),
+      this.loadCustomer(customerId),
+      this.loadExisting(customerId, contract.id, { kind: 'premium' }),
+      this.loadConsolidatedPeriodsForContract(customerId, contract.id),
+    ])
     const marking = sources.invoiceReference ?? billingCustomer.billing_reference ?? null
     // Nya tilläggsregler (steg 11) bara när avtalet har addon_rules = 'v2'
     const v2 = isAddonRulesV2(contract) ? await this.loadAddonV2(contract, sources, paymentTermsDays, marking) : null
     const planned = this.premiumPeriodsFor(contract, sources, paymentTermsDays, v2)
-    const existing = await this.loadExisting(customerId, contract.id, { kind: 'premium' })
-    const consolidatedInvoices = await this.loadConsolidatedPeriodsForContract(customerId, contract.id)
     // Exakt avtalsdag matchar på datumöverlapp, övriga på månad (steg 7)
     const mode = matchModeFor(contract)
 
@@ -645,6 +649,11 @@ export class ContractInvoiceGenerator {
         notes: this.buildNotes(e.planned, sources.label, sources.diaryNumber),
       }
     }
+    // Båda typernas befintliga fakturor läses parallellt
+    const [existingEquipment, existingMonthly] = await Promise.all([
+      sources.equipmentInvoiceMode === 'separate' ? this.loadExisting(customerId, contract.id, { kind: 'equipment' }) : Promise.resolve([]),
+      this.loadExisting(customerId, contract.id, { kind: 'equipment_monthly' }),
+    ])
     if (sources.equipmentInvoiceMode === 'separate') {
       const planned = computePlannedEquipmentPeriods(contract as PlanningContract, {
         paymentTermsDays,
@@ -653,15 +662,13 @@ export class ContractInvoiceGenerator {
         leadDays: DEFAULT_INVOICE_LEAD_DAYS,
         window: 'binding',
       })
-      const existing = await this.loadExisting(customerId, contract.id, { kind: 'equipment' })
-      out.push(...this.buildDiff(planned, existing, { real: true, mode }).map((e) => decorate(e, 'equipment')))
+      out.push(...this.buildDiff(planned, existingEquipment, { real: true, mode }).map((e) => decorate(e, 'equipment')))
     }
     const monthly = computePlannedMonthlyEquipmentPeriods(contract as PlanningContract, {
       paymentTermsDays,
       equipment: sources.equipment,
       window: 'binding',
     })
-    const existingMonthly = await this.loadExisting(customerId, contract.id, { kind: 'equipment_monthly' })
     if (monthly.length > 0 || existingMonthly.length > 0) {
       out.push(...this.buildDiff(monthly, existingMonthly, { real: true, mode }).map((e) => decorate(e, 'equipment_monthly')))
     }
@@ -1012,8 +1019,7 @@ export class ContractInvoiceGenerator {
     }
 
     const plans: BillingPlan[] = []
-    const paymentTermsDays = await PaymentTermsService.getDays('contract')
-    const billingCustomer = await this.loadCustomer(customerId)
+    const [paymentTermsDays, billingCustomer] = await Promise.all([PaymentTermsService.getDays('contract'), this.loadCustomer(customerId)])
 
     for (const group of groups.values()) {
       if (group.length === 1) {
@@ -1176,7 +1182,7 @@ export class ContractInvoiceGenerator {
     } catch (err) {
       console.warn('[ContractInvoiceGenerator] Antalssynk av tilläggsstationer misslyckades:', err)
     }
-    const [{ data: contract }, { data: steps }, { data: items }, { data: ledgerRows }, { data: parts }] = await Promise.all([
+    const [{ data: contract }, { data: steps }, { data: items }, { data: ledgerRows }, { data: parts }, upliftsByContract] = await Promise.all([
       supabase
         .from('contracts')
         .select(`label, contract_type, display_name, invoice_reference, diary_number, ${INDEX_CONTRACT_COLUMNS}`)
@@ -1193,6 +1199,7 @@ export class ContractInvoiceGenerator {
       supabase.rpc('contract_addon_ledger', { p_contract_id: contractId }),
       // Avtalets delar (Avtalskarta 2): en premierad per del
       supabase.from('contract_parts').select(CONTRACT_SOURCE_PART_COLUMNS).eq('contract_id', contractId),
+      loadAddonUplifts(supabase, [contractId]),
     ])
     // Prisjustering (2026-12-01): årets automatiska indexsteg räknas in i
     // minnet om det ska läggas in men inte finns än. Förhandsvisningen visar
@@ -1202,7 +1209,7 @@ export class ContractInvoiceGenerator {
     let itemRows = (items ?? []) as unknown as ContractSourceItemRow[]
     let virtualIndexStep: VirtualIndexStep | undefined
     // Avtalsdagar där tilläggen räknats upp (textraden på tilläggsfakturan)
-    const addonUplifts = [...((await loadAddonUplifts(supabase, [contractId])).get(contractId) ?? [])]
+    const addonUplifts = [...(upliftsByContract.get(contractId) ?? [])]
     const addonIndexDays = addonUpliftDays(addonUplifts)
     if (contract) {
       try {

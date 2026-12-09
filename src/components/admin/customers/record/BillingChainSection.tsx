@@ -34,6 +34,7 @@ import {
 import { isCaseCompleted } from '../../../../utils/customerRevenue'
 import type { BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
 import { useUpcomingInvoices } from './useUpcomingInvoices'
+import { Icon } from '../../../icons/Icon'
 import InvoiceSlip, { type SlipVariant } from './InvoiceSlip'
 import PlannedInvoicePreviewModal from './PlannedInvoicePreviewModal'
 import ImportedInvoicePreviewModal from './ImportedInvoicePreviewModal'
@@ -114,9 +115,11 @@ interface Props {
   cases: RecordCase[]
   /** Faktureringsunderlag — Fortnox-rader som aldrig blev invoices */
   billingItems: RecordBillingItem[]
+  /** Kommande fakturor som kundkortet redan räknar (samma plan, räknas inte två gånger) */
+  sharedUpcoming?: { upcoming: BillingPlanEntry[] | null; error: string | null }
 }
 
-export default function BillingChainSection({ root, contracts, invoices, cases, billingItems }: Props) {
+export default function BillingChainSection({ root, contracts, invoices, cases, billingItems, sharedUpcoming }: Props) {
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null)
   const [openPlanned, setOpenPlanned] = useState<BillingPlanEntry | null>(null)
   const [openImported, setOpenImported] = useState<RecordInvoice | null>(null)
@@ -196,7 +199,7 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
   // Kommande fakturor ur avtalskartans planerare (delad med Översiktens
   // tidslinje): utkast som finns, perioder som skapas, och första perioden
   // efter horisonten. Se useUpcomingInvoices.
-  const { upcoming, error: upcomingError, beyond } = useUpcomingInvoices(root.id, contracts, invoices.length)
+  const { upcoming, error: upcomingError, beyond } = useUpcomingInvoices(root.id, contracts, invoices.length, sharedUpcoming)
 
   const describePlanned = (e: BillingPlanEntry): string => {
     const kind = PLAN_KIND_LABEL[e.kind ?? 'premium'] ?? 'Årspremie'
@@ -269,7 +272,10 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
             )}
           </div>
           {upcoming === null && !upcomingError && (
-            <p className="text-xs text-slate-500 mt-2">Räknar ur avtalen …</p>
+            <p role="status" className="flex items-center gap-2 text-xs text-slate-400 mt-2">
+              <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
+              Kommande fakturor räknas fram ur avtalen
+            </p>
           )}
           {upcomingError && <p className="text-xs text-amber-300 mt-2">{upcomingError}</p>}
           {upcoming && upcoming.length === 0 && beyond.length === 0 && (

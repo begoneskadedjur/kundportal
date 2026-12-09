@@ -50,8 +50,9 @@ export function getStatusStyle(status: string, caseType?: string) {
   }
 
   if (caseType === 'decommission') {
-    if (ls.includes('avslutat')) return { bg: 'bg-fuchsia-800/25', border: 'border-l-fuchsia-700', text: 'text-fuchsia-200' }
-    return { bg: 'bg-fuchsia-500/20', border: 'border-l-fuchsia-500', text: 'text-fuchsia-200' }
+    // Rosa röd (rose): skiljer sig tydligt från Bokad (bärnsten) och Avtal (lila), klicktest två 2026-12-09
+    if (ls.includes('avslutat')) return { bg: 'bg-rose-800/25', border: 'border-l-rose-700', text: 'text-rose-200' }
+    return { bg: 'bg-rose-500/20', border: 'border-l-rose-500', text: 'text-rose-200' }
   }
 
   if (caseType === 'inspection') {
@@ -91,7 +92,7 @@ export const STATUS_LEGEND = [
   { label: 'Återbesök',  color: 'bg-blue-500' },
   { label: 'Avtal',      color: 'bg-purple-500' },
   // Avetablering: egen färg, skiljer sig från Bokad (bärnsten) och Avtal (lila)
-  { label: 'Avetablering', color: 'bg-fuchsia-500' },
+  { label: 'Avetablering', color: 'bg-rose-500' },
   { label: 'Avslutat',   color: 'bg-emerald-600' },
 ] as const
 
