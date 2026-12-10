@@ -102,6 +102,8 @@ import { useStegForArende, grannSteg, type StegId } from '../../technician/ny/st
 import { HjalpText } from '../../technician/ny/hjalp/HjalpText'
 import { kontrolleraAvslut, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../../../services/arendeAvslutService'
 import { warnIfPaymentBlocked } from '../../../utils/paymentBlockWarning';
+import { useRapportUtkast } from '../../../hooks/useRapportUtkast';
+import { UtkastNotis, StangOsparatFraga } from '../../shared/RapportUtkast';
 
 registerLocale('sv', sv) // Registrera svenskt språk för komponenten
 
@@ -472,6 +474,10 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
   // 3.56.0: osparade ändringar innan en specialrapport öppnas (fälten användaren redigerar)
   const { markeraSparat, harOsparat } = useOsparatArende(formData, OSPARAT_FALT)
   const sparatOkRef = useRef(false)
+  // 3.153.0: saneringsrapporten sparas som lokalt utkast medan den skrivs,
+  // och stängning med osparade ändringar frågar först
+  const utkast = useRapportUtkast(caseData?.id, isOpen, formData.rapport)
+  const [visaStangFraga, setVisaStangFraga] = useState(false)
 
   // Följeärende-states
   const [showFollowUpDialog, setShowFollowUpDialog] = useState(false)
@@ -977,7 +983,8 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
           markning_faktura: caseData.markning_faktura || '',
           e_post_faktura: caseData.e_post_faktura || '',
         };
-        setFormData(init);
+        // Osparat utkast av rapporten läggs tillbaka, men räknas inte som sparat
+        setFormData({ ...init, rapport: utkast.franDatabasen(init.rapport) });
         markeraSparat(init);
         setError(null);
         setTimeTrackingLoading(false);
@@ -1254,6 +1261,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
       onSuccess(updatedCaseFromDb);
       sparatOkRef.current = true;
       markeraSparat(formData);
+      utkast.sparat(formData.rapport);
 
       // ═══════════════════════════════════════════════════════════════════════════
       // BESÖKSSNAPSHOT: slutbesöket måste finnas INNAN fakturering och provision,
@@ -1732,7 +1740,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
         Radera
       </button>
       <div className="flex items-center gap-2">
-        <Button type="button" variant="secondary" size="sm" onClick={onClose} disabled={loading || timeTrackingLoading}>
+        <Button type="button" variant="secondary" size="sm" onClick={forsokStang} disabled={loading || timeTrackingLoading}>
           Avbryt
         </Button>
         <span title={saveTooltip}>
@@ -1836,6 +1844,13 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
   // Tiden räknas i bakgrunden: den startar varje gång teknikern är framme, även vid återbesök
   const startaTidVidFramme = aktivtSteg === 'framme' && showTimeTracking && !isRunning && !arKollega
   const finnsOsparat = () => harOsparat() || hasPendingImageChanges
+
+  // 3.153.0: Stäng, Avbryt och klick utanför frågar först om något är osparat.
+  // Funktionsdeklaration (hissas) eftersom footern byggs längre upp.
+  function forsokStang() {
+    if (finnsOsparat()) setVisaStangFraga(true)
+    else onClose()
+  }
 
   // Samma sparkedja som Spara ändringar, men modalen är kvar
   const sparaUtanAttStanga = async () => {
@@ -1997,7 +2012,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
         <SvgIcon name="falt.verktyg" size={24} />
       </button>
       {stegLage && (
-        <button type="button" onClick={onClose} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
+        <button type="button" onClick={forsokStang} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
           <SvgIcon name="allman.stang" size={24} />
         </button>
       )}
@@ -2201,7 +2216,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
 
   return (
     <>
-    <Modal isOpen={isOpen} onClose={onClose} title={modalTitle} subtitle={modalSubtitle || undefined} size="full" footer={stegLage ? stegFooter : footer} preventClose={true} allowBackdropClose={!loading && !timeTrackingLoading} usePortal={true} className="scroll-smooth"
+    <Modal isOpen={isOpen} onClose={forsokStang} title={modalTitle} subtitle={modalSubtitle || undefined} size="full" footer={stegLage ? stegFooter : footer} preventClose={true} allowBackdropClose={!loading && !timeTrackingLoading} usePortal={true} className="scroll-smooth"
       mobilHelskarm={nyArbetsvy}
       headerActions={nyArbetsvy ? nyttHuvud : (
         <div className="flex items-center gap-1.5">
@@ -2821,6 +2836,12 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
                   className="w-full px-3 py-1.5 bg-slate-800/50 border border-slate-600 rounded-lg text-white text-sm focus:outline-none focus:border-[#20c58f] transition-colors overflow-y-auto resize-none"
                   placeholder="Metoder, resultat, rekommendationer..."
                 />
+                {utkast.aterstalltTid && (
+                  <UtkastNotis
+                    tid={utkast.aterstalltTid}
+                    onSlang={() => setFormData(prev => ({ ...prev, rapport: utkast.slang() }))}
+                  />
+                )}
               </CaseModalSection>
             ))}
 
@@ -3102,6 +3123,17 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
           senderEmail={profile?.technicians?.email || undefined}
         />
       )}
+
+      <StangOsparatFraga
+        isOpen={visaStangFraga}
+        onAvbryt={() => setVisaStangFraga(false)}
+        onStang={() => { utkast.slang(); setVisaStangFraga(false); onClose() }}
+        onSpara={async () => {
+          const ok = await sparaUtanAttStanga()
+          if (ok) { setVisaStangFraga(false); onClose() }
+          return ok
+        }}
+      />
 
       {/* Bekräftelsedialog för radering */}
       <DeleteCaseConfirmDialog

@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.153.0',
+    date: '2026-12-10',
+    title: 'Rapporttexten försvinner inte när ärendet stängs',
+    items: [
+      { kind: 'nyhet', text: 'Det du skriver i saneringsrapporten, arbetsrapporten eller egenkontrollens notering sparas i webbläsaren medan du skriver. Stängs ärendet, fliken eller telefonen innan du sparat ligger texten kvar nästa gång du öppnar ärendet på samma enhet, med en rad om att den är osparad och ett val att slänga den.' },
+      { kind: 'andring', text: 'Stänger du ett ärende med osparade ändringar, med Stäng, Avbryt eller ett klick utanför rutan, frågar portalen först om du vill spara, stänga utan att spara eller gå tillbaka.' },
+    ],
+  },
+  {
     version: '3.152.1',
     date: '2026-12-09',
     title: 'Rättningar efter andra klicktestet av avetableringen',

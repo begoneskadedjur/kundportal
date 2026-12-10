@@ -106,6 +106,8 @@ interface EditContractCaseModalProps {
 
 import { CaseNumberService } from '../../services/caseNumberService'
 import { warnIfPaymentBlocked } from '../../utils/paymentBlockWarning'
+import { useRapportUtkast } from '../../hooks/useRapportUtkast'
+import { UtkastNotis, StangOsparatFraga } from '../shared/RapportUtkast'
 
 /** Fält som användaren redigerar och som räknas som osparade ändringar (3.56.0) */
 const OSPARAT_FALT = [
@@ -226,6 +228,10 @@ export default function EditContractCaseModal({
   // 3.56.0: osparade ändringar innan en specialrapport öppnas (fälten användaren redigerar)
   const { markeraSparat, harOsparat } = useOsparatArende(formData, OSPARAT_FALT)
   const sparatOkRef = useRef(false)
+  // 3.153.0: arbetsrapporten sparas som lokalt utkast medan den skrivs,
+  // och stängning med osparade ändringar frågar först
+  const utkast = useRapportUtkast(caseData?.id, isOpen && !isCustomerView, formData.work_report)
+  const [visaStangFraga, setVisaStangFraga] = useState(false)
   const imageGalleryRef = useRef<CaseImageGalleryRef>(null)
 
   // Radering state
@@ -535,9 +541,10 @@ export default function EditContractCaseModal({
         // 🧾 Märkning faktura
         invoice_marking: caseData.invoice_marking || '',
       }
-      setFormData(init)
+      // Osparat utkast av rapporten läggs tillbaka, men räknas inte som sparat
+      setFormData({ ...init, work_report: utkast.franDatabasen(init.work_report) })
       markeraSparat(init)
-      
+
       // Check if timer was running
       if (caseData.work_started_at) {
         setIsTimerRunning(true)
@@ -643,6 +650,7 @@ export default function EditContractCaseModal({
 
       if (data) {
         setLocalCaseData(data)
+        const utkastText = utkast.franDatabasen(data.work_report)
         setFormData(prev => {
           const next = {
           ...prev,
@@ -674,7 +682,8 @@ export default function EditContractCaseModal({
           }
           // Det hämtade är det som ligger sparat
           markeraSparat(next)
-          return next
+          // Ett osparat utkast av rapporten (även text som skrivs just nu) skrivs inte över
+          return data.work_report == null && utkastText === '' ? next : { ...next, work_report: utkastText }
         })
         return data
       }
@@ -1556,6 +1565,7 @@ export default function EditContractCaseModal({
       setTimeout(() => setShowSaveSuccess(false), 2000)
       sparatOkRef.current = true
       markeraSparat(formData)
+      utkast.sparat(formData.work_report)
       // Refresha data istället för att stänga - tekniker kan nu boka återbesök direkt
       const refreshed = await refreshCaseData()
       // Skicka ny data till parent så att useEffect inte återställer formData med gammal data
@@ -2038,7 +2048,7 @@ export default function EditContractCaseModal({
         )}
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2">
-        <Button onClick={handleClose} variant="secondary" size="sm">
+        <Button onClick={forsokStang} variant="secondary" size="sm">
           Stäng
         </Button>
         {isEstablishment && profile?.role === 'technician' && (
@@ -2137,6 +2147,13 @@ export default function EditContractCaseModal({
     }
   }
 
+  // 3.153.0: Stäng och klick utanför frågar först om något är osparat.
+  // Funktionsdeklaration (hissas) eftersom footern byggs längre upp.
+  function forsokStang() {
+    if (!isCustomerView && (harOsparat() || hasPendingImageChanges)) setVisaStangFraga(true)
+    else void handleClose()
+  }
+
   const sparaUtanAttStanga = async () => {
     await handleSubmit()
     return sparatOkRef.current
@@ -2223,7 +2240,7 @@ export default function EditContractCaseModal({
         <SvgIcon name="falt.verktyg" size={24} />
       </button>
       {stegLage && (
-        <button type="button" onClick={handleClose} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
+        <button type="button" onClick={forsokStang} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
           <SvgIcon name="allman.stang" size={24} />
         </button>
       )}
@@ -2481,7 +2498,7 @@ export default function EditContractCaseModal({
   return (
     <Modal
       isOpen={isOpen}
-      onClose={handleClose}
+      onClose={forsokStang}
       title={modalTitle}
       subtitle={modalSubtitle}
       size="full"
@@ -3048,6 +3065,12 @@ export default function EditContractCaseModal({
               className="w-full px-3 py-1.5 bg-slate-800/50 border border-slate-700 rounded-lg text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#20c58f]"
               disabled={isCustomerView}
             />
+            )}
+            {utkast.aterstalltTid && !isCustomerView && (
+              <UtkastNotis
+                tid={utkast.aterstalltTid}
+                onSlang={() => setFormData(prev => ({ ...prev, work_report: utkast.slang() }))}
+              />
             )}
           </CaseModalSection>
           ))}
@@ -3938,6 +3961,17 @@ export default function EditContractCaseModal({
           onClose={() => setShowVisitHistoryPanel(false)}
         />
       )}
+
+      <StangOsparatFraga
+        isOpen={visaStangFraga}
+        onAvbryt={() => setVisaStangFraga(false)}
+        onStang={() => { utkast.slang(); setVisaStangFraga(false); void handleClose() }}
+        onSpara={async () => {
+          const ok = await sparaUtanAttStanga()
+          if (ok) { setVisaStangFraga(false); await handleClose() }
+          return ok
+        }}
+      />
 
       {/* Bekräftelsedialog för radering */}
       {!isCustomerView && (

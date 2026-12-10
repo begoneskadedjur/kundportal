@@ -46,6 +46,8 @@ import { KlartSteg } from '../technician/ny/steg/KlartSteg'
 import { useStegForArende, grannSteg, type StegId } from '../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../technician/ny/hjalp/HjalpText'
 import { kontrolleraAvslut, type AvslutsHinder } from '../../services/arendeAvslutService'
+import { useRapportUtkast } from '../../hooks/useRapportUtkast'
+import { UtkastNotis, StangOsparatFraga } from '../shared/RapportUtkast'
 
 registerLocale('sv', sv)
 
@@ -132,6 +134,10 @@ export default function EgenkontrollCaseModal({
   // Stationsgranskningen sparas direkt och räknas inte.
   const { markeraSparat, harOsparat } = useOsparatArende(formData, OSPARAT_FALT)
   const sparatOkRef = useRef(false)
+  // 3.153.0: noteringen sparas som lokalt utkast medan den skrivs,
+  // och stängning med osparade ändringar frågar först
+  const utkast = useRapportUtkast(caseData?.id, isOpen, formData.work_report)
+  const [visaStangFraga, setVisaStangFraga] = useState(false)
 
   const [technicians, setTechnicians] = useState<any[]>([])
 
@@ -249,7 +255,8 @@ export default function EgenkontrollCaseModal({
         secondary_technician_name: caseData.secondary_technician_name || '',
         work_report: caseData.work_report || '',
       }
-      setFormData(init)
+      // Osparat utkast av noteringen läggs tillbaka, men räknas inte som sparat
+      setFormData({ ...init, work_report: utkast.franDatabasen(init.work_report) })
       markeraSparat(init)
 
       if (caseData.customer_id) {
@@ -387,6 +394,7 @@ export default function EgenkontrollCaseModal({
       sparatOkRef.current = true
       sparadStatusRef.current = formData.status
       markeraSparat(formData)
+      utkast.sparat(formData.work_report)
       if (stang) {
         onSuccess?.()
         onClose()
@@ -620,6 +628,12 @@ export default function EgenkontrollCaseModal({
     return sparatOkRef.current
   }
 
+  // 3.153.0: Stäng och klick utanför frågar först om något är osparat
+  function forsokStang() {
+    if (harOsparat()) setVisaStangFraga(true)
+    else handleClose()
+  }
+
   // Vidare: sparar med den vanliga sparningen om något är ändrat och går till nästa steg.
   // Stationsgranskningen sparas direkt och behöver inget.
   const gaVidare = async () => {
@@ -703,7 +717,7 @@ export default function EgenkontrollCaseModal({
         <SvgIcon name="falt.verktyg" size={24} />
       </button>
       {stegLage && (
-        <button type="button" onClick={handleClose} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
+        <button type="button" onClick={forsokStang} aria-label="Stäng ärendet" title="Stäng" className={ikonKnapp}>
           <SvgIcon name="allman.stang" size={24} />
         </button>
       )}
@@ -813,7 +827,7 @@ export default function EgenkontrollCaseModal({
         </button>
       )}
       <div className="ml-auto flex items-center gap-2">
-        <Button onClick={handleClose} variant="secondary" size="sm">Stäng</Button>
+        <Button onClick={forsokStang} variant="secondary" size="sm">Stäng</Button>
         <Button onClick={handleSubmit} size="sm" loading={loading}>
           <Save className="w-4 h-4 mr-1" />Spara
         </Button>
@@ -825,7 +839,7 @@ export default function EgenkontrollCaseModal({
     <>
       <Modal
         isOpen={isOpen}
-        onClose={handleClose}
+        onClose={forsokStang}
         title={modalTitle}
         size="xl"
         footer={stegLage ? stegFooter : modalFooter}
@@ -1480,6 +1494,12 @@ export default function EgenkontrollCaseModal({
                 placeholder="Sammanfattning av egenkontrollbesöket..."
                 className="w-full bg-slate-800 border border-slate-600 rounded-lg px-3 py-1.5 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-1 focus:ring-[#20c58f] resize-none"
               />
+              {utkast.aterstalltTid && (
+                <UtkastNotis
+                  tid={utkast.aterstalltTid}
+                  onSlang={() => setFormData(prev => ({ ...prev, work_report: utkast.slang() }))}
+                />
+              )}
             </div>
             ))}
 
@@ -1566,6 +1586,7 @@ export default function EgenkontrollCaseModal({
               }
               setFormData(prev => ({ ...prev, ...uppdaterat }))
               markeraSparat(uppdaterat)
+              utkast.sparat(uppdaterat.work_report)
               sparadStatusRef.current = uppdaterat.status
               setShowActionDialog(false)
               meddelaSparat()
@@ -1594,6 +1615,17 @@ export default function EgenkontrollCaseModal({
           onClose={() => setLightbox(null)}
         />
       )}
+
+      <StangOsparatFraga
+        isOpen={visaStangFraga}
+        onAvbryt={() => setVisaStangFraga(false)}
+        onStang={() => { utkast.slang(); setVisaStangFraga(false); handleClose() }}
+        onSpara={async () => {
+          const ok = await sparaUtanAttStanga()
+          if (ok) { setVisaStangFraga(false); handleClose() }
+          return ok
+        }}
+      />
 
       {/* Radera */}
       {showDeleteDialog && (
