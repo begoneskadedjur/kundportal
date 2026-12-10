@@ -3,6 +3,7 @@
 // och frågan som visas när en ärendemodal stängs med osparade ändringar.
 
 import { useState } from 'react'
+import { createPortal } from 'react-dom'
 import { Loader2 } from 'lucide-react'
 import Modal from '../ui/Modal'
 import Button from '../ui/Button'
@@ -56,13 +57,16 @@ export function StangOsparatFraga({ isOpen, onAvbryt, onStang, onSpara }: StangF
       setSparar(false)
     }
   }
-  return (
+  if (!isOpen) return null
+  // Egen portal i stället för usePortal, som ger modalen en minsta höjd på 600 px.
+  // zIndex över ärendemodalen (9999).
+  return createPortal(
     <Modal
       isOpen={isOpen}
       onClose={sparar ? () => {} : onAvbryt}
       title="Osparade ändringar"
       size="sm"
-      usePortal={true}
+      zIndex={10000}
       footer={
         <div className="flex flex-wrap justify-end gap-2 px-4 py-2.5">
           <Button variant="secondary" size="sm" onClick={onAvbryt} disabled={sparar}>Avbryt</Button>
@@ -77,6 +81,7 @@ export function StangOsparatFraga({ isOpen, onAvbryt, onStang, onSpara }: StangF
       <div className="p-4">
         <p className="text-sm text-slate-300">Ärendet har ändringar som inte är sparade. Vill du spara innan du stänger?</p>
       </div>
-    </Modal>
+    </Modal>,
+    document.body,
   )
 }
