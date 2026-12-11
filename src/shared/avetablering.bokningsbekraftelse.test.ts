@@ -5,8 +5,9 @@
 //  2. den enda vägen som skickar kundens bokningsbekräftelse (SMS-mallarna
 //     booking_first_time och booking_timespan via /api/send-sms) är Nytt
 //     ärende i CreateCaseModal, där avetablering inte går att välja
-//  3. flytt av ärendet (koordinatorns schema och ärendemodalen) skickar inget
-//     till kunden
+//  3. flytt av ärendet skickar ingen bokningsbekräftelse. Koordinatorns schema
+//     skickar inget alls; ärendemodalen erbjuder sedan 2026-12-11 ett
+//     ombokningsSMS (mallen rescheduled) som bara går ut om någon väljer Ja
 // Databasens triggers på cases och station_inspection_sessions köar bara
 // teknikerns aviseringar (technician_booking_notifications), aldrig kundens.
 // Kontrollerat i produktion 2026-12-09: inga triggers anropar net.http eller
@@ -39,13 +40,30 @@ describe('ingen bokningsbekräftelse för avetableringen', () => {
   })
 
   it('bara Nytt ärende skickar kundens bokningsbekräftelse, och där finns inte avetablering', () => {
-    const alla = [...filer('src'), ...filer('api')]
-    const skickar = alla.filter((f) => {
-      const s = read(f)
-      return s.includes('/api/send-sms') || /booking_(first_time|timespan)'/.test(s.replace(/placeholder="[^"]*"/g, ''))
-    })
-    expect(skickar).toEqual(['src/components/admin/coordinator/CreateCaseModal.tsx'])
+    // api/send-sms.ts skickar bara den mall anroparen anger
+    const alla = [...filer('src'), ...filer('api')].filter((f) => f !== 'api/send-sms.ts')
+    const bekraftelse = alla.filter((f) =>
+      /booking_(first_time|timespan)'/.test(read(f).replace(/placeholder="[^"]*"/g, ''))
+    )
+    expect(bekraftelse).toEqual(['src/components/admin/coordinator/CreateCaseModal.tsx'])
     expect(read('src/components/admin/coordinator/CreateCaseModal.tsx')).not.toMatch(/decommission|DECOMMISSION|Avetablering/)
+  })
+
+  it('övriga SMS (återbesök, ombokning) går bara via SmsUtskickVal, aldrig med bokningsmallarna', () => {
+    // Ombokning och återbesök (2026-12-11) är ett aktivt val med förval Nej,
+    // beslutat av Christian, och gäller även avtalsärenden.
+    const alla = [...filer('src'), ...filer('api')].filter((f) => f !== 'api/send-sms.ts')
+    const anropar = alla.filter((f) => read(f).includes('/api/send-sms')).sort()
+    // Alla SMS går via SmsUtskickVal (ärendeläget). Bokningsmallarna används
+    // bara av CreateCaseModal, när ett nytt ärende bokas.
+    expect(anropar).toEqual(['src/components/shared/SmsUtskickVal.tsx'])
+    expect(read('src/components/shared/SmsUtskickVal.tsx')).not.toMatch(/booking_(first_time|timespan)/)
+    const bokningsmallar = alla.filter((f) => /booking_(first_time|timespan)/.test(read(f)) && !f.endsWith('.test.ts')).sort()
+    expect(bokningsmallar.filter((f) => !f.includes('settings/'))).toEqual(['src/components/admin/coordinator/CreateCaseModal.tsx'])
+  })
+
+  it('avetablering får inget SMS-val när tiden ändras', () => {
+    expect(read('src/components/coordinator/EditContractCaseModal.tsx')).toMatch(/!isDecommissionCase && tidenArAndrad\(/)
   })
 
   it('flytt i schemat och i ärendemodalen skickar inget till kunden', () => {

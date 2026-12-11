@@ -110,7 +110,9 @@
     "src/shared/contractDraftSync.ts",
     "src/shared/contractDraftSyncRunner.ts",
     // Aviseringsmejlet före prisjusteringen (api/cron/contract-index-notice)
-    "src/shared/contractIndexNotice.ts"
+    "src/shared/contractIndexNotice.ts",
+    // Kund-SMS: datum, tidpunkt och mallfyllning (api/send-sms, ombokning/återbesök)
+    "src/shared/smsText.ts"
 
     // OBS: vite.config.ts kan inte typkollas här — Vite är ESM-only och detta
     // projekt använder NodeNext utan "type": "module" i package.json.

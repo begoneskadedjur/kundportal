@@ -104,6 +104,7 @@ import { kontrolleraAvslut, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../..
 import { warnIfPaymentBlocked } from '../../../utils/paymentBlockWarning';
 import { useRapportUtkast } from '../../../hooks/useRapportUtkast';
 import { UtkastNotis, StangOsparatFraga } from '../../shared/RapportUtkast';
+import { SmsUtskickVal, skickaArendeSms, tidenArAndrad, type SmsVal } from '../../shared/SmsUtskickVal';
 
 registerLocale('sv', sv) // Registrera svenskt språk för komponenten
 
@@ -469,6 +470,14 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
   const [rotRutFastighetError, setRotRutFastighetError] = useState(false)
   const [currentCase, setCurrentCase] = useState<TechnicianCase | null>(null)
   const [formData, setFormData] = useState<Partial<TechnicianCase>>({})
+  // SMS vid ombokning: valet visas bara när tiden skiljer sig från den sparade
+  // (privat/företag). Förvalt Nej, och tillbaka till Nej när tiden ändras tillbaka.
+  const [smsVal, setSmsVal] = useState<SmsVal>('nej')
+  const tidAndrad = (currentCase?.case_type === 'private' || currentCase?.case_type === 'business')
+    && tidenArAndrad(currentCase?.start_date, currentCase?.due_date, formData.start_date, formData.due_date)
+  useEffect(() => {
+    if (!tidAndrad) setSmsVal('nej')
+  }, [tidAndrad])
   const [imageRefreshTrigger, setImageRefreshTrigger] = useState(0)
   const [hasPendingImageChanges, setHasPendingImageChanges] = useState(false)
   // 3.56.0: osparade ändringar innan en specialrapport öppnas (fälten användaren redigerar)
@@ -1248,6 +1257,18 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
       if (updateError) throw updateError;
       
       const updatedCaseFromDb = data as TechnicianCase;
+
+      // SMS vid ombokning, först när den nya tiden är sparad. Väntas inte in:
+      // ett misslyckat SMS visas som egen toast och stoppar inte resten.
+      if (tidAndrad && smsVal !== 'nej' && (tableName === 'private_cases' || tableName === 'business_cases')) {
+        void skickaArendeSms({
+          caseId: currentCase.id,
+          caseKalla: tableName,
+          templateSlug: 'rescheduled',
+          tidslage: smsVal,
+        });
+        setSmsVal('nej');
+      }
 
       // Spara bildändringar om det finns några
       if (imageGalleryRef.current?.hasPendingChanges()) {
@@ -2721,6 +2742,26 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
                           />
                       </div>
                   </div>
+                  {tidAndrad && (
+                    <div className="mt-3 p-3 bg-slate-800/20 border border-slate-700/50 rounded-xl">
+                      <SmsUtskickVal
+                        rubrik="Tiden är ändrad. Skicka SMS till kunden?"
+                        fotnot="Skickas när du trycker Spara ändringar."
+                        val={smsVal}
+                        onChange={setSmsVal}
+                        caseId={currentCase.id}
+                        caseKalla={currentCase.case_type === 'private' ? 'private_cases' : 'business_cases'}
+                        templateSlug="rescheduled"
+                        start={formData.start_date}
+                        slut={formData.due_date}
+                        kontaktnamn={formData.kontaktperson}
+                        telefon={formData.telefon_kontaktperson}
+                        tekniker={formData.primary_assignee_name}
+                        namn={`ombokning-sms-${currentCase.id}`}
+                        disabled={loading}
+                      />
+                    </div>
+                  )}
               </CaseModalSection>
             ))}
 

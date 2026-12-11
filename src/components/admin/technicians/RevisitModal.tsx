@@ -14,7 +14,8 @@ import {
   AlertCircle,
   Loader2,
   Receipt,
-  PenLine
+  PenLine,
+  MessageSquare
 } from 'lucide-react'
 import DatePicker from 'react-datepicker'
 import { registerLocale } from 'react-datepicker'
@@ -33,6 +34,7 @@ import { VisitService } from '../../../services/visitService'
 import toast from 'react-hot-toast'
 import { warnIfPaymentBlocked } from '../../../utils/paymentBlockWarning'
 import { kundprisFaktor, kundprisEtikett, formateraKundpris } from '../../../utils/kundprisVisning'
+import { SmsUtskickVal, skickaArendeSms, type SmsVal } from '../../shared/SmsUtskickVal'
 import "react-datepicker/dist/react-datepicker.css"
 
 registerLocale('sv', sv)
@@ -131,6 +133,9 @@ export default function RevisitModal({ caseData, onSuccess, onClose }: RevisitMo
 
   // Anteckning
   const [revisitNote, setRevisitNote] = useState('')
+
+  // SMS till kunden (förvalt Nej)
+  const [smsVal, setSmsVal] = useState<SmsVal>('nej')
 
   // Delfaktura
   const [createPartialInvoice, setCreatePartialInvoice] = useState(false)
@@ -287,15 +292,18 @@ export default function RevisitModal({ caseData, onSuccess, onClose }: RevisitMo
         toast.error('Besökshistoriken kunde inte sparas. Bokningen fortsätter, men kontakta admin.', { duration: 10000 })
       }
 
-      // 1b. Uppdatera ärendet med nya tider och status
-      const { data: updatedCase, error } = await supabase
-        .from(tableName)
-        .update({ start_date: newStartDate, due_date: newDueDate, status: 'Återbesök' })
-        .eq('id', caseData.id)
-        .select()
-        .single()
+      // 1b. Uppdatera ärendet med nya tider och status. RPC:n markerar
+      // uppdateringen som återbesök, så att historiken i Kommunikation skriver
+      // "Återbesök bokat av" även när ärendet redan har status Återbesök.
+      const { data: updatedRow, error } = await supabase.rpc('boka_aterbesok_tid', {
+        p_tabell: tableName,
+        p_id: caseData.id,
+        p_start: newStartDate,
+        p_slut: newDueDate,
+      })
 
       if (error) throw error
+      const updatedCase = (updatedRow ?? {}) as Partial<TechnicianCase>
 
       // 2. Delfaktura om ikryssad
       let partialInvoiceNumber: string | null = null
@@ -401,6 +409,16 @@ export default function RevisitModal({ caseData, onSuccess, onClose }: RevisitMo
           new_value: JSON.stringify({ start_date: newStartDate, due_date: newDueDate, note: revisitNote }),
         })
       if (logError) console.error('[RevisitModal] Failed to log revisit:', logError)
+
+      // 4. SMS till kunden, först när återbesöket är sparat
+      if (smsVal !== 'nej') {
+        await skickaArendeSms({
+          caseId: caseData.id,
+          caseKalla: tableName,
+          templateSlug: 'revisit_booked',
+          tidslage: smsVal,
+        })
+      }
 
       if (partialInvoiceNumber) {
         toast.success(`Återbesök bokat och delfaktura ${partialInvoiceNumber} skapad!`)
@@ -740,6 +758,32 @@ export default function RevisitModal({ caseData, onSuccess, onClose }: RevisitMo
                   )}
                 </div>
               )}
+
+              {/* Utskick */}
+              <div className="bg-slate-800/50 border border-slate-700/50 rounded-lg p-3 space-y-2">
+                <h4 className="text-sm font-semibold text-white flex items-center gap-1.5">
+                  <MessageSquare className="w-4 h-4 text-[#20c58f]" />
+                  Utskick
+                </h4>
+                <SmsUtskickVal
+                  rubrik="Skicka SMS till kunden?"
+                  fotnot="Skickas när du trycker Boka återbesök."
+                  val={smsVal}
+                  onChange={setSmsVal}
+                  caseId={caseData.id}
+                  caseKalla={caseData.case_type === 'private' ? 'private_cases' : caseData.case_type === 'business' ? 'business_cases' : 'cases'}
+                  templateSlug="revisit_booked"
+                  start={selectedSuggestion?.start_time ?? null}
+                  slut={selectedSuggestion?.end_time ?? null}
+                  kontaktnamn={caseData.kontaktperson ?? (caseData as { contact_person?: string | null }).contact_person ?? ''}
+                  telefon={caseData.telefon_kontaktperson || (caseData as { contact_phone?: string | null }).contact_phone || ''}
+                  namn="revisit-sms"
+                  disabled={loading}
+                />
+                {smsVal !== 'nej' && !selectedSuggestion && (
+                  <p className="text-xs text-slate-500">Välj en tid för att se meddelandet.</p>
+                )}
+              </div>
             </div>
           )}
 

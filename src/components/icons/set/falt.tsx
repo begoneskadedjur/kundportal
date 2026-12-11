@@ -103,6 +103,15 @@ export const faltIcons = {
       <path d="M19 3.5v6M16 6.5h6" />
     </>
   ),
+  // Etablering från teknikern: en station på plats, en streckad som tillkommer, plus
+  'falt.etablering': (
+    <>
+      <rect x="2.8" y="11" width="7.5" height="6.5" rx="1.3" />
+      <circle cx="6.5" cy="14.2" r="1.3" />
+      <rect x="13.7" y="11" width="7.5" height="6.5" rx="1.3" strokeDasharray="2.2 1.6" />
+      <path d="M17.5 3.5v4.5M15.2 5.8h4.6" />
+    </>
+  ),
   // Portkod, nyckel
   'falt.portkod': (
     <>

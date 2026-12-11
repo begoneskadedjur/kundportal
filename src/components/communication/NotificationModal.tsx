@@ -3,7 +3,7 @@
 
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { arDokumentPaminnelse, dokumentPaminnelseLank } from '../../shared/dokumentNotis';
-import { bokningsLank } from '../../shared/bokningNotis';
+import { bokningsLank, etableringsLank } from '../../shared/bokningNotis';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks/useNotifications';
 import { Notification } from '../../types/communication';
@@ -140,6 +140,11 @@ export default function NotificationModal({
       // Bokning: teknikerns schema, med ärendet öppet när notisen gäller ett ärende
       if (notification.type?.startsWith('booking_')) {
         navigate(bokningsLank(notification));
+        return;
+      }
+      // Ny etablering från en tekniker: koordinatorns ärendelista med ärendet öppet
+      if (notification.type === 'establishment_created') {
+        navigate(etableringsLank(notification));
         return;
       }
       // Webbförfrågan (Leads (Webb)): sidan med förfrågan öppen

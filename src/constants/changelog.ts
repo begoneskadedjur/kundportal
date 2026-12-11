@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.155.0',
+    date: '2026-12-11',
+    title: 'Etablering från teknikern och SMS vid återbesök och ombokning',
+    items: [
+      { kind: 'nyhet', text: 'Tekniker kan skapa en etablering själva under Skapa, till exempel när en kontroll visar att kunden behöver fler stationer. Du står alltid som ansvarig och kan lägga till kollegor. Ärendet blir Bokad direkt och koordinatorn får en notis.' },
+      { kind: 'nyhet', text: 'När du bokar ett återbesök kan du skicka ett SMS till kunden med tiden, som första klockslaget eller som tidsspann. Du ser meddelandet innan det skickas.' },
+      { kind: 'nyhet', text: 'Ändrar du Starttid och Sluttid i ett ärende kan du direkt under fälten välja att skicka ett SMS om den nya tiden. Det skickas när du trycker Spara ändringar.' },
+      { kind: 'nyhet', text: 'Varje ombokning och varje skickat SMS sparas i ärendets Kommunikation, med vem som flyttade, från vilken tid till vilken och hela SMS-texten.' },
+      { kind: 'andring', text: 'Bokningsbekräftelsen på SMS har ny text med veckodag, ärendenummer och telefonnummer till oss, och utan adress.' },
+    ],
+  },
+  {
     version: '3.154.0',
     date: '2026-12-11',
     title: 'Notiser: välj själv vad du vill ha som e-post',

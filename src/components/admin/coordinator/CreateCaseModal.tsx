@@ -19,6 +19,7 @@ import CaseImageSelector, { SelectedImage, uploadSelectedImages } from '../../sh
 import { CaseImageService, CaseImageWithUrl } from '../../../services/caseImageService';
 import { BookingSuggestionList, SingleSuggestion } from '../../shared/BookingSuggestionCard';
 import { CaseNumberService } from '../../../services/caseNumberService';
+import { skapaEtablering } from '../../../services/etableringService';
 import { CustomerGroupService } from '../../../services/customerGroupService';
 import type { CustomerGroup } from '../../../types/customerGroups';
 import { resolveContractCandidates } from '../../../services/contractResolver';
@@ -28,6 +29,7 @@ import { resolveSiteContact } from '../../../utils/multisiteHelpers';
 import { ContractPartsService } from '../../../services/contractPartsService';
 import { ContractCoverageService } from '../../../services/contractCoverageService';
 import type { ContractPart } from '../../../types/contractParts';
+import { skickaArendeSms } from '../../shared/SmsUtskickVal';
 
 import Modal from '../../ui/Modal';
 import Button from '../../ui/Button';
@@ -1400,36 +1402,33 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
           : customer;
         const customerName = customerForTitle?.company_name || 'Okänd kund';
 
-        const { data: createdEstablishment, error } = await supabase.from('cases').insert([{
-          customer_id: actualCustomerId!,
-          contract_id: persistedContractId ?? null,
-          ...partFieldsFor(actualCustomerId),
-          site_id: customer?.is_multisite ? selectedSiteId : null,
-          title: caseNumber,
+        // Samma insert som teknikerns Etablering (etableringService.skapaEtablering)
+        const arendeMarkning = formData as { work_order_number?: string | null; work_object?: string | null; room_number?: string | null };
+        const createdEstablishment = await skapaEtablering({
+          caseNumber,
+          customerId: actualCustomerId!,
+          siteId: customer?.is_multisite ? selectedSiteId : null,
+          contractId: persistedContractId ?? null,
+          contractPartId: (partFieldsFor(actualCustomerId) as { contract_part_id?: string }).contract_part_id ?? null,
           description: formData.description || null,
-          status: 'Bokad',
-          service_type: 'establishment' as const,
-          scheduled_start: formData.start_date,
-          scheduled_end: formData.due_date,
-          primary_technician_id: formData.primary_assignee_id || null,
-          primary_technician_name: assigneeFields.primary_assignee_name,
-          secondary_technician_id: formData.secondary_assignee_id || null,
-          tertiary_technician_id: formData.tertiary_assignee_id || null,
-          contact_person: formData.kontaktperson || contactFallback?.contact_person || null,
-          contact_email: formData.e_post_kontaktperson || contactFallback?.contact_email || null,
-          contact_phone: formData.telefon_kontaktperson || contactFallback?.contact_phone || null,
-          address: formData.adress ? { formatted_address: formData.adress } : null,
-          case_number: caseNumber,
-          service_id: serviceId || null,
-          send_booking_confirmation: formData.skicka_bokningsbekraftelse === 'Ja',
-          invoice_marking: formData.markning_faktura?.trim() || null,
-          // Ärendemärkning — etableringar omfattas nu av samma krav som avtalsärenden
-          work_order_number: (formData as any).work_order_number?.trim() || null,
-          work_object: (formData as any).work_object?.trim() || null,
-          room_number: (formData as any).room_number?.trim() || null,
-        }]).select('id').single();
-        if (error) throw error;
-        avtalslageCaseId = createdEstablishment?.id ?? null;
+          scheduledStart: formData.start_date as string,
+          scheduledEnd: formData.due_date as string,
+          primaryTechnicianId: formData.primary_assignee_id || null,
+          primaryTechnicianName: assigneeFields.primary_assignee_name,
+          secondaryTechnicianId: formData.secondary_assignee_id || null,
+          tertiaryTechnicianId: formData.tertiary_assignee_id || null,
+          contactPerson: formData.kontaktperson || contactFallback?.contact_person || null,
+          contactEmail: formData.e_post_kontaktperson || contactFallback?.contact_email || null,
+          contactPhone: formData.telefon_kontaktperson || contactFallback?.contact_phone || null,
+          address: formData.adress || null,
+          serviceId: serviceId || null,
+          sendBookingConfirmation: formData.skicka_bokningsbekraftelse === 'Ja',
+          invoiceMarking: formData.markning_faktura?.trim() || null,
+          workOrderNumber: arendeMarkning.work_order_number?.trim() || null,
+          workObject: arendeMarkning.work_object?.trim() || null,
+          roomNumber: arendeMarkning.room_number?.trim() || null,
+        });
+        avtalslageCaseId = createdEstablishment.id;
 
         // Inga fakturarader kopieras från avtalet (beslut 2026-09-04). En
         // etablering är en del av avtalet och premien styrs av avtalskartan;
@@ -1737,53 +1736,17 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         }
       }
 
-      // Skicka SMS bokningsbekräftelse om valt
-      if (formData.skicka_bokningsbekraftelse && formData.skicka_bokningsbekraftelse !== 'Nej') {
-        const phoneNumber = formData.telefon_kontaktperson || contactFallback?.contact_phone
-        if (phoneNumber) {
-          const templateSlug = formData.skicka_bokningsbekraftelse.includes('Tidsspann')
-            ? 'booking_timespan'
-            : 'booking_first_time'
-
-          const startDate = formData.start_date ? new Date(formData.start_date) : null
-          const endDate = formData.due_date ? new Date(formData.due_date) : null
-          const primaryTech = technicians.find(t => t.id === formData.primary_assignee_id)
-
-          const fullName = formData.kontaktperson || contactFallback?.contact_person || customer?.company_name || ''
-          const nameParts = fullName.trim().split(/\s+/)
-
-          const variables: Record<string, string> = {
-            kundnamn: fullName,
-            fornamn: nameParts[0] || '',
-            efternamn: nameParts.slice(1).join(' ') || '',
-            adress: formData.adress || '',
-            skadedjur: selectedService?.name || formData.skadedjur || '',
-            tekniker: primaryTech?.name || '',
-          }
-          if (startDate) {
-            variables.datum = startDate.toLocaleDateString('sv-SE', { day: 'numeric', month: 'long' })
-            variables.tid = startDate.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-            variables.starttid = startDate.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-          }
-          if (endDate) {
-            variables.sluttid = endDate.toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit' })
-          }
-
-          try {
-            const smsRes = await fetch('/api/send-sms', {
-              method: 'POST',
-              headers: await getAuthHeaders(),
-              body: JSON.stringify({ to: phoneNumber, templateSlug, variables })
-            })
-            if (smsRes.ok) {
-              toast.success('Bokningsbekräftelse skickad via SMS')
-            } else {
-              toast.error('Kunde inte skicka SMS-bekräftelse')
-            }
-          } catch {
-            toast.error('Kunde inte skicka SMS-bekräftelse')
-          }
-        }
+      // Skicka SMS bokningsbekräftelse om valt. Ärendeläget: servern hämtar
+      // nummer, namn, tekniker och tid från det sparade ärendet, bygger texten
+      // (veckodag, tidpunkt, ärendenummer) och skriver raden i Kommunikation.
+      if (formData.skicka_bokningsbekraftelse && formData.skicka_bokningsbekraftelse !== 'Nej' && finalCaseId) {
+        const tidsspann = formData.skicka_bokningsbekraftelse.includes('Tidsspann')
+        await skickaArendeSms({
+          caseId: finalCaseId,
+          caseKalla: finalCaseType === 'contract' ? 'cases' : finalCaseType === 'business' ? 'business_cases' : 'private_cases',
+          templateSlug: tidsspann ? 'booking_timespan' : 'booking_first_time',
+          tidslage: tidsspann ? 'tidsspann' : 'klockslag',
+        })
       }
 
       setSubmitted(true);

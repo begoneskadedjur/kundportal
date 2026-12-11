@@ -5,6 +5,14 @@ import { useCallback, useEffect, useState } from 'react'
 import { useAuth } from '../contexts/AuthContext'
 import { hamtaAllaArenden, hamtaBesok, type DagBesok } from '../services/teknikerDagService'
 
+/** Händelsen som får Idag, Schema och Mina ärenden att hämta om (t.ex. efter en ny etablering) */
+const ANDRAT = 'begone:tekniker-arenden-andrade'
+
+/** Säg till att teknikerns ärenden har ändrats, så att öppna vyer hämtar om */
+export function meddelaArendenAndrade(): void {
+  window.dispatchEvent(new Event(ANDRAT))
+}
+
 interface Resultat {
   besok: DagBesok[]
   laddar: boolean
@@ -41,6 +49,12 @@ function useHamtning(hamta: (tek: string) => Promise<DagBesok[]>, nyckel: string
   }, [tek, nyckel])
 
   useEffect(() => { ladda() }, [ladda])
+
+  useEffect(() => {
+    const lyssna = () => { void ladda() }
+    window.addEventListener(ANDRAT, lyssna)
+    return () => window.removeEventListener(ANDRAT, lyssna)
+  }, [ladda])
 
   return { besok, laddar, fel, ladda }
 }

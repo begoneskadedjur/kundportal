@@ -23,6 +23,7 @@ import { NY_NAV_GRUPPER, rubrikFor, arAktiv, type NyNavLank } from './nyNavConfi
 import { NySidhuvudProvider, useSidhuvudInfo } from './NySidhuvud'
 import { SkapaArk } from './SkapaArk'
 import NyFragaDialog from '../../../fragor/NyFragaDialog'
+import NyEtableringArk from '../etablering/NyEtableringArk'
 import NotificationBell from '../../../communication/NotificationBell'
 
 interface Props {
@@ -308,6 +309,9 @@ function Innehall({ userName, onSignOut }: Props) {
   const [nyFragaOppen, setNyFragaOppen] = useState(false)
   const oppnaNyFraga = useCallback(() => setNyFragaOppen(true), [])
   const stangNyFraga = useCallback(() => setNyFragaOppen(false), [])
+  const [etableringOppen, setEtableringOppen] = useState(false)
+  const oppnaEtablering = useCallback(() => setEtableringOppen(true), [])
+  const stangEtablering = useCallback(() => setEtableringOppen(false), [])
 
   // Stäng arket vid sidbyte
   useEffect(() => { setSkapaOppen(false) }, [current])
@@ -324,9 +328,10 @@ function Innehall({ userName, onSignOut }: Props) {
       </main>
 
       <Bottenmeny current={current} onSkapa={oppnaSkapa} />
-      <SkapaArk oppen={skapaOppen} onClose={stangSkapa} onNyFraga={oppnaNyFraga} />
-      {/* Skapa-arkets Ticket öppnar dialogen här, utan sidbyte */}
+      <SkapaArk oppen={skapaOppen} onClose={stangSkapa} onNyFraga={oppnaNyFraga} onEtablering={oppnaEtablering} />
+      {/* Skapa-arkets Ticket och Etablering öppnar sina dialoger här, utan sidbyte */}
       <NyFragaDialog oppen={nyFragaOppen} onClose={stangNyFraga} />
+      <NyEtableringArk oppen={etableringOppen} onClose={stangEtablering} />
     </div>
   )
 }

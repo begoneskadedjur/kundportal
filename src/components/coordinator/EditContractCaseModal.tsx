@@ -108,6 +108,7 @@ import { CaseNumberService } from '../../services/caseNumberService'
 import { warnIfPaymentBlocked } from '../../utils/paymentBlockWarning'
 import { useRapportUtkast } from '../../hooks/useRapportUtkast'
 import { UtkastNotis, StangOsparatFraga } from '../shared/RapportUtkast'
+import { SmsUtskickVal, skickaArendeSms, tidenArAndrad, type SmsVal } from '../shared/SmsUtskickVal'
 
 /** Fält som användaren redigerar och som räknas som osparade ändringar (3.56.0) */
 const OSPARAT_FALT = [
@@ -946,6 +947,23 @@ export default function EditContractCaseModal({
     }
   }
 
+  // SMS vid ombokning: valet visas bara när tiden skiljer sig från den sparade.
+  // Förvalt Nej, och tillbaka till Nej när tiden ändras tillbaka.
+  const [smsVal, setSmsVal] = useState<SmsVal>('nej')
+  // Avetablering: kunden får aldrig SMS (beslut 2026-12-09), därför inget val
+  const tidAndrad = !isCustomerView && !isDecommissionCase && tidenArAndrad(
+    localCaseData?.scheduled_start, localCaseData?.scheduled_end,
+    formData.scheduled_start, formData.scheduled_end
+  )
+  useEffect(() => {
+    if (!tidAndrad) setSmsVal('nej')
+  }, [tidAndrad])
+  // Samma reserv som servern: saknar ärendet nummer gäller kundens kontakt
+  const smsTelefon = (formData.contact_phone || '').trim() || (customerData?.contact_phone || '')
+  const smsKontaktnamn = (formData.contact_phone || '').trim()
+    ? formData.contact_person
+    : (customerData?.contact_person || formData.contact_person)
+
   const handleDateChange = (date: Date | null, fieldName: 'scheduled_start' | 'scheduled_end') => {
     // Om ett datum väljs utan tid, sätt standardtid till 08:00
     if (date) {
@@ -1387,6 +1405,18 @@ export default function EditContractCaseModal({
       if (error) throw error
       if (!data || data.length === 0) {
         throw new Error('Inga rader uppdaterades — behörighet kan saknas')
+      }
+
+      // SMS vid ombokning, först när den nya tiden är sparad. Väntas inte in:
+      // ett misslyckat SMS visas som egen toast och stoppar inte resten.
+      if (tidAndrad && smsVal !== 'nej') {
+        void skickaArendeSms({
+          caseId: localCaseData.id,
+          caseKalla: 'cases',
+          templateSlug: 'rescheduled',
+          tidslage: smsVal,
+        })
+        setSmsVal('nej')
       }
 
       // 🚦 Logga trafikljusändring om pest_level eller problem_rating har ändrats
@@ -2950,6 +2980,26 @@ export default function EditContractCaseModal({
                     />
                   </div>
                 </div>
+                {tidAndrad && (
+                  <div className="mt-3 p-3 bg-slate-800/20 border border-slate-700/50 rounded-xl">
+                    <SmsUtskickVal
+                      rubrik="Tiden är ändrad. Skicka SMS till kunden?"
+                      fotnot="Skickas när du trycker Spara ändringar."
+                      val={smsVal}
+                      onChange={setSmsVal}
+                      caseId={localCaseData?.id}
+                      caseKalla="cases"
+                      templateSlug="rescheduled"
+                      start={formData.scheduled_start}
+                      slut={formData.scheduled_end}
+                      kontaktnamn={smsKontaktnamn}
+                      telefon={smsTelefon}
+                      tekniker={formData.primary_technician_name}
+                      namn={`ombokning-sms-${localCaseData?.id ?? 'nytt'}`}
+                      disabled={loading}
+                    />
+                  </div>
+                )}
                 {formData.scheduled_start && formData.scheduled_end && (
                   <div className="mt-2 p-2.5 bg-blue-500/10 border border-blue-500/20 rounded-lg">
                     <p className="text-xs text-blue-300">
