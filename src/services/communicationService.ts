@@ -13,7 +13,6 @@ import type {
   CaseCommentInsert,
   CaseCommentUpdate,
   Notification,
-  NotificationInsert,
   CaseType,
   AuthorRole,
   CommentAttachment,
@@ -438,26 +437,24 @@ async function createNotificationsForMentions(
   senderName: string,
   caseTitle?: string
 ): Promise<void> {
-  const notifications: NotificationInsert[] = recipientIds.map(recipientId => ({
-    recipient_id: recipientId,
-    source_comment_id: comment.id,
-    case_id: comment.case_id,
-    case_type: comment.case_type,
-    title: `${senderName} nämnde dig`,
-    preview: truncatePreview(comment.content),
-    case_title: caseTitle || null,
-    sender_id: comment.author_id,
-    sender_name: senderName,
-  }));
+  // RPC skapa_notis (typ mention): skapas bara om typen är aktiv för mottagaren,
+  // e-post köas för den som valt det på Mitt konto. Avsändare = den inloggade.
+  const svar = await Promise.all(recipientIds.map(recipientId =>
+    supabase.rpc('skapa_notis', {
+      p_type: 'mention',
+      p_recipient_id: recipientId,
+      p_title: `${senderName} nämnde dig`,
+      p_preview: truncatePreview(comment.content),
+      p_case_id: comment.case_id,
+      p_case_type: comment.case_type,
+      p_case_title: caseTitle || null,
+      p_source_comment_id: comment.id,
+    })
+  ));
 
-  if (notifications.length > 0) {
-    const { error } = await supabase
-      .from('notifications')
-      .insert(notifications);
-
-    if (error) {
-      console.error('Fel vid skapande av notifikationer:', error);
-    }
+  const fel = svar.find(r => r.error);
+  if (fel) {
+    console.error('Fel vid skapande av notifikationer:', fel.error);
   }
 }
 

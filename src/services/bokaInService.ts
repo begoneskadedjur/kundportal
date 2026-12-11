@@ -937,17 +937,18 @@ export async function paminnTekniker(
 
   const dokument = `${k.type === 'contract' ? 'avtal' : 'offert'} ${str(k.quote_reference_number) ?? str(k.oneflow_contract_id) ?? ''}`.trim()
   const kund = str(k.company_name) ?? str(k.contact_person) ?? 'kunden'
-  const { error: insError } = await db.from('notifications').insert({
-    recipient_id: mottagare,
-    case_id: offerId,
-    case_type: null,
-    title: `${DOKUMENT_PAMINNELSE_PREFIX} ${dokument}, ${kund}`,
-    preview: `${avsandare.namn} vill att du följer upp ${dokument} till ${kund}. Öppna dokumentet i Dokumentsignering.`,
-    case_title: kund,
-    sender_id: avsandare.userId,
-    sender_name: avsandare.namn,
-    is_read: false,
+  // skapa_notis (typ document_reminder): avsändare = den inloggade, notisen skapas
+  // bara om typen är aktiv för teknikern och e-post köas om teknikern valt det
+  const { data: notisId, error: insError } = await db.rpc('skapa_notis', {
+    p_type: 'document_reminder',
+    p_recipient_id: mottagare,
+    p_title: `${DOKUMENT_PAMINNELSE_PREFIX} ${dokument}, ${kund}`,
+    p_preview: `${avsandare.namn} vill att du följer upp ${dokument} till ${kund}. Öppna dokumentet i Dokumentsignering.`,
+    p_case_id: offerId,
+    p_case_type: null,
+    p_case_title: kund,
   })
   if (insError) throw new Error(`Påminnelsen kunde inte skickas: ${insError.message}`)
+  if (!notisId) throw new Error(`${str(t.name) ?? 'Teknikern'} har påminnelser om dokument avstängda (Notiser på Användarkonton personal)`)
   return { mottagareNamn: str(t.name) ?? 'Teknikern' }
 }

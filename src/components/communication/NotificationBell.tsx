@@ -3,6 +3,7 @@
 
 import React, { useState, useRef, useEffect } from 'react';
 import { arDokumentPaminnelse, dokumentPaminnelseLank } from '../../shared/dokumentNotis';
+import { bokningsLank } from '../../shared/bokningNotis';
 import { useNotifications } from '../../hooks/useNotifications';
 import { Notification } from '../../types/communication';
 import NotificationItem from './NotificationItem';
@@ -23,10 +24,16 @@ import {
 
 interface NotificationBellProps {
   onNotificationClick?: (notification: Notification) => void;
+  /** Klass för knappen, så klockan passar i varje sidhuvud (ersätter standardklassen) */
+  knappKlass?: string;
+  /** Egen ikon i stället för lucide Bell (t.ex. nya teknikervyns ikonset) */
+  ikon?: React.ReactNode;
 }
 
 export default function NotificationBell({
   onNotificationClick,
+  knappKlass,
+  ikon,
 }: NotificationBellProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -79,6 +86,19 @@ export default function NotificationBell({
         window.location.href = dokumentPaminnelseLank(notification.case_id, window.location.pathname);
         return;
       }
+      // Bokning: teknikerns schema, med ärendet öppet när notisen gäller ett ärende
+      if (notification.type?.startsWith('booking_')) {
+        window.location.href = bokningsLank(notification);
+        return;
+      }
+      // Buggrapporter: adminsidan Buggrapporter
+      if (notification.type === 'bug_report_new' || notification.type === 'bug_report_updated') {
+        if (pathname.includes('/admin')) window.location.href = '/admin/bug-reports';
+        return;
+      }
+      // Notis utan ärende att öppna: läst räcker
+      if (!notification.case_id) return;
+
       // Webbförfrågan (Leads (Webb)): sidan med förfrågan öppen
       if (notification.case_type === 'web_inquiry') {
         const base = window.location.pathname.includes('/koordinator') ? '/koordinator' : window.location.pathname.includes('/saljare') ? '/saljare' : '/admin';
@@ -136,7 +156,7 @@ export default function NotificationBell({
       {/* Klocka */}
       <button
         onClick={() => setIsOpen(!isOpen)}
-        className={`
+        className={knappKlass ? `relative ${knappKlass}` : `
           relative p-2 rounded-lg transition-colors
           ${isOpen
             ? 'bg-slate-700 text-white'
@@ -145,7 +165,7 @@ export default function NotificationBell({
         `}
         aria-label={`Notifikationer${unreadCount > 0 ? ` (${unreadCount} olästa)` : ''}`}
       >
-        <Bell className="w-5 h-5" />
+        {ikon ?? <Bell className="w-5 h-5" />}
 
         {/* Badge */}
         {unreadCount > 0 && (
@@ -157,7 +177,7 @@ export default function NotificationBell({
 
       {/* Dropdown */}
       {isOpen && (
-        <div className="absolute right-0 top-full mt-2 w-96 bg-slate-800 border border-slate-600 rounded-xl shadow-xl z-50 overflow-hidden">
+        <div className="absolute right-0 top-full mt-2 w-[min(24rem,calc(100vw-1.5rem))] bg-slate-800 border border-slate-600 rounded-xl shadow-xl z-50 overflow-hidden">
           {/* Header */}
           <div className="px-4 py-3 border-b border-slate-700 flex items-center justify-between">
             <h3 className="font-semibold text-white">Notifikationer</h3>
@@ -206,7 +226,7 @@ export default function NotificationBell({
                 <Inbox className="w-10 h-10 text-slate-600 mx-auto mb-2" />
                 <p className="text-slate-500">Inga notifikationer</p>
                 <p className="text-slate-600 text-xs mt-1">
-                  Du får notifikationer när någon @nämner dig
+                  Här samlas notiserna som är på för dig. E-post väljer du under Mitt konto.
                 </p>
               </div>
             ) : (

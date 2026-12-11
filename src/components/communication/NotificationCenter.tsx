@@ -3,6 +3,7 @@
 
 import React, { useState } from 'react';
 import { arDokumentPaminnelse, dokumentPaminnelseLank } from '../../shared/dokumentNotis';
+import { bokningsLank } from '../../shared/bokningNotis';
 import { useNavigate } from 'react-router-dom';
 import { useNotifications } from '../../hooks/useNotifications';
 import { Notification } from '../../types/communication';
@@ -56,6 +57,11 @@ export default function NotificationCenter({
       // Påminnelse om ett dokument: Dokumentsigneringen med dokumentet öppet
       if (arDokumentPaminnelse(notification)) {
         navigate(dokumentPaminnelseLank(notification.case_id, window.location.pathname));
+        return;
+      }
+      // Bokning: teknikerns schema, med ärendet öppet när notisen gäller ett ärende
+      if (notification.type?.startsWith('booking_')) {
+        navigate(bokningsLank(notification));
         return;
       }
       // Webbförfrågan (Leads (Webb)): sidan med förfrågan öppen

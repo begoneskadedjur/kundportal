@@ -154,7 +154,7 @@ function buildEmail(technicianName: string, rows: QueueRow[]): { subject: string
     ${sections}
     <p style="margin: 24px 0 0; font-size: 13px; color: #64748b;">
       Logga in i portalen för fullständiga ärendedetaljer. Detta mail skickas enligt
-      dina notisinställningar — kontakta koordinatorn om du vill ändra dem.
+      dina notisinställningar. Du ändrar dem under Mitt konto i portalen.
     </p>`
 
   return { subject, html: baseTemplate(content, subject) }
@@ -258,7 +258,7 @@ function buildScheduleEmail(
     </p>
     <p style="margin: 24px 0 0; font-size: 13px; color: #64748b;">
       Alla tillfällen finns i ditt schema. Detta mail skickas enligt dina
-      notisinställningar — kontakta koordinatorn om du vill ändra dem.
+      notisinställningar. Du ändrar dem under Mitt konto i portalen.
     </p>`
 
   return { subject, html: baseTemplate(content, subject) }

@@ -1237,20 +1237,22 @@ export default async function handler(
                 const rader = vantande
                   .map(r => `${r.service_name || 'Tjänst'} ${procentText(Number(r.discount_percent))} %`)
                   .join(', ')
-                const { error: notisError } = await supabase.from('notifications').insert(
-                  mottagare.map(recipient_id => ({
-                    recipient_id,
-                    case_id: contractRow.id,
-                    case_type: null,
-                    title: `Rabatt att godkänna: ${dokument}, ${kund}`,
-                    preview: `${creatorName} har gett rabatt på ${rader}. ${documentType === 'offer' ? 'Offerten' : 'Avtalet'} kan inte skickas förrän rabatten är godkänd.`,
-                    case_title: kund,
-                    sender_id: validatedUser?.profile?.id ?? null,
-                    sender_name: creatorName,
-                    is_read: false,
-                  }))
-                )
-                if (notisError) console.error('[persist] Rabattnotisen kunde inte skapas:', notisError.code, notisError.message)
+                // notis_skapa (typ discount_request): bara om typen är aktiv för
+                // personen, och köar e-post för den som valt det på Mitt konto
+                for (const recipient_id of mottagare) {
+                  const { error: notisError } = await supabase.rpc('notis_skapa', {
+                    p_type: 'discount_request',
+                    p_recipient_id: recipient_id,
+                    p_title: `Rabatt att godkänna: ${dokument}, ${kund}`,
+                    p_preview: `${creatorName} har gett rabatt på ${rader}. ${documentType === 'offer' ? 'Offerten' : 'Avtalet'} kan inte skickas förrän rabatten är godkänd.`,
+                    p_case_id: contractRow.id,
+                    p_case_type: null,
+                    p_case_title: kund,
+                    p_sender_id: validatedUser?.profile?.id ?? null,
+                    p_sender_name: creatorName,
+                  })
+                  if (notisError) console.error('[persist] Rabattnotisen kunde inte skapas:', notisError.code, notisError.message)
+                }
               }
             } catch (notisErr) {
               console.error('[persist] Rabattnotisen kunde inte skapas:', notisErr)

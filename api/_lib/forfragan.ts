@@ -314,30 +314,33 @@ export async function notifieraKoordinatorer(
   forfragan: { id: string; pest: string | null; city: string | null; akut: boolean; kundgrupp: Kundgrupp; kalla: string; fran: string | null },
 ): Promise<number> {
   if (process.env.FORFRAGAN_NOTIS === '0') return 0
-  const { data, error } = await db
-    .from('profiles')
-    .select('id')
-    .eq('role', 'koordinator')
-    .eq('is_active', true)
-  if (error || !data?.length) return 0
+  // Mottagare: alla som har "Ny webbförfrågan" aktiv (Notiser på Användarkonton
+  // personal). Utgångsläget motsvarar role = 'koordinator'. notis_skapa köar
+  // e-post för den som valt det på Mitt konto.
+  const { data, error } = await db.rpc('notis_mottagare', { p_type: 'web_inquiry_new' })
+  const mottagare = (data ?? []) as string[]
+  if (error || mottagare.length === 0) return 0
   const djur = djurLopText(forfragan.pest)
   const titel = `Ny webbförfrågan: ${djur.charAt(0).toUpperCase() + djur.slice(1)}${forfragan.city ? `, ${forfragan.city}` : ''}${forfragan.akut ? ', akut' : ''}`
   const kalla = forfragan.kalla === 'artanalys' ? 'artanalys' : `formulär${forfragan.fran ? ` (${forfragan.fran})` : ''}`
-  const rader = data.map((p) => ({
-    recipient_id: p.id,
-    case_id: forfragan.id,
-    case_type: 'web_inquiry',
-    title: titel.slice(0, 200),
-    preview: `${KUNDGRUPP_TEXT[forfragan.kundgrupp]}, ${kalla}`.slice(0, 500),
-    case_title: titel.slice(0, 200),
-    sender_id: p.id,
-    sender_name: 'begone.se',
-    is_read: false,
-  }))
-  const ins = await db.from('notifications').insert(rader)
-  if (ins.error) {
-    console.warn('[forfragan] notisen kunde inte skrivas', ins.error.code)
-    return 0
+  let antal = 0
+  for (const recipientId of mottagare) {
+    const ins = await db.rpc('notis_skapa', {
+      p_type: 'web_inquiry_new',
+      p_recipient_id: recipientId,
+      p_title: titel.slice(0, 200),
+      p_preview: `${KUNDGRUPP_TEXT[forfragan.kundgrupp]}, ${kalla}`.slice(0, 500),
+      p_case_id: forfragan.id,
+      p_case_type: 'web_inquiry',
+      p_case_title: titel.slice(0, 200),
+      p_sender_id: recipientId,
+      p_sender_name: 'begone.se',
+    })
+    if (ins.error) {
+      console.warn('[forfragan] notisen kunde inte skrivas', ins.error.code)
+      continue
+    }
+    if (ins.data) antal++
   }
-  return rader.length
+  return antal
 }

@@ -978,20 +978,20 @@ const keepSignedContractStatus = async (
       const recipients = ((admins ?? []) as Array<{ user_id: string | null }>)
         .map(p => p.user_id)
         .filter((v): v is string => !!v)
-      if (recipients.length > 0) {
-        const { error: notisErr } = await supabase.from('notifications').insert(
-          recipients.map(id => ({
-            recipient_id: id,
-            case_id: rootId,
-            case_type: 'customer',
-            title: `${title} · ${companyName}`,
-            preview: detail,
-            case_title: companyName,
-            sender_id: id,
-            sender_name: 'Systemet',
-            is_read: false,
-          }))
-        )
+      // notis_skapa (typ oneflow_event_ignored): bara om typen är aktiv för
+      // personen, och köar e-post för den som valt det på Mitt konto
+      for (const id of recipients) {
+        const { error: notisErr } = await supabase.rpc('notis_skapa', {
+          p_type: 'oneflow_event_ignored',
+          p_recipient_id: id,
+          p_title: `${title} · ${companyName}`,
+          p_preview: detail,
+          p_case_id: rootId,
+          p_case_type: 'customer',
+          p_case_title: companyName,
+          p_sender_id: id,
+          p_sender_name: 'Systemet',
+        })
         if (notisErr) console.error('⚠️ Kunde inte skapa notis:', notisErr.message)
       }
     } catch (err) {

@@ -454,3 +454,252 @@ begin
     v_sender.id, coalesce(v_sender.display_name, v_sender.email), p_source_comment_id, true
   );
 end $$;
+
+-- 8. Etapp 3: bokningar i klockan, övriga notisskapare via notis_skapa -----
+
+-- 8a. Bokningar. Teknikerns profil får alltid en klocknotis (om typen är aktiv)
+-- och bokningsmejlet köas när personen valt e-post för typen på Mitt konto.
+-- Mejlet har egen mall och egen kö (technician_booking_notifications) som
+-- slår ihop återkommande scheman, så klocknotisen köar ingen e-post (p_epost = false).
+--
+-- Återkommande scheman skapar ett ärende i taget och kopplar kontrollrundan
+-- (recurring_schedule_id) först EFTER att ärendet sparats, så triggern kan inte
+-- se att ärendet hör till ett schema. Därför slås klocknotiserna ihop i stället:
+-- en oläst bokningsnotis av samma typ för samma kund som skapats eller uppdaterats
+-- de senaste 10 minuterna uppdateras ("Nya bokningar: 12 besök hos X") i stället
+-- för att en ny skapas. Gäller avtalsärenden och kontrollrundor, där kunden är känd.
+create or replace function public.queue_technician_notification(
+  p_technician_id uuid, p_event text, p_role text, p_case_table text, p_case_id uuid,
+  p_case_number text, p_title text, p_customer text,
+  p_start timestamp with time zone, p_end timestamp with time zone, p_address text
+)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  v_notify boolean;
+  v_profile uuid;
+  v_typ text;
+  v_case_type text;
+  v_case_id uuid;
+  v_namn text;
+  v_tid text;
+  v_preview text;
+  v_bef_id uuid;
+  v_bef_titel text;
+  v_antal int;
+begin
+  if p_technician_id is null then return; end if;
+  if not exists (select 1 from technicians where id = p_technician_id and is_active = true) then
+    return;
+  end if;
+
+  v_typ := case p_event
+             when 'assigned' then 'booking_assigned'
+             when 'rescheduled' then 'booking_rescheduled'
+             when 'unassigned' then 'booking_unassigned'
+           end;
+
+  select p.id into v_profile
+    from profiles p
+   where p.technician_id = p_technician_id
+   order by coalesce(p.is_active, true) desc
+   limit 1;
+
+  if v_profile is null or v_typ is null then
+    -- Ingen inloggning: gamla valen på teknikern gäller
+    select case p_event
+             when 'assigned' then notify_on_booking
+             when 'unassigned' then notify_on_unassignment
+             when 'rescheduled' then notify_on_reschedule
+           end
+      into v_notify
+      from technicians
+     where id = p_technician_id;
+  else
+    v_notify := notis_vill_epost(v_typ, v_profile);
+
+    -- Klocknotisen får aldrig stoppa bokningen
+    begin
+      if notis_aktiv(v_typ, v_profile) then
+        v_case_type := case p_case_table
+                         when 'private_cases' then 'private'
+                         when 'business_cases' then 'business'
+                         when 'cases' then 'contract'
+                       end;
+        v_case_id := case when v_case_type is null then null else p_case_id end;
+        v_namn := coalesce(nullif(p_case_number, ''), nullif(p_title, ''), 'besök');
+        v_tid := coalesce(to_char(p_start at time zone 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI'), 'tid ej satt');
+
+        if p_customer is not null and p_case_table in ('cases', 'station_inspection_sessions') then
+          select n.id, n.title into v_bef_id, v_bef_titel
+            from notifications n
+           where n.recipient_id = v_profile
+             and n.type = v_typ
+             and not n.is_read
+             and n.sender_name = 'Schemat'
+             and n.case_title = p_customer
+             and n.created_at > now() - interval '10 minutes'
+           order by n.created_at desc
+           limit 1
+           for update;
+        end if;
+
+        if v_bef_id is not null then
+          v_antal := coalesce(substring(v_bef_titel from '(\d+) besök hos')::int, 1) + 1;
+          update notifications
+             set title = case v_typ
+                           when 'booking_assigned' then 'Nya bokningar: ' || v_antal || ' besök hos ' || p_customer
+                           when 'booking_rescheduled' then 'Ombokade: ' || v_antal || ' besök hos ' || p_customer
+                           else 'Borttagen från ' || v_antal || ' besök hos ' || p_customer
+                         end,
+                 preview = 'Senast: ' || v_tid || '. Alla tillfällen finns i ditt schema.',
+                 case_id = null,
+                 created_at = now()
+           where id = v_bef_id;
+        else
+          v_preview := concat_ws(' · ',
+                         v_tid,
+                         nullif(p_customer, ''),
+                         nullif(p_address, ''),
+                         case when coalesce(p_role, 'Primär') <> 'Primär' then 'Roll: ' || p_role end);
+          perform notis_skapa(
+            v_typ, v_profile,
+            case v_typ
+              when 'booking_assigned' then 'Ny bokning: ' || v_namn
+              when 'booking_rescheduled' then 'Ombokat: ' || v_namn
+              else 'Borttagen från besök: ' || v_namn
+            end,
+            v_preview, v_case_id, v_case_type, coalesce(p_customer, p_title),
+            v_profile, 'Schemat', null, false
+          );
+        end if;
+      end if;
+    exception when others then
+      raise warning 'Bokningsnotisen kunde inte skapas för tekniker %: %', p_technician_id, sqlerrm;
+    end;
+  end if;
+
+  if coalesce(v_notify, false) then
+    insert into technician_booking_notifications
+      (technician_id, event_type, role, case_table, case_id, case_number, case_title, customer_name, scheduled_start, scheduled_end, address)
+    values
+      (p_technician_id, p_event, p_role, p_case_table, p_case_id, p_case_number, p_title, p_customer, p_start, p_end, p_address);
+  end if;
+end $function$;
+
+-- Anropas bara av bokningstriggrarna (som kör som ägaren)
+revoke all on function public.queue_technician_notification(uuid, text, text, text, uuid, text, text, text, timestamptz, timestamptz, text) from public, anon, authenticated;
+grant execute on function public.queue_technician_notification(uuid, text, text, text, uuid, text, text, text, timestamptz, timestamptz, text) to service_role;
+
+-- 8b. Dagens bokningsmejlval (technicians.notify_on_*) förs över till Mitt konto
+insert into public.notification_user_prefs (user_id, type_key, email_enabled, updated_at)
+select p.id, v.type_key, v.email_enabled, now()
+  from public.profiles p
+  join public.technicians t on t.id = p.technician_id
+ cross join lateral (values
+   ('booking_assigned', coalesce(t.notify_on_booking, false)),
+   ('booking_rescheduled', coalesce(t.notify_on_reschedule, false)),
+   ('booking_unassigned', coalesce(t.notify_on_unassignment, false))
+ ) v(type_key, email_enabled)
+on conflict (user_id, type_key) do update
+  set email_enabled = excluded.email_enabled, updated_at = excluded.updated_at;
+
+-- 8c. Admin får ändra andras e-postval (knappen Mailnotiser på teknikerkortet)
+create policy notification_user_prefs_admin_skriv on public.notification_user_prefs
+  for all to authenticated
+  using ((select public.is_admin_user())) with check ((select public.is_admin_user()));
+
+-- 8d. Betalningsspärr
+create or replace function public.payment_block_notify(p_customer_id uuid, p_title text, p_preview text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public'
+as $function$
+declare
+  v_name text;
+  v_am text;
+  p record;
+begin
+  select company_name, lower(nullif(trim(account_manager_email), '')) into v_name, v_am
+    from public.customers where id = p_customer_id;
+  for p in
+    select distinct pr.id from public.profiles pr
+     where pr.is_active
+       and (pr.can_approve_invoices or (v_am is not null and lower(pr.email) = v_am))
+       and pr.role::text in ('admin', 'koordinator', 'säljare', 'technician')
+  loop
+    perform public.notis_skapa('payment_block', p.id, p_title || ' · ' || coalesce(v_name, 'kund'), p_preview,
+                               p_customer_id, 'customer', v_name, p.id, 'Systemet');
+  end loop;
+end $function$;
+
+-- 8e. Lead: tipsaren
+create or replace function public.lead_notis_tipsare(p_lead uuid, p_titel text, p_text text)
+returns void
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  v_l public.leads%rowtype;
+begin
+  select * into v_l from public.leads where id = p_lead;
+  if not found or v_l.tipped_by_profile_id is null or v_l.tipped_by_profile_id is not distinct from v_l.owner_profile_id then
+    return;
+  end if;
+  if not exists (select 1 from public.profiles p
+                  where p.id = v_l.tipped_by_profile_id and p.user_id = p.id and coalesce(p.is_active, true)) then
+    return;
+  end if;
+  perform public.notis_skapa('lead_tip_update', v_l.tipped_by_profile_id, p_titel || ' · ' || v_l.company_name, p_text,
+                             v_l.id, 'lead', v_l.company_name, v_l.tipped_by_profile_id, 'Systemet');
+end;
+$function$;
+
+-- 8f. Avtalskartan och tilläggsstationer: bara INSERT-delen byts mot notis_skapa.
+-- Resten av funktionerna är oförändrade (bytet görs på den lagrade texten).
+do $$
+declare
+  v_def text;
+  v_ny text;
+begin
+  -- addon_pending_refresh_notifications (contract_map_todo)
+  select pg_get_functiondef('public.addon_pending_refresh_notifications(uuid)'::regprocedure) into v_def;
+  v_ny := replace(v_def,
+$a$      insert into notifications (recipient_id, case_id, case_type, title, preview, case_title, sender_id, sender_name, is_read)
+      values (p.id, p_root_customer_id, 'customer', v_title, v_preview, v_name, p.id, 'Systemet', false);$a$,
+$a$      perform notis_skapa('contract_map_todo', p.id, v_title, v_preview, p_root_customer_id, 'customer', v_name, p.id, 'Systemet');$a$);
+  if v_ny = v_def then
+    raise exception 'addon_pending_refresh_notifications: insert-delen hittades inte';
+  end if;
+  execute v_ny;
+
+  -- change_station_type (station_type_changed)
+  select pg_get_functiondef('public.change_station_type(uuid, text, uuid, uuid, text, uuid)'::regprocedure) into v_def;
+  v_ny := replace(v_def,
+$b$        insert into public.notifications (recipient_id, case_id, case_type, title, preview, case_title, sender_id, sender_name, is_read)
+        values (
+          p.id, v_root, 'customer',
+          'Tilläggsstation bytte typ',$b$,
+$b$        perform public.notis_skapa(
+          'station_type_changed', p.id,
+          'Tilläggsstation bytte typ',$b$);
+  v_ny := replace(v_ny,
+$c$            || coalesce(v_old_type_name, v_old_text, 'okänd typ') || ' till ' || v_new_type.name,
+          v_unit_name, p.id, 'Systemet', false
+        );$c$,
+$c$            || coalesce(v_old_type_name, v_old_text, 'okänd typ') || ' till ' || v_new_type.name,
+          v_root, 'customer', v_unit_name, p.id, 'Systemet'
+        );$c$);
+  if v_ny = v_def or position('insert into public.notifications' in v_ny) > 0 then
+    raise exception 'change_station_type: insert-delen hittades inte';
+  end if;
+  execute v_ny;
+end $$;
+
+-- 9. Anonyma besökare får inte köra funktionen som nu skapar notiser och köar e-post
+revoke execute on function public.addon_pending_refresh_notifications(uuid) from anon, public;

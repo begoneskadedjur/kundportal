@@ -23,6 +23,7 @@ import { NY_NAV_GRUPPER, rubrikFor, arAktiv, type NyNavLank } from './nyNavConfi
 import { NySidhuvudProvider, useSidhuvudInfo } from './NySidhuvud'
 import { SkapaArk } from './SkapaArk'
 import NyFragaDialog from '../../../fragor/NyFragaDialog'
+import NotificationBell from '../../../communication/NotificationBell'
 
 interface Props {
   userName: string
@@ -45,10 +46,19 @@ function Raknare({ antal, liten = false }: { antal: number; liten?: boolean }) {
   )
 }
 
-function NotisKnapp({ antal }: { antal: number }) {
+// Klockan: notiserna (Notiser på Användarkonton personal). Tickets har sin
+// siffra i menyn, och den som nämns i en ticket får en notis här.
+function NotisKnapp() {
+  return <NotificationBell knappKlass={IKONKNAPP} ikon={<Icon name="upphandling.notis" size={24} />} />
+}
+
+// Telefon: Tickets ligger under Mer, så sidhuvudet visar en Tickets-ikon med
+// siffran när något väntar på dig (datorn har siffran i sidomenyn)
+function TicketsKnapp({ antal }: { antal: number }) {
+  if (antal <= 0) return null
   return (
-    <Link to="/technician/tickets" className={IKONKNAPP} aria-label={antal > 0 ? `Tickets, ${antal} väntar på dig` : 'Tickets'}>
-      <Icon name="upphandling.notis" size={24} />
+    <Link to="/technician/tickets" className={IKONKNAPP} aria-label={`Tickets, ${antal} väntar på dig`}>
+      <Icon name="dok.konversation" size={24} />
       <Raknare antal={antal} liten />
     </Link>
   )
@@ -243,7 +253,8 @@ function Sidhuvud({ current, ticketAntal, onSkapa }: { current: string; ticketAn
             <Icon name="allman.sok" size={24} />
           </button>
           <TillbudKnapp />
-          <NotisKnapp antal={ticketAntal} />
+          <TicketsKnapp antal={ticketAntal} />
+          <NotisKnapp />
           {visaMigKnapp}
         </div>
       </header>
@@ -278,7 +289,7 @@ function Sidhuvud({ current, ticketAntal, onSkapa }: { current: string; ticketAn
           </button>
           {visaMigKnapp}
           <TillbudKnapp />
-          <NotisKnapp antal={ticketAntal} />
+          <NotisKnapp />
           <ThemeToggle />
           <ViewSwitcher currentView="technician" variant="header" />
         </div>

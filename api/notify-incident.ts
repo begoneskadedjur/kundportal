@@ -1,6 +1,7 @@
 // api/notify-incident.ts - Notifierar mottagare vid ny tillbuds-/olycks-/avvikelserapport
-// Skickar in-app-notis (notifications) och e-post (Resend) till alla som är
-// mottagare av incidentens typ enligt incident_recipients. Anropas fire-and-forget
+// Skickar in-app-notis (notis_skapa, typ incident_new) och e-post (Resend) till
+// mottagarna av incidentens typ enligt incident_recipients. E-post bara till dem
+// som har typen aktiv och valt e-post (notis_vill_epost). Anropas fire-and-forget
 // från IncidentsPage direkt efter att rapporten sparats.
 
 import type { VercelRequest, VercelResponse } from '@vercel/node'
@@ -100,7 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const { data: profiles, error: profilesError } = await supabase
       .from('profiles')
-      .select('user_id, email, display_name, role')
+      .select('id, user_id, email, display_name, role')
       .in('user_id', recipientUserIds)
 
     if (profilesError) throw profilesError
@@ -110,25 +111,35 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       .map((e: { technician_name: string }) => e.technician_name)
       .join(', ') || incident.technician_name || '-'
 
-    // 3. In-app-notiser
-    const notifications = (profiles || []).map(p => ({
-      recipient_id: p.user_id,
-      case_id: incident.case_id || null,
-      case_type: incident.case_type || null,
-      title: `Ny ${typeInfo.label.toLowerCase()} att hantera`,
-      preview: (incident.description || '').slice(0, 200),
-      sender_name: incident.reported_by_name || 'Okänd',
-      sender_id: incident.reported_by_id || null,
-      is_read: false,
-      source_comment_id: null,
-      case_title: employeeNames
-    }))
-
-    if (notifications.length > 0) {
-      const { error: notifError } = await supabase.from('notifications').insert(notifications)
+    // 3. In-app-notiser via notis_skapa (typ incident_new): skapas bara om typen
+    // är aktiv för personen (Notiser på Användarkonton personal). E-posten köas
+    // inte (p_epost = false). Den skickas nedan med rapportens egen mall till dem
+    // som valt e-post för typen på Mitt konto (standard: på).
+    let notified = 0
+    const epostTill: NonNullable<typeof profiles> = []
+    for (const p of profiles || []) {
+      const { data: notisId, error: notifError } = await supabase.rpc('notis_skapa', {
+        p_type: 'incident_new',
+        p_recipient_id: p.id,
+        p_title: `Ny ${typeInfo.label.toLowerCase()} att hantera`,
+        p_preview: (incident.description || '').slice(0, 200),
+        p_case_id: incident.case_id || null,
+        p_case_type: incident.case_type || null,
+        p_case_title: employeeNames,
+        p_sender_id: incident.reported_by_id || null,
+        p_sender_name: incident.reported_by_name || 'Okänd',
+        p_epost: false
+      })
       if (notifError) {
-        console.error('Error inserting incident notifications:', notifError)
+        console.error('Error inserting incident notification:', notifError)
+      } else if (notisId) {
+        notified++
       }
+      const { data: villEpost } = await supabase.rpc('notis_vill_epost', {
+        p_type: 'incident_new',
+        p_profile_id: p.id
+      })
+      if (villEpost === true) epostTill.push(p)
     }
 
     // 4. E-post via Resend
@@ -147,7 +158,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         hour: '2-digit', minute: '2-digit'
       })
 
-      for (const p of profiles || []) {
+      for (const p of epostTill) {
         if (!p.email) continue
         // ?rapport= öppnar rapporten direkt på sidan
         const link = `${APP_URL}${incidentPathForRole(p.role)}?rapport=${encodeURIComponent(incident.id)}`
@@ -192,7 +203,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     return res.status(200).json({
       success: true,
-      notified: notifications.length,
+      notified,
       emailsSent
     })
   } catch (error) {

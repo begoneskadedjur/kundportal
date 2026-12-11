@@ -52,7 +52,11 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Under Mitt konto finns Notiser och e-post: där ser du vilka notiser du får i klockan och väljer vilka du också vill få som e-post.' },
       { kind: 'nyhet', text: 'Admin styr under Användarkonton personal, fliken Notiser, vilka notiser som är på för varje roll, och kan göra undantag för enskilda personer.' },
       { kind: 'nyhet', text: 'Du får en notis när kunden signerar en offert eller ett avtal som du skapat eller är ansvarig för, och koordinatorn får en notis när kunden skriver en kommentar i Oneflow.' },
+      { kind: 'andring', text: 'Klockan uppe till höger visar nu dina notiser, till exempel signerade avtal, webbförfrågningar och betalningsspärr, i stället för att leda till Tickets. Tickets har kvar sin siffra i menyn, och på telefonen visas en Tickets-ikon när något väntar på dig.' },
       { kind: 'buggfix', text: 'Nya notiser syns i klockan direkt, utan att du behöver ladda om sidan.' },
+      { kind: 'nyhet', text: 'Tekniker ser nya bokningar, ombokningar och borttagna besök i klockan. Många besök hos samma kund på en gång, till exempel ett nytt återkommande schema, blir en notis.' },
+      { kind: 'andring', text: 'Mejlen om bokningar väljer du nu själv under Mitt konto. Dina tidigare val är överförda, och admin kan fortfarande ändra dem med knappen Mailnotiser på teknikerkortet.' },
+      { kind: 'andring', text: 'Alla notiser i klockan går att få som e-post: omnämnanden, webbförfrågningar, rabatter, avtalskartan, betalningsspärr, leads och påminnelser om dokument.' },
     ],
   },
   {

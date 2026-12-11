@@ -10,11 +10,38 @@
 // notifications.recipient_id pekar på profiles.id och notislistorna läser på
 // inloggningens id; för personalen är de samma, och user_id används som i
 // övriga notiser (bokaInService.paminnTekniker).
+//
+// Notiserna skapas via RPC skapa_notis (notisinställningar 2026-12-11): bara om
+// typen är aktiv för mottagaren, och e-post köas för den som valt det på Mitt
+// konto. Avsändare blir den inloggade.
 
 import { supabase } from '../lib/supabase'
 import { DOKUMENT_RABATT_PREFIX } from '../shared/dokumentNotis'
 
 type CaseType = 'private' | 'business' | 'contract'
+
+async function skapaNotis(
+  typ: 'discount_request' | 'discount_decision',
+  n: {
+    recipient_id: string
+    case_id: string
+    case_type: CaseType | null
+    title: string
+    preview: string
+    case_title: string | null
+  }
+): Promise<{ error: unknown }> {
+  const { error } = await supabase.rpc('skapa_notis', {
+    p_type: typ,
+    p_recipient_id: n.recipient_id,
+    p_title: n.title,
+    p_preview: n.preview,
+    p_case_id: n.case_id,
+    p_case_type: n.case_type,
+    p_case_title: n.case_title,
+  })
+  return { error }
+}
 
 const procent = (p: number) => p.toLocaleString('sv-SE', { maximumFractionDigits: 2 })
 
@@ -73,20 +100,16 @@ export class DiscountNotificationService {
       const preview = params.customerName
         ? `${sender} har gett ${procent(params.discountPercent)} % rabatt på "${params.articleName}" för ${params.customerName}. Godkänn under Godkännanden.`
         : `${sender} har gett ${procent(params.discountPercent)} % rabatt på "${params.articleName}". Godkänn under Godkännanden.`
-      const { error } = await supabase.from('notifications').insert(
-        recipients.map(recipient_id => ({
-          recipient_id,
-          case_id: params.caseId,
-          case_type: params.caseType,
-          title: 'Rabatt kräver godkännande',
-          preview,
-          sender_name: sender,
-          is_read: false,
-          source_comment_id: null,
-          case_title: params.customerName || null,
-        }))
-      )
-      if (error) console.error('Kunde inte skapa rabattnotiser:', error)
+      const svar = await Promise.all(recipients.map(recipient_id => skapaNotis('discount_request', {
+        recipient_id,
+        case_id: params.caseId,
+        case_type: params.caseType,
+        title: 'Rabatt kräver godkännande',
+        preview,
+        case_title: params.customerName || null,
+      })))
+      const fel = svar.find(r => r.error)
+      if (fel) console.error('Kunde inte skapa rabattnotiser:', fel.error)
     } catch (error) {
       console.error('Fel vid skapande av rabattnotis:', error)
     }
@@ -146,15 +169,13 @@ export class DiscountNotificationService {
       const preview = params.approved
         ? `${params.decidedBy} har godkänt rabatten. ${params.documentLabel} till ${kund} kan nu skickas.`
         : `${params.decidedBy} har avslagit rabatten${params.reason ? `. Anledning: ${params.reason}` : ''}. Ändra rabatten i ${params.documentLabel.toLowerCase()} innan den skickas.`
-      const { error } = await supabase.from('notifications').insert({
+      const { error } = await skapaNotis('discount_decision', {
         recipient_id: recipient,
         case_id: params.contractId,
         case_type: null,
         title: `${prefix} ${params.documentLabel.toLowerCase()}, ${kund}`,
         preview,
         case_title: params.customerName,
-        sender_name: params.decidedBy,
-        is_read: false,
       })
       if (error) console.error('Kunde inte skapa dokumentets rabattsvar:', error)
     } catch (error) {
@@ -183,17 +204,14 @@ export class DiscountNotificationService {
         return
       }
 
-      const { error } = await supabase
-        .from('notifications')
-        .insert({
-          recipient_id: recipient,
-          case_id: caseId,
-          case_type: caseType,
-          title: 'Rabatt godkänd',
-          preview: `${approvedBy} har godkänt rabatten på "${articleName}"`,
-          sender_name: approvedBy,
-          is_read: false
-        })
+      const { error } = await skapaNotis('discount_decision', {
+        recipient_id: recipient,
+        case_id: caseId,
+        case_type: caseType,
+        title: 'Rabatt godkänd',
+        preview: `${approvedBy} har godkänt rabatten på "${articleName}"`,
+        case_title: null,
+      })
 
       if (error) {
         console.error('Kunde inte skapa godkännande-notifikation:', error)
@@ -229,17 +247,14 @@ export class DiscountNotificationService {
         ? `${rejectedBy} har avslagit rabatten på "${articleName}". Anledning: ${reason}`
         : `${rejectedBy} har avslagit rabatten på "${articleName}"`
 
-      const { error } = await supabase
-        .from('notifications')
-        .insert({
-          recipient_id: recipient,
-          case_id: caseId,
-          case_type: caseType,
-          title: 'Rabatt avslagen',
-          preview,
-          sender_name: rejectedBy,
-          is_read: false
-        })
+      const { error } = await skapaNotis('discount_decision', {
+        recipient_id: recipient,
+        case_id: caseId,
+        case_type: caseType,
+        title: 'Rabatt avslagen',
+        preview,
+        case_title: null,
+      })
 
       if (error) {
         console.error('Kunde inte skapa avslags-notifikation:', error)

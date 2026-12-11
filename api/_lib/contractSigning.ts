@@ -1243,22 +1243,24 @@ async function notifyInvoiceApprovers(ctx: Ctx, contract: Row, customerId: strin
       ? { data: [] as Row[] }
       : await db.from('notifications').select('recipient_id').eq('case_type', 'customer').eq('case_id', rootId).eq('title', title).eq('is_read', false)
     const already = new Set(((existing ?? []) as Row[]).map((n) => String(n.recipient_id)))
-    const rows = recipients
-      .filter((id) => !already.has(id))
-      .map((id) => ({
-        recipient_id: id,
-        case_id: rootId,
-        case_type: 'customer',
-        title,
-        preview,
-        case_title: companyName,
-        sender_id: id,
-        sender_name: 'Systemet',
-        is_read: false,
-      }))
+    const rows = recipients.filter((id) => !already.has(id))
     if (rows.length === 0) return
+    // notis_skapa (typ contract_signed_approvers): bara om typen är aktiv för
+    // personen, och köar e-post för den som valt det på Mitt konto
     await write(ctx, `Notis till ${rows.length} faktureringsansvariga: "${title}". ${preview}`, async () => {
-      must(await db.from('notifications').insert(rows), 'Notis')
+      for (const id of rows) {
+        must(await db.rpc('notis_skapa', {
+          p_type: 'contract_signed_approvers',
+          p_recipient_id: id,
+          p_title: title,
+          p_preview: preview,
+          p_case_id: rootId,
+          p_case_type: 'customer',
+          p_case_title: companyName,
+          p_sender_id: id,
+          p_sender_name: 'Systemet',
+        }), 'Notis')
+      }
     })
   } catch (err) {
     // Aldrig kritiskt: signeringen får inte fallera på en notis

@@ -2,14 +2,20 @@
 // Mailnotis-inställningar per tekniker (bokad/ombokad/avbokad).
 // Notiserna skickas av api/cron/send-booking-notifications var 5:e minut —
 // bokningar som skapas i batch (återkommande scheman) grupperas till ETT samlingsmail.
+// Sedan notisinställningarna (3.154.0) är valen teknikerns e-postval för
+// bokningstyperna i notification_user_prefs, samma som under Mitt konto.
 
 import { useState, useEffect } from 'react'
 import { Bell, CalendarClock, UserX, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import Modal from '../../../ui/Modal'
 import Button from '../../../ui/Button'
 import { supabase } from '../../../../lib/supabase'
 import type { Technician } from '../../../../services/technicianManagementService'
+
+// notification_user_prefs finns inte i de genererade databastyperna
+const db = supabase as unknown as SupabaseClient
 
 interface TechnicianNotificationModalProps {
   isOpen: boolean
@@ -22,6 +28,12 @@ type NotificationSettings = {
   notify_on_booking: boolean
   notify_on_reschedule: boolean
   notify_on_unassignment: boolean
+}
+
+const TYPE_KEY: Record<keyof NotificationSettings, string> = {
+  notify_on_booking: 'booking_assigned',
+  notify_on_reschedule: 'booking_rescheduled',
+  notify_on_unassignment: 'booking_unassigned'
 }
 
 const SETTINGS: Array<{
@@ -63,34 +75,82 @@ export default function TechnicianNotificationModal({
   })
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
+  // Teknikerns profil (inloggning). Valen ligger då i notification_user_prefs,
+  // samma rader som personen själv ändrar under Mitt konto. Utan profil gäller
+  // de gamla kolumnerna på technicians.
+  const [profileId, setProfileId] = useState<string | null>(null)
 
   useEffect(() => {
     if (!isOpen || !technician?.id) return
+    let avbruten = false
     setLoading(true)
-    supabase
-      .from('technicians')
-      .select('notify_on_booking, notify_on_reschedule, notify_on_unassignment')
-      .eq('id', technician.id)
-      .single()
-      .then(({ data, error }) => {
-        if (!error && data) {
+    const ladda = async () => {
+      const { data: profil } = await supabase
+        .from('profiles')
+        .select('id')
+        .eq('technician_id', technician.id)
+        .limit(1)
+        .maybeSingle()
+      const pid = profil?.id ?? null
+
+      if (pid) {
+        const { data: prefs } = await db
+          .from('notification_user_prefs')
+          .select('type_key, email_enabled')
+          .eq('user_id', pid)
+          .in('type_key', Object.values(TYPE_KEY))
+        const val = new Map(((prefs ?? []) as { type_key: string; email_enabled: boolean }[])
+          .map(r => [r.type_key, r.email_enabled]))
+        if (!avbruten) {
+          setProfileId(pid)
           setSettings({
-            notify_on_booking: data.notify_on_booking ?? false,
-            notify_on_reschedule: data.notify_on_reschedule ?? false,
-            notify_on_unassignment: data.notify_on_unassignment ?? false
+            notify_on_booking: val.get(TYPE_KEY.notify_on_booking) ?? false,
+            notify_on_reschedule: val.get(TYPE_KEY.notify_on_reschedule) ?? false,
+            notify_on_unassignment: val.get(TYPE_KEY.notify_on_unassignment) ?? false
           })
         }
-        setLoading(false)
-      })
+      } else {
+        const { data } = await supabase
+          .from('technicians')
+          .select('notify_on_booking, notify_on_reschedule, notify_on_unassignment')
+          .eq('id', technician.id)
+          .single()
+        if (!avbruten) {
+          setProfileId(null)
+          if (data) {
+            setSettings({
+              notify_on_booking: data.notify_on_booking ?? false,
+              notify_on_reschedule: data.notify_on_reschedule ?? false,
+              notify_on_unassignment: data.notify_on_unassignment ?? false
+            })
+          }
+        }
+      }
+      if (!avbruten) setLoading(false)
+    }
+    void ladda()
+    return () => { avbruten = true }
   }, [isOpen, technician?.id])
 
   const handleSave = async () => {
     setSaving(true)
     try {
-      const { error } = await supabase
-        .from('technicians')
-        .update(settings)
-        .eq('id', technician.id)
+      const { error } = profileId
+        ? await db
+            .from('notification_user_prefs')
+            .upsert(
+              (Object.keys(TYPE_KEY) as Array<keyof NotificationSettings>).map(k => ({
+                user_id: profileId,
+                type_key: TYPE_KEY[k],
+                email_enabled: settings[k],
+                updated_at: new Date().toISOString()
+              })),
+              { onConflict: 'user_id,type_key' }
+            )
+        : await supabase
+            .from('technicians')
+            .update(settings)
+            .eq('id', technician.id)
 
       if (error) throw error
 

@@ -1,12 +1,12 @@
 // src/components/technician/layout/TechnicianTopHeader.tsx
 
-import { useLocation, Link } from 'react-router-dom'
-import { ChevronRight, Search, Bell } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
+import { ChevronRight, Search } from 'lucide-react'
 import { breadcrumbMap } from './technicianNavConfig'
 import { ViewSwitcher } from '../../shared/ViewSwitcher'
 import { ThemeToggle } from '../../shared/ThemeToggle'
 import { openGlobalSearch } from '../../shared/search/globalSearchEvents'
-import { useTicketsBadge } from '../../../hooks/useTicketsBadge'
+import NotificationBell from '../../communication/NotificationBell'
 
 interface TechnicianTopHeaderProps {
   userName: string
@@ -16,8 +16,6 @@ export function TechnicianTopHeader({ userName }: TechnicianTopHeaderProps) {
   const location = useLocation()
   // Undersidor (t.ex. /specialrapporter/:id) ärver förälderns namn
   const currentLabel = breadcrumbMap[location.pathname] || breadcrumbMap[location.pathname.replace(/\/[^/]+$/, '')] || 'Översikt'
-  // Samma räkning som sidan Tickets: det som väntar på dig
-  const ticketCount = useTicketsBadge()
 
   return (
     <header className="hidden lg:flex fixed top-0 right-0 left-64 h-12 bg-slate-900/80 backdrop-blur-sm border-b border-slate-700/30 z-30 items-center justify-between px-6">
@@ -42,14 +40,8 @@ export function TechnicianTopHeader({ userName }: TechnicianTopHeaderProps) {
 
       {/* Right side icons */}
       <div className="flex items-center gap-2">
-        <Link to="/technician/tickets" className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors relative" aria-label="Notifieringar">
-          <Bell className="w-5 h-5" />
-          {ticketCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-5 h-5 bg-red-500 rounded-full text-[10px] text-[#fff] font-bold flex items-center justify-center">
-              {ticketCount > 9 ? '9+' : ticketCount}
-            </span>
-          )}
-        </Link>
+        {/* Klockan: notiserna (Notiser på Användarkonton personal). Tickets har sin siffra i menyn. */}
+        <NotificationBell />
         <ThemeToggle />
         <ViewSwitcher currentView="technician" variant="header" />
         <div className="w-8 h-8 bg-gradient-to-br from-teal-500 to-emerald-600 rounded-lg flex items-center justify-center cursor-pointer hover:scale-105 transition-transform">

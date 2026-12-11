@@ -1,12 +1,12 @@
 // src/components/coordinator/layout/CoordinatorTopHeader.tsx
 
-import { useLocation, Link } from 'react-router-dom'
-import { ChevronRight, Search, RefreshCw, Bell } from 'lucide-react'
+import { useLocation } from 'react-router-dom'
+import { ChevronRight, Search, RefreshCw } from 'lucide-react'
 import { breadcrumbMap } from './coordinatorNavConfig'
 import { ViewSwitcher } from '../../shared/ViewSwitcher'
 import { ThemeToggle } from '../../shared/ThemeToggle'
 import { openGlobalSearch } from '../../shared/search/globalSearchEvents'
-import { useTicketsBadge } from '../../../hooks/useTicketsBadge'
+import NotificationBell from '../../communication/NotificationBell'
 
 interface CoordinatorTopHeaderProps {
   sidebarCollapsed: boolean
@@ -17,8 +17,6 @@ export function CoordinatorTopHeader({ sidebarCollapsed, userName }: Coordinator
   const location = useLocation()
   // Undersidor (t.ex. /specialrapporter/:id) ärver förälderns namn
   const currentLabel = breadcrumbMap[location.pathname] || breadcrumbMap[location.pathname.replace(/\/[^/]+$/, '')] || 'Översikt'
-  // Samma räkning som sidan Tickets: det som väntar på dig
-  const ticketCount = useTicketsBadge()
 
   return (
     <header
@@ -52,14 +50,8 @@ export function CoordinatorTopHeader({ sidebarCollapsed, userName }: Coordinator
         <button className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors" aria-label="Synka data" title="Synka data">
           <RefreshCw className="w-4 h-4" />
         </button>
-        <Link to="/koordinator/tickets" className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/50 transition-colors relative" aria-label="Notifieringar">
-          <Bell className="w-5 h-5" />
-          {ticketCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 w-5 h-5 bg-red-500 rounded-full text-[10px] text-[#fff] font-bold flex items-center justify-center">
-              {ticketCount > 9 ? '9+' : ticketCount}
-            </span>
-          )}
-        </Link>
+        {/* Klockan: notiserna (Notiser på Användarkonton personal). Tickets har sin siffra i menyn. */}
+        <NotificationBell />
         <ThemeToggle />
         <ViewSwitcher currentView="koordinator" variant="header" />
         <div className="w-8 h-8 bg-gradient-to-br from-teal-500 to-emerald-600 rounded-lg flex items-center justify-center cursor-pointer hover:scale-105 transition-transform">

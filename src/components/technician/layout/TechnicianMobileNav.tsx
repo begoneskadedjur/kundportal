@@ -1,7 +1,7 @@
 // src/components/technician/layout/TechnicianMobileNav.tsx
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { Bell, Menu, X, LogOut, Bug, Search } from 'lucide-react'
+import { Menu, X, LogOut, Bug, Search } from 'lucide-react'
 import { openGlobalSearch } from '../../shared/search/globalSearchEvents'
 import { BugReportModal } from '../../shared/BugReportModal'
 import { topLevelItems, navGroups, mobileBottomItems } from './technicianNavConfig'
@@ -12,7 +12,7 @@ import { IntranetLink } from '../../shared/IntranetLink'
 import { ChangelogLink } from '../../shared/ChangelogLink'
 import { ProfileLink } from '../../shared/ProfileLink'
 import { ThemeToggle } from '../../shared/ThemeToggle'
-import { useTicketsBadge } from '../../../hooks/useTicketsBadge'
+import NotificationBell from '../../communication/NotificationBell'
 
 interface TechnicianMobileNavProps {
   currentPath: string
@@ -22,8 +22,6 @@ interface TechnicianMobileNavProps {
 export function TechnicianMobileNav({ currentPath, onSignOut }: TechnicianMobileNavProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false)
   const [showBugModal, setShowBugModal] = useState(false)
-  // Samma räkning som sidan Tickets: det som väntar på dig
-  const ticketCount = useTicketsBadge()
 
   return (
     <>
@@ -45,14 +43,8 @@ export function TechnicianMobileNav({ currentPath, onSignOut }: TechnicianMobile
             <Search className="w-5 h-5" />
           </button>
           <ThemeToggle />
-          <Link to="/technician/tickets" className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 relative" aria-label="Notifieringar">
-            <Bell className="w-5 h-5" />
-            {ticketCount > 0 && (
-              <span className="absolute top-1 right-1 w-4 h-4 bg-red-500 rounded-full text-[9px] text-[#fff] font-bold flex items-center justify-center">
-                {ticketCount > 9 ? '9+' : ticketCount}
-              </span>
-            )}
-          </Link>
+          {/* Klockan: notiserna (Notiser på Användarkonton personal). Tickets har sin siffra i menyn. */}
+          <NotificationBell />
           <button
             onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
             className="p-2 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800"
