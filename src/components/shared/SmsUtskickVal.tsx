@@ -190,7 +190,7 @@ export function SmsUtskickVal({
               checked={val === opt.value}
               disabled={!mobil || disabled}
               onChange={() => onChange(opt.value)}
-              className="text-[#20c58f] focus:ring-[#20c58f]"
+              className="w-4 h-4 accent-[#20c58f] text-[#20c58f] focus:ring-[#20c58f]"
             />
             <span className="text-sm text-slate-300">{opt.label}</span>
           </label>
