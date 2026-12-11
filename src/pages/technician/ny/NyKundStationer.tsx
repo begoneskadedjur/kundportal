@@ -383,7 +383,12 @@ export default function NyKundStationer() {
         article_id: formData.article_id ?? null,
       })
       if (!result.success) throw new Error(result.error)
-      if (formData.photo) await EquipmentService.uploadEquipmentPhoto(station.id, formData.photo)
+      if (formData.photo) {
+        const photoResult = await EquipmentService.uploadEquipmentPhoto(station.id, formData.photo)
+        if (!photoResult.success) {
+          toast.error(`Stationen sparades men inte fotot: ${photoResult.error ?? 'okänt fel'}`, { duration: 8000 })
+        }
+      }
       if (formData.is_addon || station.is_addon) {
         const missing = await AddonStationBillingService.syncAfterStationChange(
           station.customer_id,

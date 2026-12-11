@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.153.1',
+    date: '2026-12-11',
+    title: 'Foton på stationer sparas igen',
+    items: [
+      { kind: 'buggfix', text: 'Foton tagna med mobilen när du sätter ut eller redigerar en station nekas inte längre för att de är över 5 MB. Bilden görs mindre innan den sparas, så en vanlig kamerabild går igenom.' },
+      { kind: 'buggfix', text: 'Foton från iPhone sparas som små bilder i stället för filer på 4–5 MB, vilket också gör att kontrollfoton laddas snabbare.' },
+      { kind: 'andring', text: 'Du kan välja ett foto ur galleriet på Android, inte bara ta ett nytt med kameran.' },
+      { kind: 'buggfix', text: 'Kan fotot inte sparas får du ett meddelande om det. Tidigare sparades stationen utan foto utan att något syntes.' },
+    ],
+  },
+  {
     version: '3.153.0',
     date: '2026-12-10',
     title: 'Rapporttexten försvinner inte när ärendet stängs',

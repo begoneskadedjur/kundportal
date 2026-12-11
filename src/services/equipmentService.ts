@@ -1,7 +1,7 @@
 // src/services/equipmentService.ts - Service för utrustningsplacering
 import { supabase } from '../lib/supabase'
 import { fetchAllRows } from '../lib/fetchAllRows'
-import { compressToWebP } from '../utils/imageUtils'
+import { isImageFile, prepareImageUpload } from '../utils/imageUtils'
 import { canonicalTypeCode } from '../utils/stationTaxonomy'
 import {
   EquipmentPlacement,
@@ -383,26 +383,27 @@ export class EquipmentService {
     try {
       console.log('Laddar upp foto för utrustning:', equipmentId, file.name)
 
-      // Validera filtyp
-      if (!ALLOWED_IMAGE_TYPES.includes(file.type)) {
+      // Validera filtyp (HEIC kan sakna file.type, därför även filändelsen)
+      if (!isImageFile(file)) {
         return {
           success: false,
           error: 'Ogiltigt filformat. Tillåtna: JPEG, PNG, WebP, HEIC'
         }
       }
 
-      // Validera filstorlek
-      if (file.size > MAX_EQUIPMENT_IMAGE_SIZE) {
+      // Komprimera först: en kamerabild på 4–8 MB blir några hundra kB.
+      // Gränsen gäller det som laddas upp, inte originalet.
+      const { blob: compressed, contentType, extension } = await prepareImageUpload(file)
+      if (compressed.size > MAX_EQUIPMENT_IMAGE_SIZE) {
         return {
           success: false,
-          error: `Filen är för stor. Max ${MAX_EQUIPMENT_IMAGE_SIZE / 1024 / 1024}MB.`
+          error: `Bilden är för stor även efter komprimering. Max ${MAX_EQUIPMENT_IMAGE_SIZE / 1024 / 1024} MB.`
         }
       }
 
       // Generera unik sökväg
-      const compressed = await compressToWebP(file)
       const timestamp = Date.now()
-      const filePath = `${equipmentId}/${timestamp}.webp`
+      const filePath = `${equipmentId}/${timestamp}.${extension}`
 
       // Ladda upp till storage
       const { data: uploadData, error: uploadError } = await supabase.storage
@@ -410,7 +411,7 @@ export class EquipmentService {
         .upload(filePath, compressed, {
           cacheControl: '3600',
           upsert: false,
-          contentType: 'image/webp'
+          contentType
         })
 
       if (uploadError) {

@@ -292,6 +292,7 @@ export function useEtableringsflode({ technicianId, technicianName, fetchedEquip
           )
           if (!photoResult.success) {
             console.error('Foto kunde inte laddas upp:', photoResult.error)
+            toast.error(`Stationen sparades men inte fotot: ${photoResult.error ?? 'okänt fel'}`, { duration: 8000 })
           }
         }
 
@@ -372,6 +373,7 @@ export function useEtableringsflode({ technicianId, technicianName, fetchedEquip
           )
           if (!photoResult.success) {
             console.error('Foto kunde inte laddas upp:', photoResult.error)
+            toast.error(`Stationen sparades men inte fotot: ${photoResult.error ?? 'okänt fel'}`, { duration: 8000 })
           }
         }
 

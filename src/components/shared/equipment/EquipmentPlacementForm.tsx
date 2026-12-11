@@ -14,6 +14,7 @@ import {
   requiresSerialNumber
 } from '../../../types/database'
 import { useGpsLocation } from '../../../hooks/useGpsLocation'
+import { isImageFile, MAX_RAW_PHOTO_SIZE } from '../../../utils/imageUtils'
 import { useAddonRemovalGuard, useAddonPaidLock } from '../../../hooks/useAddonRemovalGuard'
 import AddonRemovalNotice, { AddonPaidLockNotice } from './AddonRemovalNotice'
 import { MapLocationPicker, type ExistingStation } from './MapLocationPicker'
@@ -543,14 +544,14 @@ export function EquipmentPlacementForm({
   const handlePhotoChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (file) {
-      // Validera filtyp och storlek
-      const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/heic']
-      if (!allowedTypes.includes(file.type)) {
+      // Validera filtyp och storlek. Bilden komprimeras vid uppladdning,
+      // så en kamerabild på 4–8 MB ska gå igenom här.
+      if (!isImageFile(file)) {
         setErrors(prev => ({ ...prev, photo: 'Ogiltigt filformat. Tillåtna: JPEG, PNG, WebP, HEIC' }))
         return
       }
-      if (file.size > 5 * 1024 * 1024) {
-        setErrors(prev => ({ ...prev, photo: 'Filen är för stor. Max 5MB.' }))
+      if (file.size > MAX_RAW_PHOTO_SIZE) {
+        setErrors(prev => ({ ...prev, photo: `Filen är för stor. Max ${MAX_RAW_PHOTO_SIZE / 1024 / 1024} MB.` }))
         return
       }
 
@@ -1275,10 +1276,9 @@ export function EquipmentPlacementForm({
             </div>
             <input
               type="file"
-              accept="image/jpeg,image/png,image/webp,image/heic"
+              accept="image/*"
               onChange={handlePhotoChange}
               className="hidden"
-              capture="environment"
             />
           </label>
         )}

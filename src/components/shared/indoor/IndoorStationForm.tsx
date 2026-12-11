@@ -31,7 +31,7 @@ import {
   INSPECTION_STATUS_CONFIG,
   generateStationNumber
 } from '../../../types/indoor'
-import { MAX_STATION_PHOTO_SIZE, ALLOWED_PHOTO_TYPES } from '../../../services/indoorStationService'
+import { isImageFile, MAX_RAW_PHOTO_SIZE } from '../../../utils/imageUtils'
 import { inspectionStatusLabel, useInspectionStatusLabels } from '../../../hooks/useInspectionStatusLabels'
 import { StationTypeService, type ChangeStationTypeResult } from '../../../services/stationTypeService'
 import { StationTypeTile, ChangeStationTypeModal, type ChangeStationTypeChoice } from '../stations'
@@ -293,13 +293,14 @@ export function IndoorStationForm({
     const file = e.target.files?.[0]
     if (!file) return
 
-    if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
-      setError('Ogiltigt bildformat. Använd JPG, PNG eller WebP.')
+    // Bilden komprimeras vid uppladdning, så en kamerabild på 4–8 MB ska gå igenom
+    if (!isImageFile(file)) {
+      setError('Ogiltigt bildformat. Använd JPG, PNG, WebP eller HEIC.')
       return
     }
 
-    if (file.size > MAX_STATION_PHOTO_SIZE) {
-      setError(`Bilden är för stor. Max ${MAX_STATION_PHOTO_SIZE / 1024 / 1024}MB`)
+    if (file.size > MAX_RAW_PHOTO_SIZE) {
+      setError(`Bilden är för stor. Max ${MAX_RAW_PHOTO_SIZE / 1024 / 1024} MB`)
       return
     }
 
@@ -846,8 +847,7 @@ export function IndoorStationForm({
         <input
           ref={fileInputRef}
           type="file"
-          accept={ALLOWED_PHOTO_TYPES.join(',')}
-          capture="environment"
+          accept="image/*"
           onChange={handlePhotoSelect}
           className="hidden"
         />

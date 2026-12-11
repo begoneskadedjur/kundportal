@@ -1160,7 +1160,10 @@ export function CustomerStationsModal({
                                 })
                                 if (!result.success) throw new Error(result.error)
                                 if (formData.photo) {
-                                  await EquipmentService.uploadEquipmentPhoto(selectedOutdoorStation.id, formData.photo)
+                                  const photoResult = await EquipmentService.uploadEquipmentPhoto(selectedOutdoorStation.id, formData.photo)
+                                  if (!photoResult.success) {
+                                    toast.error(`Stationen sparades men inte fotot: ${photoResult.error ?? 'okänt fel'}`, { duration: 8000 })
+                                  }
                                 }
                                 if (formData.is_addon || selectedOutdoorStation.is_addon) {
                                   const missing = await AddonStationBillingService.syncAfterStationChange(

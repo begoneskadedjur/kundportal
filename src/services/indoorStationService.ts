@@ -1,6 +1,6 @@
 // src/services/indoorStationService.ts - Service för inomhusstationer
 import { supabase } from '../lib/supabase'
-import { compressToWebP } from '../utils/imageUtils'
+import { isImageFile, prepareImageUpload, MAX_RAW_PHOTO_SIZE } from '../utils/imageUtils'
 import type {
   IndoorStation,
   IndoorStationWithRelations,
@@ -648,16 +648,16 @@ export class IndoorStationService {
    * Ladda upp stationsfoto
    */
   private static async uploadStationPhoto(file: File): Promise<string> {
-    const compressed = await compressToWebP(file)
+    const { blob: compressed, contentType, extension } = await prepareImageUpload(file)
     const timestamp = Date.now()
-    const path = `stations/${timestamp}.webp`
+    const path = `stations/${timestamp}.${extension}`
 
     const { error } = await supabase.storage
       .from(INDOOR_STATION_PHOTOS_BUCKET)
       .upload(path, compressed, {
         cacheControl: '3600',
         upsert: false,
-        contentType: 'image/webp'
+        contentType
       })
 
     if (error) {
@@ -671,16 +671,16 @@ export class IndoorStationService {
    * Ladda upp inspektionsfoto
    */
   private static async uploadInspectionPhoto(stationId: string, file: File): Promise<string> {
-    const compressed = await compressToWebP(file)
+    const { blob: compressed, contentType, extension } = await prepareImageUpload(file)
     const timestamp = Date.now()
-    const path = `inspections/${stationId}/${timestamp}.webp`
+    const path = `inspections/${stationId}/${timestamp}.${extension}`
 
     const { error } = await supabase.storage
       .from(INDOOR_STATION_PHOTOS_BUCKET)
       .upload(path, compressed, {
         cacheControl: '3600',
         upsert: false,
-        contentType: 'image/webp'
+        contentType
       })
 
     if (error) {
@@ -694,15 +694,15 @@ export class IndoorStationService {
    * Validera fotoformat och storlek
    */
   private static validatePhoto(file: File): void {
-    if (!ALLOWED_PHOTO_TYPES.includes(file.type)) {
-      throw new Error(
-        `Ogiltigt bildformat. Tillåtna format: ${ALLOWED_PHOTO_TYPES.map(t => t.split('/')[1]).join(', ')}`
-      )
+    // HEIC kan sakna file.type, därför även filändelsen
+    if (!isImageFile(file)) {
+      throw new Error('Ogiltigt bildformat. Tillåtna format: jpeg, png, webp, heic')
     }
 
-    if (file.size > MAX_STATION_PHOTO_SIZE) {
+    // Originalet får vara stort: bilden komprimeras före uppladdning
+    if (file.size > MAX_RAW_PHOTO_SIZE) {
       throw new Error(
-        `Bilden är för stor. Maxstorlek: ${MAX_STATION_PHOTO_SIZE / 1024 / 1024}MB`
+        `Bilden är för stor. Maxstorlek: ${MAX_RAW_PHOTO_SIZE / 1024 / 1024} MB`
       )
     }
   }
