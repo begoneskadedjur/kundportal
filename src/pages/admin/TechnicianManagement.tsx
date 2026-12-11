@@ -15,6 +15,7 @@ import TechnicianModal from '../../components/admin/technicians/management/Techn
 import AbaxVehicleModal from '../../components/admin/technicians/management/AbaxVehicleModal'
 import WorkScheduleModal from '../../components/admin/technicians/management/WorkScheduleModal'
 import TechnicianNotificationModal from '../../components/admin/technicians/management/TechnicianNotificationModal'
+import NotisInstallningar from '../../components/admin/notiser/NotisInstallningar'
 
 import { technicianManagementService, type Technician, type TechnicianStats, type ExtraPortalRole } from '../../services/technicianManagementService'
 import { ALL_INCIDENT_TYPES, INCIDENT_TYPE_CONFIG, type IncidentType } from '../../types/caseIncidents'
@@ -28,6 +29,13 @@ const STAFF_ROLES = [
 
 export default function TechnicianManagement() {
   const [searchParams, setSearchParams] = useSearchParams()
+  const flik: 'personal' | 'notiser' = searchParams.get('flik') === 'notiser' ? 'notiser' : 'personal'
+  const bytFlik = (ny: 'personal' | 'notiser') => {
+    const next = new URLSearchParams(searchParams)
+    if (ny === 'personal') next.delete('flik')
+    else next.set('flik', ny)
+    setSearchParams(next, { replace: true })
+  }
   // Data state
   const [technicians, setTechnicians] = useState<Technician[]>([])
   const [filteredTechnicians, setFilteredTechnicians] = useState<Technician[]>([])
@@ -263,6 +271,34 @@ export default function TechnicianManagement() {
         </div>
       </div>
 
+      {/* Flikar */}
+      <div role="tablist" aria-label="Visa" className="flex gap-5 sm:gap-6 border-b border-slate-700 overflow-x-auto">
+        {([
+          { v: 'personal', text: 'Personal' },
+          { v: 'notiser', text: 'Notiser' },
+        ] as const).map(f => (
+          <button
+            key={f.v}
+            type="button"
+            role="tab"
+            aria-selected={flik === f.v}
+            onClick={() => bytFlik(f.v)}
+            className={`min-h-[44px] -mb-px flex-shrink-0 flex items-center gap-1.5 border-b-2 text-[15px] font-semibold whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] ${
+              flik === f.v ? 'border-[#20c58f] text-white' : 'border-transparent text-slate-400 hover:text-white'
+            }`}
+          >
+            {f.text}
+          </button>
+        ))}
+      </div>
+
+      {flik === 'notiser' && (
+        <div role="tabpanel" aria-label="Notiser">
+          <NotisInstallningar />
+        </div>
+      )}
+
+      <div role="tabpanel" aria-label="Personal" className={flik === 'personal' ? 'space-y-4 sm:space-y-6' : 'hidden'}>
       {/* Stat-kort */}
       <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
         {statCards.map(({ label, value, icon: Icon, color }) => {
@@ -448,6 +484,7 @@ export default function TechnicianManagement() {
           ))}
         </div>
       )}
+      </div>
 
       {/* Modaler */}
       <TechnicianModal

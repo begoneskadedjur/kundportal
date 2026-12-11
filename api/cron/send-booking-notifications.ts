@@ -17,6 +17,7 @@ import { createClient } from '@supabase/supabase-js'
 import { requireCronSecret } from '../_lib/cronAuth'
 import { withCronLog } from '../_lib/cronLogger'
 import { baseTemplate } from '../email-templates'
+import { skickaVantandeNotisMejl } from '../_lib/notisEpost'
 import { FREQUENCY_CONFIG, DAY_PATTERN_CONFIG } from '../../src/types/recurringSchedule'
 import type { RecurringFrequency, RecurringDayPattern, CustomFrequencyConfig } from '../../src/types/recurringSchedule'
 
@@ -335,6 +336,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
   const result = await withCronLog('send-booking-notifications', async () => {
     if (!RESEND_API_KEY) throw new Error('RESEND_API_KEY saknas')
 
+    // Notiser i klockan som personen valt att även få som e-post (Mitt konto)
+    const notisMejl = await skickaVantandeNotisMejl(supabase)
+
     const settledBefore = new Date(Date.now() - SETTLING_MINUTES * 60 * 1000).toISOString()
 
     // Hämta även färska rader: ett schema skickas först när dess SENASTE rad
@@ -354,6 +358,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         emails_sent: 0,
         notifications_processed: 0,
         technicians_with_errors: [] as Array<{ technician_id: string; message: string }>,
+        notis_mejl: notisMejl,
       },
     }
     const allRows = (pending ?? []) as QueueRow[]
@@ -458,6 +463,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         emails_sent: emailsSent,
         notifications_processed: processed,
         technicians_with_errors: errors,
+        notis_mejl: notisMejl,
       },
     }
   })

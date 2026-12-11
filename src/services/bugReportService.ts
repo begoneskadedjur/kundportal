@@ -4,8 +4,6 @@ import { supabase } from '../lib/supabase'
 import type { BugReport, BugReportStatus, CreateBugReportInput } from '../types/bugReport'
 import { BUG_STATUS_CONFIG } from '../types/bugReport'
 
-const BUG_ADMIN_ID = '4ef86aa9-8f9f-4602-a4fd-967d0424697a'
-
 export class BugReportService {
   static async create(
     input: CreateBugReportInput,
@@ -46,19 +44,21 @@ export class BugReportService {
       }
     }
 
-    // Notis till christian.k@begone.se om ny buggrapport
-    if (userId !== BUG_ADMIN_ID) {
-      await supabase.from('notifications').insert({
-        recipient_id: BUG_ADMIN_ID,
-        case_id: null,
-        case_type: null,
-        title: 'Ny buggrapport inkom',
-        preview: `${userName}: ${input.title}`,
-        sender_id: userId,
-        sender_name: userName,
-        source_comment_id: null,
-        case_title: input.title,
-      })
+    // Notis till alla som har "Ny buggrapport" aktiv (Notiser på
+    // Användarkonton personal). E-post köas av databasen för dem som valt det.
+    try {
+      const { data: mottagare } = await supabase.rpc('notis_mottagare', { p_type: 'bug_report_new' })
+      for (const recipientId of ((mottagare ?? []) as string[]).filter(id => id !== userId)) {
+        await supabase.rpc('skapa_notis', {
+          p_type: 'bug_report_new',
+          p_recipient_id: recipientId,
+          p_title: 'Ny buggrapport inkom',
+          p_preview: `${userName}: ${input.title}`,
+          p_case_title: input.title,
+        })
+      }
+    } catch (e) {
+      console.error('Notis om buggrapport kunde inte skapas:', e)
     }
 
     return { data: { ...report, image_path }, error: null }
@@ -104,17 +104,13 @@ export class BugReportService {
     if (error) return { error: error.message }
 
     // Skicka notis till rapportören (om det inte är admin själv)
-    if (report?.reported_by_id && report.reported_by_id !== BUG_ADMIN_ID) {
-      await supabase.from('notifications').insert({
-        recipient_id: report.reported_by_id,
-        case_id: null,
-        case_type: null,
-        title: 'Din buggrapport uppdaterades',
-        preview: `Status ändrades till: ${BUG_STATUS_CONFIG[status].label}`,
-        sender_id: adminId,
-        sender_name: 'BeGone Support',
-        source_comment_id: null,
-        case_title: report.title,
+    if (report?.reported_by_id && report.reported_by_id !== adminId) {
+      await supabase.rpc('skapa_notis', {
+        p_type: 'bug_report_updated',
+        p_recipient_id: report.reported_by_id,
+        p_title: 'Din buggrapport uppdaterades',
+        p_preview: `Status ändrades till: ${BUG_STATUS_CONFIG[status].label}`,
+        p_case_title: report.title,
       })
     }
 

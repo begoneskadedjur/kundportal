@@ -102,6 +102,8 @@ export interface Notification {
    * för notisen om att man blivit upphandlingsansvarig).
    */
   case_type: CaseType | 'customer' | 'procurement' | 'web_inquiry' | 'lead';
+  /** Notistyp (notification_types.key), null för upphandling och okänt */
+  type?: string | null;
   title: string;
   preview: string;
   case_title: string | null;

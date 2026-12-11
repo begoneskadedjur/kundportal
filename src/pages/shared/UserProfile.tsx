@@ -4,7 +4,8 @@
 // inloggningen, gäller alla roller). Kundernas organisationsportal har en egen
 // variant (UserProfileModal) som inte påverkas här.
 //
-// Grupperna, i den här ordningen: Profil, Visning, Appen på hemskärmen, Säkerhet, Konto.
+// Grupperna, i den här ordningen: Profil, Visning, Notiser och e-post (bara personalen),
+// Appen på hemskärmen, Säkerhet, Konto.
 // Vid tvingat lösenordsbyte ligger Säkerhet först och Profil är låst tills det är gjort.
 // I nya arbetsvyn döljs sidans egen rubrik, sidhuvudet säger redan Mitt konto.
 
@@ -17,6 +18,7 @@ import { useTheme, type ThemePreference } from '../../contexts/ThemeContext'
 import { useNyArbetsvy, useHarTeknikerVisning } from '../../hooks/useNyArbetsvy'
 import { Icon, type IconName } from '../../components/icons/Icon'
 import { PwaInstallSection } from '../../components/shared/PwaInstallSection'
+import NotisInstallningar from '../../components/shared/notiser/NotisInstallningar'
 import VisningInstallningar from '../../components/technician/ny/VisningInstallningar'
 import { useNySidhuvud } from '../../components/technician/ny/layout/NySidhuvud'
 import { Genomgang, type GenomgangSteg } from '../../components/technician/ny/hjalp/Genomgang'
@@ -65,6 +67,7 @@ const LOSENKRAV: { text: string; ok: (p: string) => boolean }[] = [
 
 const GENOMGANG: GenomgangSteg[] = [
   { rubrik: 'Visning', text: 'Här stänger du av hjälptexterna och genomgångarna när du kan sidorna, och väljer tema. Valen sparas på ditt konto.', mal: 'konto-visning' },
+  { rubrik: 'Notiser och e-post', text: 'Notiserna visas alltid i klockan. Här väljer du vilka du också vill få som e-post.', mal: 'konto-notiser' },
   { rubrik: 'Appen på hemskärmen', text: 'Lägg portalen på telefonens hemskärm, så öppnas den som en app.', mal: 'konto-app' },
   { rubrik: 'Säkerhet', text: 'Byt lösenord här. Du behöver ditt nuvarande lösenord.', mal: 'konto-sakerhet' },
 ]
@@ -377,6 +380,9 @@ export default function UserProfile({ embedded = false }: UserProfileProps) {
     return profile?.role ? [rollnamn(profile.role)] : []
   }, [availableViews, profile?.role])
 
+  // Notisinställningarna gäller bara personalen
+  const arPersonal = ['admin', 'koordinator', 'technician', 'säljare'].includes(profile?.role ?? '')
+
   const initialer = (displayName || email).split(/[\s@.]+/).filter(Boolean).slice(0, 2).map(s => s[0]?.toUpperCase()).join('') || '?'
   const medlemSedan = user?.created_at ? new Date(user.created_at).toLocaleDateString('sv-SE') : 'Okänt'
 
@@ -535,6 +541,13 @@ export default function UserProfile({ embedded = false }: UserProfileProps) {
             Valen sparas på ditt konto, inte bara i telefonen.
           </p>
         </Grupp>
+
+        {/* Notiser och e-post */}
+        {arPersonal && (
+          <Grupp id="grupp-notiser" titel="Notiser och e-post" mal="konto-notiser">
+            <NotisInstallningar />
+          </Grupp>
+        )}
 
         {/* Appen på hemskärmen */}
         <Grupp id="grupp-app" titel="Appen på hemskärmen" mal="konto-app">

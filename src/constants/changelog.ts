@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.154.0',
+    date: '2026-12-11',
+    title: 'Notiser: välj själv vad du vill ha som e-post',
+    items: [
+      { kind: 'nyhet', text: 'Under Mitt konto finns Notiser och e-post: där ser du vilka notiser du får i klockan och väljer vilka du också vill få som e-post.' },
+      { kind: 'nyhet', text: 'Admin styr under Användarkonton personal, fliken Notiser, vilka notiser som är på för varje roll, och kan göra undantag för enskilda personer.' },
+      { kind: 'nyhet', text: 'Du får en notis när kunden signerar en offert eller ett avtal som du skapat eller är ansvarig för, och koordinatorn får en notis när kunden skriver en kommentar i Oneflow.' },
+      { kind: 'buggfix', text: 'Nya notiser syns i klockan direkt, utan att du behöver ladda om sidan.' },
+    ],
+  },
+  {
     version: '3.153.1',
     date: '2026-12-11',
     title: 'Foton på stationer sparas igen',

@@ -587,6 +587,88 @@ const extractSigningDeadline = (details: any): string | null => {
   return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) ? dateStr : null
 }
 
+// Notiser om dokument (workshop 2026-11-26). Går via public.notis_skapa, som
+// bara skapar notisen om typen är aktiv för personen (Notiser på Användarkonton
+// personal) och köar e-post för den som valt det (Mitt konto). case_id =
+// contracts.id och case_type null: klockan öppnar då Dokumentsigneringen.
+const dokumentFor = async (contractId: string) => {
+  const { data } = await supabase
+    .from('contracts')
+    .select('id, type, company_name, contact_person, created_by_email, begone_employee_email')
+    .eq('oneflow_contract_id', contractId)
+    .maybeSingle()
+  return data as {
+    id: string; type: string | null; company_name: string | null; contact_person: string | null
+    created_by_email: string | null; begone_employee_email: string | null
+  } | null
+}
+
+// Kunden har signerat: notis till den som skapade dokumentet och ansvarig på BeGone
+const notifyDocumentOwners = async (contractId: string, signerName: string): Promise<void> => {
+  try {
+    const doc = await dokumentFor(contractId)
+    if (!doc) return
+    const emails = [...new Set([doc.created_by_email, doc.begone_employee_email]
+      .filter((e): e is string => !!e)
+      .flatMap(e => [e, e.toLowerCase()]))]
+    if (emails.length === 0) return
+    const { data: profiler } = await supabase.from('profiles').select('id').in('email', emails)
+    const namn = doc.company_name || doc.contact_person || 'kunden'
+    const slag = documentKindOf(doc.type) === 'offer' ? 'Offert' : 'Avtal'
+    for (const recipientId of [...new Set((profiler ?? []).map(p => p.id as string))]) {
+      // Webhooken kan komma flera gånger för samma signering
+      const { data: finns } = await supabase
+        .from('notifications')
+        .select('id')
+        .eq('recipient_id', recipientId)
+        .eq('type', 'document_signed')
+        .eq('case_id', doc.id)
+        .limit(1)
+      if (finns && finns.length > 0) continue
+      await supabase.rpc('notis_skapa', {
+        p_type: 'document_signed',
+        p_recipient_id: recipientId,
+        p_title: `${slag} signerat: ${namn}`,
+        p_preview: `Signerat av ${signerName}`,
+        p_case_id: doc.id,
+        p_case_title: namn,
+        p_sender_name: 'Oneflow',
+      })
+    }
+  } catch (err) {
+    console.error('notifyDocumentOwners fel:', err)
+  }
+}
+
+// Kunden har kommenterat i Oneflow: notis till alla med typen aktiv (koordinatorer som standard)
+const notifyCustomerComment = async (
+  contractId: string,
+  nya: Array<{ author: string | null; body: string }>
+): Promise<void> => {
+  try {
+    const doc = await dokumentFor(contractId)
+    if (!doc) return
+    const { data: mottagare } = await supabase.rpc('notis_mottagare', { p_type: 'document_customer_comment' })
+    const namn = doc.company_name || doc.contact_person || 'kunden'
+    const senaste = nya[nya.length - 1]
+    const text = senaste.body.length > 200 ? `${senaste.body.slice(0, 200)}…` : senaste.body
+    const preview = `${senaste.author || 'Kunden'}: ${text}${nya.length > 1 ? ` (${nya.length} nya kommentarer)` : ''}`
+    for (const recipientId of (mottagare ?? []) as string[]) {
+      await supabase.rpc('notis_skapa', {
+        p_type: 'document_customer_comment',
+        p_recipient_id: recipientId,
+        p_title: `Kundkommentar: ${namn}`,
+        p_preview: preview,
+        p_case_id: doc.id,
+        p_case_title: namn,
+        p_sender_name: senaste.author || 'Kunden',
+      })
+    }
+  } catch (err) {
+    console.error('notifyCustomerComment fel:', err)
+  }
+}
+
 // Synka Oneflow-kommentarer till oneflow_comments (dokumentchatten).
 // Körs vid comment:create-webhook — hämtar hela tråden och upsertar, så även
 // historik/svar som skapats innan persistensen fångas ikapp.
@@ -635,6 +717,15 @@ const syncOneflowComments = async (contractId: string): Promise<void> => {
       }
     })
 
+    // Vilka kommentarer är nya? Upserten skriver om hela tråden, så jämför
+    // mot det som redan är sparat innan den körs.
+    const { data: befintliga } = await supabase
+      .from('oneflow_comments')
+      .select('oneflow_comment_id')
+      .eq('oneflow_contract_id', contractId)
+    const kanda = new Set((befintliga ?? []).map(r => Number(r.oneflow_comment_id)))
+    const nyaFranKund = rows.filter(r => r.author_type === 'customer' && !r.is_private && !kanda.has(r.oneflow_comment_id))
+
     const { error } = await supabase
       .from('oneflow_comments')
       .upsert(rows, { onConflict: 'oneflow_comment_id', ignoreDuplicates: false })
@@ -642,6 +733,9 @@ const syncOneflowComments = async (contractId: string): Promise<void> => {
       console.error('💬 Kunde inte spara kommentarer:', error)
     } else {
       console.log(`💬 ${rows.length} kommentarer synkade för kontrakt ${contractId}`)
+      if (nyaFranKund.length > 0) {
+        await notifyCustomerComment(contractId, nyaFranKund.map(r => ({ author: r.author_name, body: r.body })))
+      }
     }
   } catch (err) {
     console.error('💬 syncOneflowComments fel:', err)
@@ -1464,6 +1558,7 @@ const processWebhookEvents = async (payload: OneflowWebhookPayload) => {
               || contractData.contact_person || contractData.company_name || 'mottagare'
             await logOfferEventToCase(contractId, `✅ ${documentEventText(signedKind, 'signed', signerName)}`)
             await logOfferEventToEventLog(contractId, 'offer_signed', documentEventText(signedKind, 'signed', signerName))
+            await notifyDocumentOwners(contractId, signerName)
           }
           break
 

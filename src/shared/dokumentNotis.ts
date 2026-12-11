@@ -17,10 +17,15 @@ export const DOKUMENT_RABATT_PREFIX = {
 
 const DOKUMENT_PREFIX = [DOKUMENT_PAMINNELSE_PREFIX, ...Object.values(DOKUMENT_RABATT_PREFIX)]
 
-/** Notis som ska öppna Dokumentsigneringen (påminnelse eller rabatt på dokument) */
-export function arDokumentPaminnelse(n: { case_type?: string | null; title?: string | null }): boolean {
+/** Notistyper (notifications.type) som gäller ett dokument i contracts */
+const DOKUMENT_TYPER = ['document_signed', 'document_customer_comment', 'document_reminder', 'discount_request', 'discount_decision']
+
+/** Notis som ska öppna Dokumentsigneringen (påminnelse, rabatt, signering eller kundkommentar) */
+export function arDokumentPaminnelse(n: { case_type?: string | null; title?: string | null; type?: string | null }): boolean {
+  if (n.case_type) return false
+  if (n.type && DOKUMENT_TYPER.includes(n.type)) return true
   const titel = n.title ?? ''
-  return !n.case_type && DOKUMENT_PREFIX.some(p => titel.startsWith(p))
+  return DOKUMENT_PREFIX.some(p => titel.startsWith(p))
 }
 
 /** Dokumentsigneringen med dokumentet öppet, i den portal användaren står i */
