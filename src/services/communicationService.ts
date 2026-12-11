@@ -587,9 +587,36 @@ export function subscribeToNotifications(
   onNewNotification: (notification: Notification) => void,
   onUpdatedNotification?: (notification: Notification) => void
 ) {
+  let channel: ReturnType<typeof supabase.channel> | null = null;
+  let avslutad = false;
+
+  // Realtidsanslutningen måste ha användarens token, annars ansluter kanalen
+  // som anonym och RLS (recipient_id = auth.uid()) filtrerar bort varje
+  // händelse. supabase-js 2.52 sätter inte token när sidan laddas med en
+  // sparad inloggning (klicktest 2026-12-11: SUBSCRIBED men inga händelser).
+  void (async () => {
+    const { data } = await supabase.auth.getSession();
+    if (data.session?.access_token) {
+      await supabase.realtime.setAuth(data.session.access_token);
+    }
+    if (avslutad) return;
+    channel = skapaNotisKanal(userId, onNewNotification, onUpdatedNotification);
+  })();
+
+  return () => {
+    avslutad = true;
+    if (channel) supabase.removeChannel(channel);
+  };
+}
+
+function skapaNotisKanal(
+  userId: string,
+  onNewNotification: (notification: Notification) => void,
+  onUpdatedNotification?: (notification: Notification) => void
+) {
   // Unikt kanalnamn per prenumeration: klockan kan finnas flera gånger på
   // sidan, och samma namn gjorde att de störde ut varandra
-  const channel = supabase
+  return supabase
     .channel(`notifications:${userId}:${Math.random().toString(36).slice(2, 10)}`)
     .on(
       'postgres_changes',
@@ -616,10 +643,6 @@ export function subscribeToNotifications(
       }
     )
     .subscribe();
-
-  return () => {
-    supabase.removeChannel(channel);
-  };
 }
 
 // === LÄSBEKRÄFTELSER ===
