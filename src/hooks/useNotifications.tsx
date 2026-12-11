@@ -170,8 +170,21 @@ export function useNotifications(): UseNotificationsReturn {
 
     loadInitialData();
 
+    return () => {
+      isCancelled = true;
+    };
+  }, [user?.id, authLoading]); // Kör när user.id eller authLoading ändras
+
+  // Realtid: egen effekt, så att prenumerationen alltid finns kvar. Tidigare låg
+  // den i laddningseffekten ovan, som returnerar tidigt när datan redan är
+  // laddad: kördes effekten om (authLoading växlar) avslutade städningen
+  // prenumerationen och ingen ny skapades.
+  useEffect(() => {
+    if (authLoading || !user?.id) return;
+    const userId = user.id;
+
     const unsubscribe = subscribeToNotifications(userId, (newNotification) => {
-      setNotifications(prev => [newNotification, ...prev]);
+      setNotifications(prev => prev.some(n => n.id === newNotification.id) ? prev : [newNotification, ...prev]);
       setUnreadCount(prev => prev + 1);
 
       // Visa toast-notifikation
@@ -213,16 +226,20 @@ export function useNotifications(): UseNotificationsReturn {
           </div>
         </div>
       ), {
+        // Samma id: klockan kan finnas två gånger på sidan (telefon och dator)
+        id: `notis-${newNotification.id}`,
         duration: 5000,
         position: 'top-right',
       });
+    }, (updated) => {
+      // Sammanslagna notiser (t.ex. bokningar i ett schema) uppdateras på plats
+      setNotifications(prev => prev.map(n => n.id === updated.id ? { ...n, ...updated } : n));
     });
 
     return () => {
-      isCancelled = true;
       unsubscribe();
     };
-  }, [user?.id, authLoading]); // Kör när user.id eller authLoading ändras
+  }, [user?.id, authLoading]);
 
   // Ladda fler
   const loadMore = useCallback(async () => {

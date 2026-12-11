@@ -584,10 +584,13 @@ export function subscribeToComments(
 
 export function subscribeToNotifications(
   userId: string,
-  onNewNotification: (notification: Notification) => void
+  onNewNotification: (notification: Notification) => void,
+  onUpdatedNotification?: (notification: Notification) => void
 ) {
+  // Unikt kanalnamn per prenumeration: klockan kan finnas flera gånger på
+  // sidan, och samma namn gjorde att de störde ut varandra
   const channel = supabase
-    .channel(`notifications:${userId}`)
+    .channel(`notifications:${userId}:${Math.random().toString(36).slice(2, 10)}`)
     .on(
       'postgres_changes',
       {
@@ -598,6 +601,18 @@ export function subscribeToNotifications(
       },
       (payload) => {
         onNewNotification(payload.new as Notification);
+      }
+    )
+    .on(
+      'postgres_changes',
+      {
+        event: 'UPDATE',
+        schema: 'public',
+        table: 'notifications',
+        filter: `recipient_id=eq.${userId}`,
+      },
+      (payload) => {
+        onUpdatedNotification?.(payload.new as Notification);
       }
     )
     .subscribe();
