@@ -230,16 +230,26 @@ export function ArbeteInnehall({ markera, nr, tryck }: { markera?: string; nr: n
   )
 }
 
-export function FotonInnehall({ markera, nr, tryck, bilder = 0 }: { markera?: string; nr: number; tryck: (id: string) => void; bilder?: number }) {
+// Krysset Inget preparat använt (CasePreparationsSection, 2026-12-14): visas när inga preparat
+// är registrerade och krävs då för att ärendet ska gå att stänga.
+export function FotonInnehall({ markera, nr, tryck, bilder = 0, ingetPreparat = false }: { markera?: string; nr: number; tryck: (id: string) => void; bilder?: number; ingetPreparat?: boolean }) {
   return (
     <>
-      <NyHjalp rubrik="Foton och preparat">Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Bilderna sparas när du går vidare eller sparar ärendet.</NyHjalp>
+      <NyHjalp rubrik="Foton och preparat">Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Använde du inget preparat kryssar du i Inget preparat använt, annars går ärendet inte att avsluta. Bilderna sparas när du går vidare eller sparar ärendet.</NyHjalp>
       <Sektion>
         <button type="button" onClick={() => tryck('preparat')} className="flex items-center gap-2 text-left">
           <span className="rounded-md bg-purple-500/20 p-1 text-purple-400"><Icon name="rapport.betning" size={16} className="h-3.5 w-3.5" /></span>
-          <span className="min-w-0 flex-1"><span className="block text-[11.5px] font-semibold text-white">Använda preparat</span><span className="block text-[10px] text-slate-400">0 registrerade</span></span>
+          <span className="min-w-0 flex-1"><span className="block text-[11.5px] font-semibold text-white">Använda preparat</span><span className="block text-[10px] text-slate-400">{ingetPreparat ? 'Inget preparat använt' : '0 registrerade'}</span></span>
           <Icon name="allman.chevron" size={16} className="h-3.5 w-3.5 rotate-90 text-slate-400" />
         </button>
+        <Markor markor={mk(markera, 'inget-preparat', nr)} block>
+          <button type="button" onClick={() => tryck('inget-preparat')} className="flex w-full items-start gap-2 text-left">
+            <span className={`mt-0.5 flex h-4 w-4 flex-shrink-0 items-center justify-center rounded border ${ingetPreparat ? 'border-[#20c58f] bg-[#20c58f] text-white' : 'border-slate-600 bg-slate-800'}`}>
+              {ingetPreparat && <Icon name="allman.bock" size={16} className="h-3 w-3" />}
+            </span>
+            <span className="min-w-0 flex-1"><span className="block text-[11px] text-white">Inget preparat använt</span><span className="block text-[10px] text-slate-400">Kryssa i om inget preparat användes. Ärendet avslutas inte utan preparat eller kryss.</span></span>
+          </button>
+        </Markor>
       </Sektion>
       <Sektion titel="Bilder" ikon="allman.foto" ikonFarg="text-cyan-400">
         {bilder > 0 && (

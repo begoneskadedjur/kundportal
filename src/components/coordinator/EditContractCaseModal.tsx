@@ -84,7 +84,7 @@ import { franArbetsrapport, useMinEpost } from '../technician/ny/rapporter/rappo
 import { useKontrollRapport } from '../technician/ny/rapporter/useKontrollRapport'
 import { useStegForArende, stegTypForAvtalsarende, grannSteg, arAvtalsbesok, formateraKr, type StegId } from '../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../technician/ny/hjalp/HjalpText'
-import { kontrolleraAvslut, kraverRapport, RAPPORT_SAKNAS_FEL, statusAvslutSparr, type AvslutsHinder } from '../../services/arendeAvslutService'
+import { kontrolleraAvslut, kontrolleraPreparat, kraverRapport, RAPPORT_SAKNAS_FEL, statusAvslutSparr, type AvslutsHinder } from '../../services/arendeAvslutService'
 import { scopeFromCase, type AvetableringScope } from '../technician/ny/utrustning/avetableringScope'
 import { isDecommission } from '../../shared/avetablering'
 const StationInspectionPanel = lazy(() => import('../technician/inspection/StationInspectionPanel'))
@@ -285,8 +285,9 @@ export default function EditContractCaseModal({
     }
   }, [billingSummary?.subcontractor_total, existingCommissionPosts])
 
-  // Vald tjänsteartikel (för CasePreparationsSection)
-  const [serviceArticle, setServiceArticle] = useState<Service | null>(null)
+  // Vald tjänsteartikel. Styrde tidigare om CasePreparationsSection doldes för
+  // Inspektion; sedan preparatkravet (2026-12-14) visas sektionen för alla tjänster
+  const [, setServiceArticle] = useState<Service | null>(null)
 
   // Följeärende-states (follow-up cases)
   const [showFollowUpDialog, setShowFollowUpDialog] = useState(false)
@@ -1304,6 +1305,17 @@ export default function EditContractCaseModal({
         return
       }
       try {
+        // SPÄRR: preparat registrerat eller Inget preparat använt, utom
+        // stationsbaserade ärenden (UTAN_PREPARATKRAV, 2026-12-14)
+        const preparatHinder = await kontrolleraPreparat({
+          caseId: localCaseData.id,
+          kalla: 'cases',
+          serviceType: localCaseData.service_type,
+        })
+        if (preparatHinder.length > 0) {
+          toast.error(preparatHinder[0].text, { id: 'preparat-saknas', duration: 8000 })
+          return
+        }
         const unmotivated = await CaseBillingService.getUnmotivatedDiscountItems(localCaseData.id)
         if (unmotivated.length > 0) {
           const names = unmotivated.map(i => `${i.name} (-${i.discount_percent}%)`).join(', ')
@@ -2716,7 +2728,7 @@ export default function EditContractCaseModal({
 
             <div className={stegBlock('foton')}>
               <HjalpText id="steg-foton" rubrik="Foton och preparat">
-                Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Preparat från stationsplaceringen finns redan med och ska inte läggas in igen.
+                Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Preparat från stationsplaceringen finns redan med och ska inte läggas in igen.{!isEstablishment && !isDecommissionCase && ' Använde du inget preparat kryssar du i Inget preparat använt, annars går ärendet inte att avsluta.'}
               </HjalpText>
             </div>
 
@@ -3173,13 +3185,15 @@ export default function EditContractCaseModal({
             </CaseModalSection>
           ))}
 
-          {/* Använda preparat - Visas INTE för Inspektion/kontrollrunda eller stationskontroll */}
-          {iSteg(['foton'], caseData?.id && !isInspection && serviceArticle?.name !== 'Inspektion' && formData.pest_type !== 'Inspektion' && (
+          {/* Använda preparat - inte för stationskontroll (preparat per station i kontrollrundan).
+              Extrabesök visar den för alla tjänster, även inspektion: ärendet avslutas inte
+              utan preparat eller krysset Inget preparat använt (2026-12-14) */}
+          {iSteg(['foton'], caseData?.id && !isInspection && (
             <CasePreparationsSection
               caseId={caseData.id}
               caseType="contract"
               serviceGroupId={formData.service_group_id || null}
-              serviceType={formData.service_type || null}
+              serviceType={formData.service_type || caseData?.service_type || null}
               technicianId={formData.primary_technician_id || null}
               technicianName={formData.primary_technician_name || null}
               isReadOnly={isCustomerView}

@@ -344,6 +344,35 @@ export const ORSAKER_TA_BORT = [
   { value: 'ovrigt', label: 'Övrigt' },
 ] as const
 
+/** Namnet som sparas som "Borttaget av": display_name, teknikerns namn, annars e-postens första del. */
+export function borttagenAvNamn(p: { display_name?: string | null; full_name?: string | null; email?: string | null }): string | null {
+  const namn = p.display_name?.trim() || p.full_name?.trim()
+  if (namn) return namn
+  const prefix = p.email?.split('@')[0]?.trim()
+  return prefix || null
+}
+
+async function hamtaBorttagenAv(): Promise<{ profileId: string; name: string | null } | null> {
+  try {
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
+    const { data } = await supabase
+      .from('profiles')
+      .select('id, display_name, email, technician:technicians(name)')
+      .eq('user_id', user.id)
+      .maybeSingle();
+    if (!data) return null;
+    const row = data as unknown as { id: string; display_name: string | null; email: string | null; technician: { name: string | null } | { name: string | null }[] | null };
+    const tekniker = Array.isArray(row.technician) ? row.technician[0] : row.technician;
+    return {
+      profileId: row.id,
+      name: borttagenAvNamn({ display_name: row.display_name, full_name: tekniker?.name ?? null, email: row.email ?? user.email ?? null }),
+    };
+  } catch {
+    return null;
+  }
+}
+
 export async function deleteCase(
   caseId: string,
   caseType: DeleteableCaseType,
@@ -364,6 +393,13 @@ export async function deleteCase(
     update.deleted_by_technician_name = closeReason.technicianName || null;
     update.close_reason = closeReason.reason;
     update.close_reason_notes = closeReason.notes;
+  }
+  // Vem som tog bort ärendet, oavsett roll (statistiken Avslutade ärenden).
+  // Misslyckas uppslaget tas ärendet bort ändå, utan namn.
+  const borttagenAv = await hamtaBorttagenAv();
+  if (borttagenAv) {
+    update.deleted_by_profile_id = borttagenAv.profileId;
+    update.deleted_by_name = borttagenAv.name;
   }
 
   try {

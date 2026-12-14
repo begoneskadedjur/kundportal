@@ -1,5 +1,6 @@
 // src/pages/coordinator/CasesPage.tsx
 // Ärendeöversikt för koordinatorer — ClickUp-liknande vy grupperad per status
+// (grupperingen kan stängas av), sorterbara kolumner, senast ändrad och fakturastatus.
 
 import React, { useState, useEffect, useMemo, useRef } from 'react'
 import { useSearchParams } from 'react-router-dom'
@@ -7,7 +8,7 @@ import { supabase } from '../../lib/supabase'
 import {
   Search, ChevronDown, ChevronRight, RefreshCw, Columns, X,
   AlertCircle, Loader2, Bug, Calendar, User, MapPin, DollarSign,
-  Tag, Clock, Trash2
+  Tag, Clock, Trash2, History, Receipt, Wallet
 } from 'lucide-react'
 import { STATUS_CONFIG, isCompletedStatus, ClickUpStatus } from '../../types/database'
 import { formatAddress } from '../../utils/addressFormatter'
@@ -15,6 +16,14 @@ import EditCaseModal from '../../components/admin/technicians/EditCaseModal'
 import EditContractCaseModal from '../../components/coordinator/EditContractCaseModal'
 import RonderingCaseModal from '../../components/coordinator/RonderingCaseModal'
 import toast from 'react-hot-toast'
+import { fetchAllRows } from '../../lib/fetchAllRows'
+import SorterbarRubrik, { type Sortriktning } from '../../components/coordinator/arenden/SorterbarRubrik'
+import BetalstatusText from '../../components/coordinator/arenden/BetalstatusText'
+import {
+  aggregeraFakturor, arendeNyckel, beraknaBetalstatus, BETALSTATUS_INFO, fakturaTooltip, formatKronor,
+  formatSenastAndrad, formatTidFullt, jamforVarden, senastAndrad, svenskDagnyckel,
+  type ArendeFakturaRad, type ArendeFakturaSumma, type Betalstatus, type Sortvarde,
+} from '../../services/arendeFakturaService'
 
 // ─── Typer ───────────────────────────────────────────────────────────────────
 
@@ -48,7 +57,21 @@ interface ArendeRow {
   deleted_at?: string | null
   case_number?: string | null
   company_name?: string | null
+  updated_at?: string | null
+  completed_date?: string | null
+  billing_updated_at?: string | null
+  billing_status?: string | null
   _raw: any
+}
+
+// Raden som den kommer från databasen, innan case_type och _raw sätts
+type DbArende = Omit<ArendeRow, 'case_type' | '_raw'>
+
+// Raden med uträknade värden för senast ändrad och fakturering
+interface ListRow extends ArendeRow {
+  _senast: number | null
+  _faktura: ArendeFakturaSumma | undefined
+  _betal: Betalstatus | null   // null när fakturorna inte gick att hämta
 }
 
 // ─── Kolumndefinitioner ───────────────────────────────────────────────────────
@@ -63,18 +86,75 @@ const ALL_COLUMNS = [
   { key: 'pris',      label: 'Pris',           icon: DollarSign,defaultOn: false },
   { key: 'typ',       label: 'Ärendetyp',      icon: Tag,       defaultOn: false },
   { key: 'skapad',    label: 'Skapad',         icon: Clock,     defaultOn: false },
+  { key: 'senast',    label: 'Senast ändrad',  icon: History,   defaultOn: true },
+  { key: 'fakturerat', label: 'Fakturerat',    icon: Receipt,   defaultOn: true },
+  { key: 'betalstatus', label: 'Betalstatus',  icon: Wallet,    defaultOn: true },
 ] as const
 
 type ColKey = typeof ALL_COLUMNS[number]['key']
 
 const LS_KEY = 'koordinator_arenden_columns'
+// Kolumner användaren redan har sett i kolumnvalet. Nya kolumner som är på från
+// start läggs till i ett sparat kolumnval en gång, sedan bestämmer användaren.
+const LS_KEY_KNOWN = 'koordinator_arenden_columns_known'
+const LS_KEY_SORT = 'koordinator_arenden_sort'
+const LS_KEY_GROUP = 'koordinator_arenden_group'
+// Kolumnerna som fanns innan "Senast ändrad", "Fakturerat" och "Betalstatus"
+const ORIGINAL_COLS: ColKey[] = ['namn', 'adress', 'assignee', 'tjänst', 'duedate', 'status', 'pris', 'typ', 'skapad']
 
 function loadColPrefs(): Set<ColKey> {
+  const defaults = new Set<ColKey>(ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key))
   try {
     const raw = localStorage.getItem(LS_KEY)
-    if (raw) return new Set(JSON.parse(raw) as ColKey[])
-  } catch {}
-  return new Set(ALL_COLUMNS.filter(c => c.defaultOn).map(c => c.key))
+    if (!raw) {
+      localStorage.setItem(LS_KEY_KNOWN, JSON.stringify(ALL_COLUMNS.map(c => c.key)))
+      return defaults
+    }
+    const valda = new Set(JSON.parse(raw) as ColKey[])
+    const knownRaw = localStorage.getItem(LS_KEY_KNOWN)
+    const kanda = new Set<ColKey>(knownRaw ? (JSON.parse(knownRaw) as ColKey[]) : ORIGINAL_COLS)
+    for (const col of ALL_COLUMNS) {
+      if (!kanda.has(col.key) && col.defaultOn) valda.add(col.key)
+    }
+    localStorage.setItem(LS_KEY, JSON.stringify([...valda]))
+    localStorage.setItem(LS_KEY_KNOWN, JSON.stringify(ALL_COLUMNS.map(c => c.key)))
+    return valda
+  } catch {
+    return defaults
+  }
+}
+
+interface SortPref { kolumn: ColKey; riktning: Sortriktning }
+// Förvalt som tidigare: due date, tidigast först
+const DEFAULT_SORT: SortPref = { kolumn: 'duedate', riktning: 'asc' }
+
+function loadSortPref(): SortPref {
+  try {
+    const raw = localStorage.getItem(LS_KEY_SORT)
+    if (raw) {
+      const p = JSON.parse(raw) as SortPref
+      if (ALL_COLUMNS.some(c => c.key === p.kolumn) && (p.riktning === 'asc' || p.riktning === 'desc')) return p
+    }
+  } catch {
+    // Trasigt eller blockerat värde: förvald sortering
+  }
+  return DEFAULT_SORT
+}
+
+function loadGroupPref(): boolean {
+  try {
+    return localStorage.getItem(LS_KEY_GROUP) !== '0'
+  } catch {
+    return true
+  }
+}
+
+function saveLs(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value)
+  } catch {
+    // Blockerad lagring: valet gäller bara tills sidan laddas om
+  }
 }
 
 // ─── Status-ordning ───────────────────────────────────────────────────────────
@@ -118,6 +198,42 @@ function getDisplayPrice(c: ArendeRow): string {
   const p = c.pris ?? c.price
   if (p == null) return '—'
   return new Intl.NumberFormat('sv-SE', { style: 'currency', currency: 'SEK', maximumFractionDigits: 0 }).format(p)
+}
+
+function getTypeLabel(t: CaseType): string {
+  return t === 'private' ? 'Privat' : t === 'business' ? 'Företag' : 'Avtal'
+}
+
+function getAssigneeName(c: ArendeRow): string | null {
+  if (c.case_type === 'contract') return c.primary_technician_name || c.assigned_technician_name || null
+  return c.primary_assignee_name || c.secondary_assignee_name || c.tertiary_assignee_name || null
+}
+
+const parseTime = (v: string | null | undefined): number | null => {
+  if (!v) return null
+  const t = Date.parse(v)
+  return Number.isNaN(t) ? null : t
+}
+
+// Värdet raden sorteras på för en kolumn. Tomma värden hamnar sist (jamforVarden).
+function getSortValue(c: ListRow, key: ColKey): Sortvarde {
+  switch (key) {
+    case 'namn': return getDisplayName(c)
+    case 'adress': return getDisplayAddress(c)
+    case 'assignee': return getAssigneeName(c)
+    case 'tjänst': return getDisplayService(c)
+    case 'duedate': return parseTime(c.due_date || c.scheduled_start)
+    case 'status': {
+      const i = STATUS_ORDER.indexOf(c.status)
+      return i === -1 ? STATUS_ORDER.length : i
+    }
+    case 'pris': return c.pris ?? c.price ?? null
+    case 'typ': return getTypeLabel(c.case_type)
+    case 'skapad': return parseTime(c.created_at)
+    case 'senast': return c._senast
+    case 'fakturerat': return c._faktura ? c._faktura.subtotal : null
+    case 'betalstatus': return c._betal ? BETALSTATUS_INFO[c._betal].ordning : null
+  }
 }
 
 function getInitials(name: string): string {
@@ -304,7 +420,7 @@ function SectionHeader({
 
 function CaseRow({
   c, cols, onClick
-}: { c: ArendeRow; cols: Set<ColKey>; onClick: () => void }) {
+}: { c: ListRow; cols: Set<ColKey>; onClick: () => void }) {
   const isDeleted = !!c.deleted_at
 
   return (
@@ -373,6 +489,28 @@ function CaseRow({
           </span>
         </td>
       )}
+      {cols.has('senast') && (
+        <td className="px-4 py-2.5">
+          <span className="text-xs text-slate-400 whitespace-nowrap" title={formatTidFullt(c._senast)}>
+            {formatSenastAndrad(c._senast)}
+          </span>
+        </td>
+      )}
+      {cols.has('fakturerat') && (
+        <td className="px-4 py-2.5 text-right">
+          <span
+            className="text-xs text-slate-300 whitespace-nowrap tabular-nums"
+            title={c._faktura ? fakturaTooltip(c._faktura) : undefined}
+          >
+            {c._faktura ? formatKronor(c._faktura.subtotal) : '–'}
+          </span>
+        </td>
+      )}
+      {cols.has('betalstatus') && (
+        <td className="px-4 py-2.5">
+          {c._betal ? <BetalstatusText status={c._betal} /> : <span className="text-xs text-slate-500">–</span>}
+        </td>
+      )}
     </tr>
   )
 }
@@ -388,6 +526,9 @@ export default function CasesPage() {
   const [includeCompleted, setIncludeCompleted] = useState(false)
   const [cols, setCols] = useState<Set<ColKey>>(loadColPrefs)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set())
+  const [sort, setSort] = useState<SortPref>(loadSortPref)
+  const [groupByStatus, setGroupByStatus] = useState<boolean>(loadGroupPref)
+  const [fakturor, setFakturor] = useState<ArendeFakturaRad[] | null>(null)
 
   // Modal state
   const [editCaseOpen, setEditCaseOpen] = useState(false)
@@ -401,31 +542,59 @@ export default function CasesPage() {
     setLoading(true)
     setError(null)
     try {
-      const [privRes, bizRes, contractRes] = await Promise.all([
+      // Fakturorna hämtas för sig: misslyckas de visas listan ändå, utan fakturakolumnernas värden
+      const fakturaPromise = fetchAllRows<ArendeFakturaRad>((from, to) =>
         supabase
-          .from('private_cases')
-          .select('*, service:services(name)')
-          .is('legacy_archived_at', null)
-          .order('due_date', { ascending: true, nullsFirst: false }),
-        supabase
-          .from('business_cases')
-          .select('*, service:services(name)')
-          .is('legacy_archived_at', null)
-          .order('due_date', { ascending: true, nullsFirst: false }),
-        supabase
-          .from('cases')
-          .select('*, service:services(name)')
-          .order('scheduled_start', { ascending: true, nullsFirst: false }),
+          .from('invoices')
+          .select('case_id, case_type, status, subtotal, total_amount, due_date')
+          .not('case_id', 'is', null)
+          .neq('status', 'cancelled')
+          .order('created_at', { ascending: true })
+          .order('id', { ascending: true })
+          .range(from, to)
+      ).catch(err => {
+        console.error('Kunde inte hämta fakturor för ärendelistan:', err)
+        toast.error('Fakturastatus kunde inte hämtas')
+        return null
+      })
+
+      // fetchAllRows: cases har fler än 1 000 rader och PostgREST klipper annars tyst
+      const [privData, bizData, contractData, fakturaData] = await Promise.all([
+        fetchAllRows<DbArende>((from, to) =>
+          supabase
+            .from('private_cases')
+            .select('*, service:services(name)')
+            .is('legacy_archived_at', null)
+            .order('due_date', { ascending: true, nullsFirst: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<DbArende>((from, to) =>
+          supabase
+            .from('business_cases')
+            .select('*, service:services(name)')
+            .is('legacy_archived_at', null)
+            .order('due_date', { ascending: true, nullsFirst: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fetchAllRows<DbArende>((from, to) =>
+          supabase
+            .from('cases')
+            .select('*, service:services(name)')
+            .order('scheduled_start', { ascending: true, nullsFirst: false })
+            .order('id', { ascending: true })
+            .range(from, to)
+        ),
+        fakturaPromise,
       ])
 
-      if (privRes.error) throw privRes.error
-      if (bizRes.error) throw bizRes.error
-      if (contractRes.error) throw contractRes.error
+      setFakturor(fakturaData)
 
       const rows: ArendeRow[] = [
-        ...(privRes.data || []).map(r => ({ ...r, case_type: 'private' as CaseType, _raw: r })),
-        ...(bizRes.data || []).map(r => ({ ...r, case_type: 'business' as CaseType, _raw: r })),
-        ...(contractRes.data || []).map(r => ({
+        ...privData.map(r => ({ ...r, case_type: 'private' as CaseType, _raw: r })),
+        ...bizData.map(r => ({ ...r, case_type: 'business' as CaseType, _raw: r })),
+        ...contractData.map(r => ({
           ...r,
           case_type: 'contract' as CaseType,
           assigned_technician_name: r.primary_technician_name,
@@ -443,11 +612,28 @@ export default function CasesPage() {
 
   useEffect(() => { fetchData() }, [])
 
+  // ── Senast ändrad och fakturering per ärende ───────────────────────────────
+
+  const listRows = useMemo<ListRow[]>(() => {
+    const summor = fakturor ? aggregeraFakturor(fakturor) : null
+    const idag = svenskDagnyckel()
+    return allCases.map(c => {
+      const summa = summor?.get(arendeNyckel(c.case_type, c.id))
+      return {
+        ...c,
+        // cases har haft updated_at-trigger länge; privat/företag fick den 2026-12-14
+        _senast: c.case_type === 'contract' ? senastAndrad({ updated_at: c.updated_at }) : senastAndrad(c),
+        _faktura: summa,
+        _betal: summor ? beraknaBetalstatus({ typ: c.case_type, billing_status: c.billing_status }, summa, idag) : null,
+      }
+    })
+  }, [allCases, fakturor])
+
   // ── Filtrering ─────────────────────────────────────────────────────────────
 
   const filteredCases = useMemo(() => {
     const q = search.toLowerCase().trim()
-    return allCases.filter(c => {
+    const filtered = listRows.filter(c => {
       // Exkludera avslutade om toggle är av
       if (!includeCompleted && isCompletedStatus(c.status)) return false
       if (!includeCompleted && c.deleted_at) return false
@@ -464,19 +650,22 @@ export default function CasesPage() {
 
       return true
     })
-  }, [allCases, search, includeCompleted])
+    // Stabil sortering: lika värden behåller hämtningsordningen
+    return filtered.sort((a, b) =>
+      jamforVarden(getSortValue(a, sort.kolumn), getSortValue(b, sort.kolumn), sort.riktning))
+  }, [listRows, search, includeCompleted, sort])
 
   // ── Gruppering per status ──────────────────────────────────────────────────
 
   const statusGroups = useMemo(() => {
-    const map = new Map<ClickUpStatus, ArendeRow[]>()
+    const map = new Map<ClickUpStatus, ListRow[]>()
     for (const c of filteredCases) {
       const s = c.status
       if (!map.has(s)) map.set(s, [])
       map.get(s)!.push(c)
     }
     // Sortera i rätt ordning
-    const ordered: { status: ClickUpStatus; cases: ArendeRow[] }[] = []
+    const ordered: { status: ClickUpStatus; cases: ListRow[] }[] = []
     for (const s of STATUS_ORDER) {
       if (map.has(s)) {
         ordered.push({ status: s, cases: map.get(s)! })
@@ -491,6 +680,25 @@ export default function CasesPage() {
   }, [filteredCases])
 
   const totalCount = filteredCases.length
+
+  // ── Sortering och gruppering ───────────────────────────────────────────────
+
+  const toggleSort = (kolumn: ColKey) => {
+    setSort(prev => {
+      const next: SortPref = prev.kolumn === kolumn
+        ? { kolumn, riktning: prev.riktning === 'asc' ? 'desc' : 'asc' }
+        : { kolumn, riktning: 'asc' }
+      saveLs(LS_KEY_SORT, JSON.stringify(next))
+      return next
+    })
+  }
+
+  const toggleGroupByStatus = () => {
+    setGroupByStatus(prev => {
+      saveLs(LS_KEY_GROUP, prev ? '0' : '1')
+      return !prev
+    })
+  }
 
   // ── Toggle kollaps ─────────────────────────────────────────────────────────
 
@@ -626,6 +834,24 @@ export default function CasesPage() {
               <span className="text-xs text-slate-400">Inkludera avslutade</span>
             </label>
 
+            {/* Gruppera per status */}
+            <button
+              type="button"
+              role="switch"
+              aria-checked={groupByStatus}
+              onClick={toggleGroupByStatus}
+              className="flex items-center gap-2 cursor-pointer"
+            >
+              <div className={`relative w-8 h-4 rounded-full transition-colors ${
+                groupByStatus ? 'bg-[#20c58f]' : 'bg-slate-700'
+              }`}>
+                <div className={`absolute top-0.5 w-3 h-3 rounded-full bg-white shadow transition-transform ${
+                  groupByStatus ? 'translate-x-4' : 'translate-x-0.5'
+                }`} />
+              </div>
+              <span className="text-xs text-slate-400">Gruppera per status</span>
+            </button>
+
             <ColumnPicker active={cols} onChange={setCols} />
 
             <button
@@ -642,7 +868,7 @@ export default function CasesPage() {
         {/* Sammanfattning */}
         {!loading && (
           <div className="mt-1 text-xs text-slate-500">
-            {totalCount} ärenden • {statusGroups.length} statusgrupper
+            {totalCount} ärenden{groupByStatus && <> • {statusGroups.length} statusgrupper</>}
           </div>
         )}
       </div>
@@ -675,14 +901,27 @@ export default function CasesPage() {
               <thead>
                 <tr className="border-b border-slate-700 bg-slate-800/60">
                   {visibleCols.map(col => (
-                    <th key={col.key} className="px-4 py-2 text-left text-[10px] font-semibold text-slate-400 uppercase tracking-wider">
-                      {col.label}
-                    </th>
+                    <SorterbarRubrik
+                      key={col.key}
+                      label={col.label}
+                      aktiv={sort.kolumn === col.key}
+                      riktning={sort.riktning}
+                      onSortera={() => toggleSort(col.key)}
+                      hoger={col.key === 'fakturerat'}
+                    />
                   ))}
                 </tr>
               </thead>
               <tbody>
-                {statusGroups.map(({ status, cases }) => (
+                {!groupByStatus && filteredCases.map(c => (
+                  <CaseRow
+                    key={`${c.case_type}-${c.id}`}
+                    c={c}
+                    cols={cols}
+                    onClick={() => openCase(c)}
+                  />
+                ))}
+                {groupByStatus && statusGroups.map(({ status, cases }) => (
                   <React.Fragment key={status}>
                     <SectionHeader
                       status={status}

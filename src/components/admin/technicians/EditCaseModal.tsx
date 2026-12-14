@@ -100,7 +100,7 @@ import { KlartSteg } from '../../technician/ny/steg/KlartSteg'
 import { franArbetsrapport, useMinEpost } from '../../technician/ny/rapporter/rapportHandlingar'
 import { useStegForArende, grannSteg, type StegId } from '../../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../../technician/ny/hjalp/HjalpText'
-import { kontrolleraAvslut, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../../../services/arendeAvslutService'
+import { kontrolleraAvslut, kontrolleraPreparat, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../../../services/arendeAvslutService'
 import { warnIfPaymentBlocked } from '../../../utils/paymentBlockWarning';
 import { useRapportUtkast } from '../../../hooks/useRapportUtkast';
 import { UtkastNotis, StangOsparatFraga } from '../../shared/RapportUtkast';
@@ -1151,6 +1151,16 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
         return;
       }
       try {
+        // SPÄRR: preparat registrerat eller Inget preparat använt (2026-12-14)
+        const preparatHinder = await kontrolleraPreparat({
+          caseId: currentCase.id,
+          kalla: tableName,
+          serviceType: (currentCase as { service_type?: string | null }).service_type ?? null,
+        });
+        if (preparatHinder.length > 0) {
+          toast.error(preparatHinder[0].text, { id: 'preparat-saknas', duration: 8000 });
+          return;
+        }
         const unmotivated = await CaseBillingService.getUnmotivatedDiscountItems(currentCase.id);
         if (unmotivated.length > 0) {
           const names = unmotivated.map(i => `${i.name} (-${i.discount_percent}%)`).join(', ');
@@ -2540,7 +2550,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
 
               <div className={stegBlock('foton')}>
                 <HjalpText id="steg-foton-privat" rubrik="Foton och preparat">
-                  Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Bilderna sparas när du går vidare eller sparar ärendet.
+                  Fotografera det kunden behöver åtgärda och lägg in preparat du har använt. Använde du inget preparat kryssar du i Inget preparat använt, annars går ärendet inte att avsluta. Bilderna sparas när du går vidare eller sparar ärendet.
                 </HjalpText>
               </div>
 
@@ -2903,8 +2913,9 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
               />
             ))}
 
-            {/* Använda preparat - Visas INTE för Inspektion */}
-            {iSteg(['foton'], currentCase && serviceArticle?.name !== 'Inspektion' && formData.skadedjur !== 'Inspektion' && (
+            {/* Använda preparat - alla tjänster, även inspektion och tätning: ärendet
+                avslutas inte utan preparat eller krysset Inget preparat använt (2026-12-14) */}
+            {iSteg(['foton'], currentCase && (
               <CaseModalSection>
                 <CasePreparationsSection
                   caseId={currentCase.id}

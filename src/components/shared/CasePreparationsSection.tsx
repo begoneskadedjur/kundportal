@@ -1,8 +1,13 @@
 // src/components/shared/CasePreparationsSection.tsx
 // Sektion för preparathantering i ärende-modaler
 // Ska INTE visas för service_type === 'inspection' (kontrollrunda)
+//
+// Krysset Inget preparat använt (2026-12-14): ärendet får inte avslutas utan en
+// preparatrad eller krysset (arendeAvslutService.kontrolleraPreparat). Krysset
+// sparas direkt på ärendet (inget_preparat), visas bara när inga preparat finns
+// och nollställs när ett preparat läggs till.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   Beaker,
   Plus,
@@ -20,6 +25,9 @@ import {
   PreparationUnit
 } from '../../types/casePreparations'
 import { PREPARATION_CATEGORY_CONFIG } from '../../types/preparations'
+import { CasePreparationService } from '../../services/casePreparationService'
+import { kraverPreparat } from '../../services/arendeAvslutService'
+import toast from 'react-hot-toast'
 import Button from '../ui/Button'
 import Select from '../ui/Select'
 
@@ -50,6 +58,10 @@ export default function CasePreparationsSection({
   const [quantity, setQuantity] = useState<number>(1)
   const [unit, setUnit] = useState<PreparationUnit>('st')
   const [notes, setNotes] = useState('')
+  const [ingetPreparat, setIngetPreparat] = useState(false)
+  const [spararKryss, setSpararKryss] = useState(false)
+  const kalla = caseType === 'private' ? 'private_cases' : caseType === 'business' ? 'business_cases' : 'cases'
+  const visaKryss = kraverPreparat(kalla, serviceType)
 
   const {
     casePreparations,
@@ -67,6 +79,36 @@ export default function CasePreparationsSection({
     technicianName,
     enabled: !!caseId
   })
+
+  // Krysset läses från ärendet
+  useEffect(() => {
+    if (!caseId || !visaKryss) return
+    let aktuell = true
+    CasePreparationService.getIngetPreparat(caseId, caseType)
+      .then(v => { if (aktuell) setIngetPreparat(v) })
+      .catch(err => console.error(err))
+    return () => { aktuell = false }
+  }, [caseId, caseType, visaKryss])
+
+  // Ett registrerat preparat tar bort krysset
+  useEffect(() => {
+    if (!caseId || isReadOnly || !ingetPreparat || casePreparations.length === 0) return
+    setIngetPreparat(false)
+    CasePreparationService.setIngetPreparat(caseId, caseType, false).catch(err => console.error(err))
+  }, [caseId, caseType, isReadOnly, ingetPreparat, casePreparations.length])
+
+  const vaxlaIngetPreparat = async (varde: boolean) => {
+    if (!caseId) return
+    setSpararKryss(true)
+    try {
+      await CasePreparationService.setIngetPreparat(caseId, caseType, varde)
+      setIngetPreparat(varde)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunde inte spara Inget preparat använt')
+    } finally {
+      setSpararKryss(false)
+    }
+  }
 
   const handleAdd = async () => {
     if (!selectedPreparationId || quantity <= 0) return
@@ -99,7 +141,7 @@ export default function CasePreparationsSection({
           <div className="text-left">
             <h3 className="text-white font-medium text-sm">Använda preparat</h3>
             <p className="text-[10px] text-slate-400">
-              {casePreparations.length} registrerade
+              {casePreparations.length === 0 && ingetPreparat ? 'Inget preparat använt' : `${casePreparations.length} registrerade`}
             </p>
           </div>
         </div>
@@ -168,8 +210,25 @@ export default function CasePreparationsSection({
                 </div>
               ) : (
                 <p className="text-slate-500 text-xs text-center py-3">
-                  Inga preparat registrerade
+                  {ingetPreparat ? 'Inget preparat använt' : 'Inga preparat registrerade'}
                 </p>
+              )}
+
+              {/* Inget preparat använt: bara utan preparatrader, krävs annars för att avsluta */}
+              {visaKryss && !isReadOnly && casePreparations.length === 0 && !showAddForm && (
+                <label className="flex items-start gap-3 py-2 px-2.5 rounded-lg hover:bg-slate-700/30 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={ingetPreparat}
+                    disabled={spararKryss}
+                    onChange={e => void vaxlaIngetPreparat(e.target.checked)}
+                    className="mt-0.5 h-5 w-5 flex-shrink-0 rounded border-slate-600 bg-slate-800 accent-[#20c58f] disabled:opacity-50"
+                  />
+                  <span className="flex flex-col">
+                    <span className="text-sm text-white">Inget preparat använt</span>
+                    <span className="text-xs text-slate-400">Kryssa i om inget preparat användes. Ärendet avslutas inte utan preparat eller kryss.</span>
+                  </span>
+                </label>
               )}
 
               {/* Lägg till formulär */}

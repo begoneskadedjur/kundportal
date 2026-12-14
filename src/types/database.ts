@@ -247,6 +247,7 @@ export type Database = {
           price: number | null
           technician_report: string | null
           work_report: string | null
+          inget_preparat?: boolean  // Kryss Inget preparat använt (krav vid avslut, 2026-12-14)
           files: any | null // jsonb
           assigned_technician_name: string | null
           assigned_technician_email: string | null
@@ -330,6 +331,7 @@ export type Database = {
           avvikelser_tillbud_olyckor: string | null
           r_rot_rut: string | null
           rapport: string | null
+          inget_preparat?: boolean  // Kryss Inget preparat använt (krav vid avslut, 2026-12-14)
           status_saneringsrapport: string | null
           r_fastighetsbeteckning: string | null
           personnummer: string | null
@@ -406,6 +408,7 @@ export type Database = {
           adress: any | null // JSONB
           avvikelser_tillbud_olyckor: string | null
           rapport: string | null
+          inget_preparat?: boolean  // Kryss Inget preparat använt (krav vid avslut, 2026-12-14)
           status_saneringsrapport: string | null
           markning_faktura: string | null
           kontaktperson: string | null

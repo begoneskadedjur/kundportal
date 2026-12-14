@@ -2,7 +2,8 @@
 // Gemensam avslutskontroll: samlar spärrarna som ärendemodalerna kör innan ett
 // ärende får klarmarkeras (status Avslutat). Varje kontroll nedan är en kopia
 // av en befintlig spärr, med källan angiven (fil:rad per 2026-10-22). Undantag:
-// rapportspärren (2026-10-24) är ny och finns även i modalernas spara (RAPPORT_SAKNAS_FEL).
+// rapportspärren (2026-10-24) är ny och finns även i modalernas spara (RAPPORT_SAKNAS_FEL),
+// och preparatspärren (2026-12-14) likaså (kontrolleraPreparat).
 // Ändras en spärr i en modal ska den ändras här också, tills
 // modalerna själva anropar kontrolleraAvslut.
 //
@@ -86,6 +87,59 @@ export function kraverRapport(kalla: ArendeKalla, serviceType: string | null | u
 }
 
 export const RAPPORT_SAKNAS_FEL = 'Skriv rapporten innan ärendet avslutas. Beskriv vad du gjorde.'
+
+/**
+ * Avtalsärenden där preparaten inte registreras på ärendet: kontroller
+ * (preparat per station), etableringar (preparaten kopplas när stationerna
+ * sätts ut), avetableringar, rondering och egenkontroll (2026-12-14).
+ */
+export const UTAN_PREPARATKRAV = ['inspection', 'establishment', 'decommission', 'rondering_trafikkontoret', 'egenkontroll_trafikkontoret']
+
+/**
+ * Ärendet kräver en preparatrad eller krysset Inget preparat använt innan det
+ * avslutas (2026-12-14): alla privat- och företagsärenden oavsett tjänst och
+ * alla avtalsärenden som inte är stationsbaserade (extrabesök m.fl.).
+ */
+export function kraverPreparat(kalla: ArendeKalla, serviceType: string | null | undefined): boolean {
+  if (kalla !== 'cases') return true
+  return !UTAN_PREPARATKRAV.includes(serviceType ?? '')
+}
+
+export const PREPARAT_SAKNAS_FEL = 'Registrera använt preparat, eller kryssa i Inget preparat använt.'
+
+/** case_preparations.case_type för ärendekällan */
+export function preparatTyp(kalla: ArendeKalla): 'private' | 'business' | 'contract' {
+  return kalla === 'private_cases' ? 'private' : kalla === 'business_cases' ? 'business' : 'contract'
+}
+
+/**
+ * Preparatkravet mot databasens sparade läge: minst en rad i case_preparations
+ * eller inget_preparat på ärendet. Tom lista om kravet inte gäller eller är uppfyllt.
+ * Avtalsärendets egen tjänstetyp går före den som skickas in.
+ */
+export async function kontrolleraPreparat(args: {
+  caseId: string
+  kalla: ArendeKalla
+  serviceType?: string | null
+}): Promise<AvslutsHinder[]> {
+  const { caseId, kalla } = args
+  const { data: arende, error } = kalla === 'cases'
+    ? await supabase.from('cases').select('inget_preparat, service_type').eq('id', caseId).maybeSingle()
+    : await supabase.from(kalla).select('inget_preparat').eq('id', caseId).maybeSingle()
+  if (error) throw new Error(`Kunde inte läsa ärendet: ${error.message}`)
+  if (!arende) return []
+  const rad = arende as { inget_preparat?: boolean | null; service_type?: string | null }
+  if (!kraverPreparat(kalla, rad.service_type ?? args.serviceType)) return []
+  if (rad.inget_preparat) return []
+  const { count, error: radFel } = await supabase
+    .from('case_preparations')
+    .select('id', { count: 'exact', head: true })
+    .eq('case_id', caseId)
+    .eq('case_type', preparatTyp(kalla))
+  if (radFel) throw new Error(`Kunde inte läsa preparaten: ${radFel.message}`)
+  if ((count ?? 0) > 0) return []
+  return [{ id: 'preparat-saknas', text: PREPARAT_SAKNAS_FEL, steg: 'foton' }]
+}
 
 /** Det ur profilen som styr beskedet nedan (AuthContext Profile) */
 export interface AvslutsProfil {
@@ -230,6 +284,9 @@ export async function kontrolleraAvslut(args: {
   if (kraverRapport(kalla, arende.serviceType ?? serviceType) && !arende.rapport?.trim()) {
     hinder.push({ id: 'rapport-saknas', text: RAPPORT_SAKNAS_FEL, steg: 'rapport' })
   }
+
+  // 1c. Preparat: minst en preparatrad eller krysset Inget preparat använt (2026-12-14)
+  hinder.push(...await kontrolleraPreparat({ caseId, kalla, serviceType: arende.serviceType ?? serviceType }))
 
   // 2. Stationskontroll: alla stationer kontrollerade (bara avtalsärenden med session)
   if (kalla === 'cases' && (serviceType == null || serviceType === 'inspection')) {

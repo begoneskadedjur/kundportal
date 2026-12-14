@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.156.0',
+    date: '2026-12-14',
+    title: 'Preparat vid avslut, sorterbar ärendelista och ny statistik över borttagna ärenden',
+    items: [
+      { kind: 'nyhet', text: 'Privat-, företags- och extrabesöksärenden går inte att avsluta förrän ett använt preparat är registrerat eller Inget preparat använt är ikryssat i steget Foton och preparat. Gäller alla tjänster, även tätning och inspektion. Kontroller, etableringar och avetableringar påverkas inte, där anges preparatet på stationerna.' },
+      { kind: 'nyhet', text: 'Ärendelistan för koordinatorer: sortera på valfri kolumn genom att klicka på rubriken, välj om listan ska grupperas per status, och se de nya kolumnerna Senast ändrad, Fakturerat (exkl. moms) och Betalstatus.' },
+      { kind: 'buggfix', text: 'Ärendelistan för koordinatorer visar alla avtalsärenden. Tidigare syntes bara de första 1 000.' },
+      { kind: 'andring', text: 'Avslutade ärenden är omgjord: den räknar ärenden som en person tagit bort, även avtalsärenden, och visar tappat värde, trend per orsak, hur långt före den bokade tiden ärendet togs bort, vem som tog bort det, Övrigt med anteckningar och en ny flik Förlorade affärer.' },
+    ],
+  },
+  {
     version: '3.155.0',
     date: '2026-12-11',
     title: 'Etablering från teknikern och SMS vid återbesök och ombokning',

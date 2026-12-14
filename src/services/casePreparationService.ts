@@ -14,7 +14,39 @@ import type { Preparation } from '../types/preparations'
 /**
  * Service för CRUD-operationer på preparatanvändning i ärenden
  */
+/** Ärendetabellen som bär krysset Inget preparat använt (inget_preparat) */
+const ARENDE_TABELL: Record<CasePreparationType, 'private_cases' | 'business_cases' | 'cases'> = {
+  private: 'private_cases',
+  business: 'business_cases',
+  contract: 'cases'
+}
+
 export class CasePreparationService {
+  /**
+   * Krysset Inget preparat använt på ärendet (2026-12-14). Ersätter kravet på
+   * en preparatrad vid avslut (arendeAvslutService.kontrolleraPreparat).
+   */
+  static async getIngetPreparat(caseId: string, caseType: CasePreparationType): Promise<boolean> {
+    const { data, error } = await supabase
+      .from(ARENDE_TABELL[caseType])
+      .select('inget_preparat')
+      .eq('id', caseId)
+      .maybeSingle()
+    if (error) throw new Error(`Kunde inte läsa Inget preparat använt: ${error.message}`)
+    return !!(data as { inget_preparat?: boolean | null } | null)?.inget_preparat
+  }
+
+  /** Sparar krysset direkt på ärendet. Kastar om ingen rad uppdaterades (RLS). */
+  static async setIngetPreparat(caseId: string, caseType: CasePreparationType, varde: boolean): Promise<void> {
+    const { data, error } = await supabase
+      .from(ARENDE_TABELL[caseType])
+      .update({ inget_preparat: varde })
+      .eq('id', caseId)
+      .select('id')
+    if (error) throw new Error(`Kunde inte spara Inget preparat använt: ${error.message}`)
+    if (!data || data.length === 0) throw new Error('Kunde inte spara Inget preparat använt: behörighet saknas')
+  }
+
   /**
    * Hämta alla preparat för ett specifikt ärende
    */
