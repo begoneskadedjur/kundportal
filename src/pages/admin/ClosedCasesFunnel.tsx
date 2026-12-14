@@ -46,6 +46,8 @@ const TYP_FILTER: { key: TypFilter; label: string }[] = [
 ]
 
 const ALLA_PERSONER = '__alla__'
+// Demo AB är Begones testkund (Christian 2026-12-14): räknas aldrig i statistiken
+const DEMO_AB_ID = '8e72048d-6152-4006-b032-baa729617e1e'
 const SIDSTORLEK = 20
 
 const procent = (andel: number) => `${Math.round(andel * 100)} %`
@@ -108,6 +110,7 @@ export default function ClosedCasesFunnel() {
         fetchAllRows<Rad>((a, b) => supabase.from('cases')
           .select(`${gemensamma}, contact_person, scheduled_start, customer:customers(company_name)`)
           .not('deleted_at', 'is', null).gte('deleted_at', fran)
+          .or(`customer_id.is.null,customer_id.neq.${DEMO_AB_ID}`)
           .order('deleted_at').order('id').range(a, b)),
       ])
 
@@ -552,6 +555,7 @@ function ForloradeAffarer({ periodStartDatum, typFilter, prefix, onOppna }: {
           .select('id, type, status, status_updated_at, updated_at, company_name, contact_person, total_value, oneflow_contract_id')
           .is('legacy_archived_at', null)
           .or('and(type.eq.offer,status.in.(overdue,declined,trashed)),and(type.eq.contract,status.in.(declined,trashed))')
+          .or(`customer_id.is.null,customer_id.neq.${DEMO_AB_ID}`)
           .gte('status_updated_at', fran)
           .order('status_updated_at').order('id').range(a, b))
 

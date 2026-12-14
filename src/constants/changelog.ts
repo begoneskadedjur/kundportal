@@ -52,7 +52,7 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'nyhet', text: 'Privat-, företags- och extrabesöksärenden går inte att avsluta förrän ett använt preparat är registrerat eller Inget preparat använt är ikryssat i steget Foton och preparat. Gäller alla tjänster, även tätning och inspektion. Kontroller, etableringar och avetableringar påverkas inte, där anges preparatet på stationerna.' },
       { kind: 'nyhet', text: 'Ärendelistan för koordinatorer: sortera på valfri kolumn genom att klicka på rubriken, välj om listan ska grupperas per status, och se de nya kolumnerna Senast ändrad, Fakturerat (exkl. moms) och Betalstatus.' },
       { kind: 'buggfix', text: 'Ärendelistan för koordinatorer visar alla avtalsärenden. Tidigare syntes bara de första 1 000.' },
-      { kind: 'andring', text: 'Avslutade ärenden är omgjord: den räknar ärenden som en person tagit bort, även avtalsärenden, och visar tappat värde, trend per orsak, hur långt före den bokade tiden ärendet togs bort, vem som tog bort det, Övrigt med anteckningar och en ny flik Förlorade affärer.' },
+      { kind: 'andring', text: 'Avslutade ärenden är omgjord: den räknar ärenden som en person tagit bort, även avtalsärenden, och visar tappat värde, trend per orsak, hur långt före den bokade tiden ärendet togs bort, vem som tog bort det, Övrigt med anteckningar och en ny flik Förlorade affärer. Testkunden Demo AB räknas inte.' },
     ],
   },
   {
