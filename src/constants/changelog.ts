@@ -54,6 +54,9 @@ export const CHANGELOG: ChangelogEntry[] = [
       { kind: 'andring', text: 'Klockan visar tillägg att besluta i en egen del överst och pricken är gul tills tilläggen är beslutade - att öppna notisen eller markera alla som lästa tar inte bort den' },
       { kind: 'nyhet', text: 'Faktureringsansvariga får ett mejl när ett tillägg har väntat två arbetsdagar, med knappen Besluta som öppnar beslutsrutan' },
       { kind: 'nyhet', text: 'Koordinatorns startsida visar en ruta när tillägg har väntat fem arbetsdagar eller mer, med vägen till faktureringen' },
+      { kind: 'nyhet', text: 'Ny inställning på avtalet under Innehåll och utrustning: Tilläggsstationer beslutas av kontoret eller direkt när ärendet stängs' },
+      { kind: 'nyhet', text: 'Avropsavtal och andra avtal utan premie beslutar tilläggsstationer direkt som tillägg utöver avtalet när ärendet stängs, och fakturan väntar under Kräver godkännande' },
+      { kind: 'buggfix', text: 'När tillägg beslutas skapas kommande tilläggsfakturor direkt, även årsfakturan för en enhet med egen referenskod' },
     ],
   },
   {

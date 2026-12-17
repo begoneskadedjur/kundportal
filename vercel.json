@@ -128,6 +128,10 @@
     {
       "path": "/api/cron/addon-decision-reminder",
       "schedule": "30 6 * * 1-5"
+    },
+    {
+      "path": "/api/cron/addon-auto-decide",
+      "schedule": "40 2 * * *"
     }
   ],
   "rewrites": [
