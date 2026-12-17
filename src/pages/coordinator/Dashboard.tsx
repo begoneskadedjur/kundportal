@@ -23,6 +23,7 @@ import AlertsBanner from '../../components/coordinator/dashboard/AlertsBanner'
 import type { AlertItem } from '../../components/coordinator/dashboard/AlertsBanner'
 import TechnicianUtilizationCard from '../../components/coordinator/dashboard/TechnicianUtilizationCard'
 import OfferPipelineSnapshot from '../../components/coordinator/dashboard/OfferPipelineSnapshot'
+import AddonDecisionEscalation from '../../components/coordinator/dashboard/AddonDecisionEscalation'
 
 // Hooks (all real data)
 import { usePendingCases } from '../../hooks/usePendingCases'
@@ -341,6 +342,9 @@ export default function CoordinatorDashboard() {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4 sm:py-6 text-white space-y-6">
+
+      {/* Tillägg som väntat 5 arbetsdagar på beslut (3.161.0), går inte att stänga */}
+      <AddonDecisionEscalation />
 
       {/* === A. Welcome Header === */}
       <motion.div

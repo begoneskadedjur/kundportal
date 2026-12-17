@@ -24,6 +24,9 @@ import { Checkbox, GroupHeader, KpiRow, RuleList, SelectionBar, SideCard, Status
 import { fakturor, fmtKr, fmtNum, groupCheckState, toggleGroup, toggleOne, type Tone } from './queueUtils'
 import { approveInvoices, type BatchInvoice } from './queueActions'
 import FortnoxBatchDialog from './FortnoxBatchDialog'
+import AddonDecisionGroup from './AddonDecisionGroup'
+import { addonDecisionKpi } from './addonDecisionParts'
+import { useAddonDecisionQueue } from '../../../../hooks/useAddonDecisionQueue'
 
 interface CaseInfo {
   case_number: string | null
@@ -105,8 +108,10 @@ function toCaseInfo(row: Record<string, unknown>): CaseInfo {
   }
 }
 
-export default function AdhocQueue({ onShowArchive }: { onShowArchive?: () => void }) {
+export default function AdhocQueue({ onShowArchive, focusAddons = false }: { onShowArchive?: () => void; focusAddons?: boolean }) {
   const { user, profile } = useAuth()
+  // Tillägg att besluta överst (3.161.0)
+  const addonQueue = useAddonDecisionQueue()
   const canApprove = !!profile?.can_approve_invoices
   const approverName = profile?.display_name || profile?.technicians?.name || profile?.email || 'Okänd'
 
@@ -291,7 +296,9 @@ export default function AdhocQueue({ onShowArchive }: { onShowArchive?: () => vo
     return ts && swedishDay(ts).slice(0, 7) === monthKey
   })
 
+  const addonKpi = addonDecisionKpi(addonQueue.rows, today)
   const kpis: Kpi[] = [
+    ...(addonKpi ? [addonKpi] : []),
     { key: 'orphans', label: 'Utfört, saknar faktura', tone: 'red', count: orphans.length, sum: fmtKr(orphanSum), hint: 'Ärendet är stängt men ingen faktura finns' },
     {
       key: 'pending',
@@ -501,12 +508,21 @@ export default function AdhocQueue({ onShowArchive }: { onShowArchive?: () => vo
                   <span />
                 </div>
               </div>
+              <AddonDecisionGroup
+                rows={addonQueue.rows}
+                today={today}
+                canDecide={addonQueue.canDecide}
+                focus={focusAddons}
+                onDecided={async () => {
+                  await Promise.all([addonQueue.reload(), load()])
+                }}
+              />
               {loading && empty ? (
                 <div className="flex items-center justify-center py-8 text-sm text-slate-400 gap-2">
                   <Icon name="allman.laddar" size={16} className="animate-spin" /> Laddar...
                 </div>
               ) : empty ? (
-                <div className="py-8 text-center text-sm text-slate-400">Ingen merförsäljning att fakturera just nu</div>
+                addonQueue.rows.length > 0 ? null : <div className="py-8 text-center text-sm text-slate-400">Ingen merförsäljning att fakturera just nu</div>
               ) : (
                 <>
                   {orphans.length > 0 && (

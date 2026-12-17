@@ -1,9 +1,12 @@
 // src/pages/shared/intranet/guider/guide-besluta-tillagg-kontor.tsx
 // Guidemodul: Besluta tilläggsstationer och skapa fakturan (admin och koordinator, dator).
-// Flödet från 3.158.0, helt i nya kundkortet:
-// - notisen "N tilläggsstationer att besluta · kund" med förhandsraden per enhet
-//   (addon_pending_refresh_notifications, 20261204_avtalskarta2_etapp1_notis.sql),
-// - klicket öppnar kundkortet på Översikt med rutan Besluta tillägg öppen
+// Flödet från 3.158.0, helt i nya kundkortet, och från 3.161.0 överst i klockan:
+// - klockans sektion Att besluta · N (AddonDecisionNotiser) med ett kort per enhet:
+//   N tilläggsstationer att besluta · kund, enhet och stationer, Faktura vid beslut,
+//   åldern i arbetsdagar och knappen Besluta. Kortet ligger kvar tills tilläggen är
+//   beslutade (addon_decision_queue, notisen kan inte markeras läst). Samma rad med
+//   Besluta finns överst i Fakturering (AddonDecisionGroup),
+// - Besluta öppnar kundkortet på Översikt med rutan Besluta tillägg öppen
 //   (CustomerRecordContent, readInitialView ?todo=addon_decide). Samma ruta öppnas
 //   från raden Tillägg att besluta under Att göra och från Besluta tillägg i § 3,
 // - Besluta tillägg (AddonDecisionModal med AddonDecisionCore: Vad teknikern satte ut,
@@ -19,6 +22,7 @@ import type { GuideModul } from './registry'
 import { Icon } from '../../../../components/icons/Icon'
 import { addDaysIso, formatKr, timelineForProposal } from '../../../../shared/addonEconomics'
 import { addonDecideInstruction } from '../../../../shared/contractWorkItems'
+import { stationsText } from '../../../../shared/addonDecisionQueue'
 import { StationPunkt, TYPER } from './_stationer'
 
 type Vy = 'notis' | 'beslut' | 'kvitto' | 'faktura'
@@ -42,7 +46,7 @@ const GAP = Math.round(
 ) / 100
 const TILL = addDaysIso(NASTA, -1)
 const NOTIS_TITEL = `${ANTAL} tilläggsstationer att besluta · ${KUND}`
-const NOTIS_RAD = `${ENHET}: Mekanisk fälla ${ANTAL} st · satta ut av Anna Exempel (BE-0004512) · ${STATIONER.toLocaleString('sv-SE')} kr/år`
+const NOTIS_RAD = `${ENHET} · ${stationsText([{ name: 'Mekanisk fälla', count: ANTAL }])} · BE-0004512`
 
 const mk = (markera: string | undefined, id: string, nr: number): MarkorProps | undefined =>
   markera === id ? { pa: true, nr } : undefined
@@ -159,15 +163,32 @@ function Skarm({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => void
         <Kundkort tryck={tryck} klart={l.vy === 'kvitto'} />
 
         {l.vy === 'notis' && (
-          <div className="absolute right-3 top-3 z-20 w-80 max-w-[calc(100%-1.5rem)] rounded-xl border border-slate-700 bg-slate-900 p-2 shadow-2xl">
-            <p className="px-1 pb-1 text-[11px] font-semibold text-slate-400">Notiser</p>
-            <Markor markor={mk(markera, 'notis', nr)} block>
-              <button type="button" onClick={() => tryck('notis')} className="grid w-full gap-0.5 rounded-lg bg-slate-800/70 p-2 text-left">
-                <span className="text-[12px] font-semibold text-white">{NOTIS_TITEL}</span>
-                <span className="text-[11px] text-slate-400">{NOTIS_RAD}</span>
-              </button>
-            </Markor>
-            <button type="button" onClick={() => tryck('annan-notis')} className="mt-1 grid w-full gap-0.5 rounded-lg p-2 text-left">
+          <div className="absolute right-3 top-3 z-20 w-80 max-w-[calc(100%-1.5rem)] overflow-hidden rounded-xl border border-slate-700 bg-slate-900 shadow-2xl">
+            <p className="border-b border-slate-700 px-3 py-2 text-[12px] font-semibold text-slate-100">Notifikationer</p>
+            <div className="border-b border-slate-700 bg-yellow-400/5">
+              <p className="flex items-center gap-1.5 px-3 pt-2 text-[11px] font-semibold text-yellow-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-yellow-400" aria-hidden />Att besluta · 1
+              </p>
+              <div className="flex items-start gap-2 px-3 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="text-[12px] font-medium text-white">{NOTIS_TITEL}</p>
+                  <p className="text-[11px] text-slate-400">{NOTIS_RAD}</p>
+                  <p className="mt-0.5 text-[11px]">
+                    <span className="tabular-nums text-slate-200">Faktura vid beslut {formatKr(GAP)}</span>{' '}
+                    <span className="text-yellow-400">väntat 2 arbetsdagar</span>
+                  </p>
+                </div>
+                <div className="flex flex-col items-end gap-1">
+                  <span title="Anna Exempel" className="flex h-6 w-6 items-center justify-center rounded-full bg-slate-700 text-[10px] font-semibold text-slate-100">AE</span>
+                  <Markor markor={mk(markera, 'notis', nr)}>
+                    <button type="button" onClick={() => tryck('notis')} className="inline-flex items-center gap-1 rounded-lg bg-[#20c58f] px-2 py-1 text-[11px] font-semibold text-[#fff]">
+                      <Icon name="kund.beslut" size={16} />Besluta
+                    </button>
+                  </Markor>
+                </div>
+              </div>
+            </div>
+            <button type="button" onClick={() => tryck('annan-notis')} className="grid w-full gap-0.5 p-3 text-left">
               <span className="text-[12px] text-slate-300">Anna Exempel nämnde dig</span>
             </button>
           </div>
@@ -295,10 +316,10 @@ function Visning({ steg, onNasta }: { steg: number; onNasta: () => void }) {
 
 // ─── Övning ───
 
-const BORJA: OvningSvar = { typ: 'tips', titel: 'Börja här', text: `Du har fått en notis om ${KUND}. Öppna den.` }
+const BORJA: OvningSvar = { typ: 'tips', titel: 'Börja här', text: `Klockan visar tillägg att besluta hos ${KUND}. Tryck Besluta.` }
 
 const TIPS: Record<string, string> = {
-  'annan-notis': 'Det är en fråga från Anna Exempel. Notisen om tilläggsstationerna ligger överst.',
+  'annan-notis': 'Det är en fråga från Anna Exempel. Tilläggen ligger överst under Att besluta, tryck Besluta där.',
   'lage-included': 'Lägg till i avtalet höjer premien och skapar ingen egen faktura. Uppdraget var tillägg utöver avtalet.',
   avbryt: 'Avbryt stänger rutan utan beslut. Raden ligger kvar under Att göra och ingen faktura skapas.',
 }
@@ -317,7 +338,7 @@ function Ovning() {
       if (id === 'notis' || id === 'attgora' || id === 'besluta-lank') {
         setL({ ...l, vy: 'beslut' })
         tips('Besluta tillägg', 'Priset och timmarna stämmer. Läs Så faktureras det och godkänn.')
-      } else miss(TIPS[id] ?? `Tryck på notisen ${NOTIS_TITEL}.`)
+      } else miss(TIPS[id] ?? 'Tryck Besluta under Att besluta i klockan.')
     } else if (l.vy === 'beslut') {
       if (id === 'lage-separate') { setL({ ...l, lage: 'separate' }); tips('Tillägg utöver avtalet', 'Det är rätt val. Så faktureras det visar fakturan som skapas.') }
       else if (id === 'lage-included') { setL({ ...l, lage: 'included' }); miss(TIPS[id]!) }

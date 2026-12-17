@@ -44,6 +44,9 @@ import { MonthCalendar } from './MonthCalendar'
 import { approveInvoices, type BatchInvoice } from './queueActions'
 import EarlySendDialog, { type EarlySendItem } from './EarlySendDialog'
 import FortnoxBatchDialog from './FortnoxBatchDialog'
+import AddonDecisionGroup from './AddonDecisionGroup'
+import { addonDecisionKpi } from './addonDecisionParts'
+import { useAddonDecisionQueue } from '../../../../hooks/useAddonDecisionQueue'
 import { useInvoiceIndexMarks } from './useInvoiceIndexMarks'
 import { IndexModeMark } from '../../index/IndexModeMark'
 import AkiSideCard from '../../index/AkiSideCard'
@@ -132,8 +135,10 @@ const sentDayOf = (s: SentInvoice): string | null => {
   return ts ? swedishDay(ts) : null
 }
 
-export default function ContractSchedule({ onShowArchive }: { onShowArchive?: () => void }) {
+export default function ContractSchedule({ onShowArchive, focusAddons = false }: { onShowArchive?: () => void; focusAddons?: boolean }) {
   const { user, profile } = useAuth()
+  // Tillägg att besluta överst (3.161.0): fakturan blir en avtalsfaktura (equipment_gap)
+  const addonQueue = useAddonDecisionQueue()
   const canApprove = !!profile?.can_approve_invoices
   const approverName = profile?.display_name || profile?.technicians?.name || profile?.email || 'Okänd'
 
@@ -285,7 +290,9 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
   const sentThisMonth = sent.filter((s) => sentDayOf(s)?.slice(0, 7) === monthKey)
   const waiting = byGroup('waiting')
 
+  const addonKpi = addonDecisionKpi(addonQueue.rows, today)
   const kpis: Kpi[] = [
+    ...(addonKpi ? [addonKpi] : []),
     { key: 'started', label: 'Perioden har börjat', tone: 'red', count: byGroup('started').length, sum: fmtKr(sum(byGroup('started'))), hint: 'Skicka först' },
     { key: 'late', label: 'Försenade', tone: 'orange', count: byGroup('late').length, sum: fmtKr(sum(byGroup('late'))), hint: 'Skulle ha skickats, perioden har inte börjat' },
     { key: 'next30', label: 'Kommande 30 dagar', tone: 'green', count: upcoming30.length, sum: fmtKr(sum(upcoming30)), hint: 'Skickas på sitt datum' },
@@ -529,12 +536,21 @@ export default function ContractSchedule({ onShowArchive }: { onShowArchive?: ()
                   <span />
                 </div>
               </div>
+              <AddonDecisionGroup
+                rows={addonQueue.rows}
+                today={today}
+                canDecide={addonQueue.canDecide}
+                focus={focusAddons}
+                onDecided={async () => {
+                  await Promise.all([addonQueue.reload(), load()])
+                }}
+              />
               {loading && unsent.length === 0 ? (
                 <div className="flex items-center justify-center py-8 text-sm text-slate-400 gap-2">
                   <Icon name="allman.laddar" size={16} className="animate-spin" /> Laddar...
                 </div>
               ) : grouped.length === 0 ? (
-                <div className="py-8 text-center text-sm text-slate-400">
+                addonQueue.rows.length > 0 && !search && reviewFilter === 'alla' ? null : <div className="py-8 text-center text-sm text-slate-400">
                   {search || reviewFilter !== 'alla' ? 'Inga fakturor hittades' : 'Inga avtalsfakturor att skicka just nu'}
                 </div>
               ) : (

@@ -2,28 +2,34 @@
 // Kompakt faktureringssida optimerad för stora volymer
 
 import { useState } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useNavigate, useSearchParams } from 'react-router-dom'
 import { Receipt, TrendingUp } from 'lucide-react'
 import PrivateBusinessInvoicing from './PrivateBusinessInvoicing'
 import AdhocQueue from '../../../components/admin/invoicing/queue/AdhocQueue'
 import InvoiceArchive from '../../../components/admin/invoicing/queue/InvoiceArchive'
 import ContractSchedule from '../../../components/admin/invoicing/queue/ContractSchedule'
 import { ModeSwitch } from '../../../components/admin/invoicing/queue/QueueParts'
+import { useAddonDecisionQueue } from '../../../hooks/useAddonDecisionQueue'
 
 type InvoicingTab = 'private-business' | 'contracts' | 'adhoc'
 
 export default function InvoicingPage() {
   const navigate = useNavigate()
-  const [activeTab, setActiveTab] = useState<InvoicingTab>('private-business')
+  // ?tillagg=1 (koordinatorns startsida): Avtalskunder med gruppen Tillägg att besluta framme
+  const [searchParams] = useSearchParams()
+  const focusAddons = searchParams.get('tillagg') === '1'
+  const [activeTab, setActiveTab] = useState<InvoicingTab>(focusAddons ? 'contracts' : 'private-business')
+  // Tillägg att besluta: gul siffra på flikarna där gruppen ligger, synlig från alla flikar
+  const addonCount = useAddonDecisionQueue().rows.length
   // Avtalskunder: Att hantera (faktureringsschemat) eller Arkiv
   const [contractMode, setContractMode] = useState<'hantera' | 'arkiv'>('hantera')
   // Merförsäljning avtal: Att hantera eller Arkiv
   const [adhocMode, setAdhocMode] = useState<'hantera' | 'arkiv'>('hantera')
 
-  const tabs: { id: InvoicingTab; label: string }[] = [
+  const tabs: { id: InvoicingTab; label: string; addons?: boolean }[] = [
     { id: 'private-business', label: 'Privat & Företag' },
-    { id: 'contracts', label: 'Avtalskunder' },
-    { id: 'adhoc', label: 'Merförsäljning Avtal' }
+    { id: 'contracts', label: 'Avtalskunder', addons: true },
+    { id: 'adhoc', label: 'Merförsäljning Avtal', addons: true }
   ]
 
   return (
@@ -45,7 +51,7 @@ export default function InvoicingPage() {
 
       {/* Fliknavigering – understrukna tabbar utan ikoner */}
       <div className="flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-slate-700 mb-4">
-      <div className="flex gap-6">
+      <div className="flex flex-wrap gap-x-6">
         {tabs.map(tab => {
           const isActive = activeTab === tab.id
 
@@ -63,6 +69,15 @@ export default function InvoicingPage() {
               `}
             >
               {tab.label}
+              {tab.addons && addonCount > 0 && (
+                <span
+                  className="ml-1.5 text-yellow-400 tabular-nums"
+                  title={`${addonCount} tillägg att besluta`}
+                  aria-label={`, ${addonCount} tillägg att besluta`}
+                >
+                  {addonCount}
+                </span>
+              )}
             </button>
           )
         })}
@@ -83,13 +98,13 @@ export default function InvoicingPage() {
       <div className="mt-4">
         {activeTab === 'private-business' && <PrivateBusinessInvoicing invoiceType="private-business" />}
         {activeTab === 'contracts' && contractMode === 'hantera' && (
-          <ContractSchedule onShowArchive={() => setContractMode('arkiv')} />
+          <ContractSchedule onShowArchive={() => setContractMode('arkiv')} focusAddons={focusAddons} />
         )}
         {activeTab === 'contracts' && contractMode === 'arkiv' && (
           <InvoiceArchive kind="contract" />
         )}
         {activeTab === 'adhoc' && adhocMode === 'hantera' && (
-          <AdhocQueue onShowArchive={() => setAdhocMode('arkiv')} />
+          <AdhocQueue onShowArchive={() => setAdhocMode('arkiv')} focusAddons={focusAddons} />
         )}
         {activeTab === 'adhoc' && adhocMode === 'arkiv' && (
           <InvoiceArchive kind="adhoc" />

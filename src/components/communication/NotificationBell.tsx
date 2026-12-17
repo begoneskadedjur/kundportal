@@ -11,6 +11,10 @@ import NotificationModal from './NotificationModal';
 import { workItemLinkForCustomer } from '../../hooks/useContractWorkItems';
 import { procurementNotificationSub, procurementPortalUrl } from '../../lib/procurementPortal';
 import { leadsSidaFor } from '../admin/leads/leadLogik';
+import AddonDecisionNotiser from './AddonDecisionNotiser';
+import { useAddonDecisionQueue } from '../../hooks/useAddonDecisionQueue';
+import { isAddonDecisionNotification } from '../../shared/addonDecisionQueue';
+import { todayIso } from '../../shared/addonEconomics';
 import {
   Bell,
   CheckCheck,
@@ -48,6 +52,12 @@ export default function NotificationBell({
     removeNotification,
     refresh,
   } = useNotifications();
+  // Tillägg att besluta (3.161.0): egen sektion överst för faktureringsansvariga,
+  // ligger kvar tills tilläggen är beslutade. Pricken är gul så länge något väntar.
+  const addonQueue = useAddonDecisionQueue();
+  const addonRows = addonQueue.canDecide ? addonQueue.rows : [];
+  const addonWaiting = addonRows.length > 0;
+  const badgeCount = unreadCount > 0 ? unreadCount : addonRows.length;
 
   // Stäng dropdown vid klick utanför
   useEffect(() => {
@@ -154,7 +164,11 @@ export default function NotificationBell({
     }
   };
 
-  const displayedNotifications = notifications.slice(0, 5);
+  // Notisen om tillägg att besluta visas i sektionen, inte i listan
+  const listNotifications = addonWaiting
+    ? notifications.filter((n) => !(isAddonDecisionNotification(n) && !n.is_read))
+    : notifications;
+  const displayedNotifications = listNotifications.slice(0, 5);
 
   return (
     <div className="relative" ref={dropdownRef}>
@@ -168,14 +182,16 @@ export default function NotificationBell({
             : 'text-slate-400 hover:text-white hover:bg-slate-800'
           }
         `}
-        aria-label={`Notifikationer${unreadCount > 0 ? ` (${unreadCount} olästa)` : ''}`}
+        aria-label={`Notifikationer${unreadCount > 0 ? ` (${unreadCount} olästa)` : ''}${addonWaiting ? `, ${addonRows.length} tillägg att besluta` : ''}`}
       >
         {ikon ?? <Bell className="w-5 h-5" />}
 
         {/* Badge */}
-        {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 bg-red-500 text-[#fff] text-xs font-bold rounded-full flex items-center justify-center animate-pulse">
-            {unreadCount > 9 ? '9+' : unreadCount}
+        {badgeCount > 0 && (
+          <span className={`absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 text-xs font-bold rounded-full flex items-center justify-center animate-pulse ${
+            addonWaiting ? 'bg-yellow-400 text-slate-900' : 'bg-red-500 text-[#fff]'
+          }`}>
+            {badgeCount > 9 ? '9+' : badgeCount}
           </span>
         )}
       </button>
@@ -206,7 +222,15 @@ export default function NotificationBell({
           </div>
 
           {/* Lista */}
-          <div className="max-h-[400px] overflow-y-auto divide-y divide-slate-700/50">
+          <div className="max-h-[min(70vh,560px)] overflow-y-auto divide-y divide-slate-700/50">
+            <AddonDecisionNotiser
+              rows={addonRows}
+              today={todayIso()}
+              onOpen={(href) => {
+                setIsOpen(false);
+                window.location.href = href;
+              }}
+            />
             {isLoading ? (
               <div className="p-8 flex items-center justify-center">
                 <Loader2 className="w-6 h-6 text-slate-400 animate-spin" />
@@ -226,7 +250,7 @@ export default function NotificationBell({
                   Försök igen
                 </button>
               </div>
-            ) : displayedNotifications.length === 0 ? (
+            ) : displayedNotifications.length === 0 && addonWaiting ? null : displayedNotifications.length === 0 ? (
               <div className="p-8 text-center">
                 <Inbox className="w-10 h-10 text-slate-600 mx-auto mb-2" />
                 <p className="text-slate-500">Inga notifikationer</p>
@@ -249,7 +273,7 @@ export default function NotificationBell({
           </div>
 
           {/* Footer */}
-          {notifications.length > 5 && (
+          {listNotifications.length > 5 && (
             <div className="px-4 py-3 border-t border-slate-700 bg-slate-800/50">
               <button
                 onClick={() => {
@@ -258,7 +282,7 @@ export default function NotificationBell({
                 }}
                 className="w-full text-center text-sm text-slate-400 hover:text-white flex items-center justify-center gap-1 transition-colors"
               >
-                Visa alla ({notifications.length})
+                Visa alla ({listNotifications.length})
                 <ArrowRight className="w-4 h-4" />
               </button>
             </div>

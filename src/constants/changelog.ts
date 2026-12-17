@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.161.0',
+    date: '2026-12-17',
+    title: 'Tillägg att besluta går inte att missa',
+    items: [
+      { kind: 'nyhet', text: 'Fakturering visar Tillägg att besluta överst i Avtalskunder och Merförsäljning Avtal, med beloppet fakturan blir och knappen Besluta direkt i raden' },
+      { kind: 'nyhet', text: 'Flikarna Avtalskunder och Merförsäljning Avtal får en gul siffra när tillägg väntar på beslut, oavsett vilken flik du står på' },
+      { kind: 'andring', text: 'Klockan visar tillägg att besluta i en egen del överst och pricken är gul tills tilläggen är beslutade - att öppna notisen eller markera alla som lästa tar inte bort den' },
+      { kind: 'nyhet', text: 'Faktureringsansvariga får ett mejl när ett tillägg har väntat två arbetsdagar, med knappen Besluta som öppnar beslutsrutan' },
+      { kind: 'nyhet', text: 'Koordinatorns startsida visar en ruta när tillägg har väntat fem arbetsdagar eller mer, med vägen till faktureringen' },
+    ],
+  },
+  {
     version: '3.160.0',
     date: '2026-12-17',
     title: 'Avtalets inställningar i kundkortets stil',

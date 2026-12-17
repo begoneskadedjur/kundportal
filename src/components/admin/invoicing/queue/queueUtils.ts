@@ -2,11 +2,12 @@
 // Färger, format och markeringslogik för arbetslistorna i /admin/fakturering.
 
 /** Statusfärgerna i listorna: punkt och text. */
-export type Tone = 'red' | 'orange' | 'green' | 'blue' | 'grey'
+export type Tone = 'red' | 'orange' | 'yellow' | 'green' | 'blue' | 'grey'
 
 export const TONE_DOT: Record<Tone, string> = {
   red: 'bg-red-400',
   orange: 'bg-orange-400',
+  yellow: 'bg-yellow-400',
   green: 'bg-[#20c58f]',
   blue: 'bg-sky-400',
   grey: 'bg-slate-500',
@@ -15,6 +16,7 @@ export const TONE_DOT: Record<Tone, string> = {
 export const TONE_TEXT: Record<Tone, string> = {
   red: 'text-red-400',
   orange: 'text-orange-400',
+  yellow: 'text-yellow-400',
   green: 'text-[#20c58f]',
   blue: 'text-sky-400',
   grey: 'text-slate-400',

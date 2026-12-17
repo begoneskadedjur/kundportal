@@ -113,6 +113,11 @@
     "src/shared/contractIndexNotice.ts",
     // Kund-SMS: datum, tidpunkt och mallfyllning (api/send-sms, ombokning/återbesök)
     "src/shared/smsText.ts",
+    // Tillägg att besluta: kön, åldern, beloppet och påminnelsemejlet
+    // (api/cron/addon-decision-reminder), samma som Faktureringen och klockan
+    "src/shared/addonDecisionQueue.ts",
+    "src/shared/addonEconomics.ts",
+    "src/shared/contractWorkItems.ts",
     // Tilläggsstationer beslutas per avtal, automatiskt beslut när ärendet
     // stängs (api/_lib/addonAutoDecision.ts, alternativ B)
     "src/shared/addonAutoDecision.ts"

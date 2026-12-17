@@ -11,6 +11,10 @@ import NotificationItem from './NotificationItem';
 import { workItemLinkForCustomer } from '../../hooks/useContractWorkItems';
 import { procurementNotificationSub, procurementPortalUrl } from '../../lib/procurementPortal';
 import { leadsSidaFor } from '../admin/leads/leadLogik';
+import AddonDecisionNotiser from './AddonDecisionNotiser';
+import { useAddonDecisionQueue } from '../../hooks/useAddonDecisionQueue';
+import { isAddonDecisionNotification } from '../../shared/addonDecisionQueue';
+import { todayIso } from '../../shared/addonEconomics';
 import {
   X,
   Bell,
@@ -50,6 +54,10 @@ export default function NotificationModal({
     refresh,
   } = useNotifications();
 
+  // Tillägg att besluta (3.161.0): egen sektion överst tills tilläggen är beslutade
+  const addonQueue = useAddonDecisionQueue();
+  const addonRows = addonQueue.canDecide ? addonQueue.rows : [];
+
   const [filter, setFilter] = useState<FilterType>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const observerRef = useRef<IntersectionObserver | null>(null);
@@ -57,6 +65,8 @@ export default function NotificationModal({
 
   // Filtrera notifikationer
   const filteredNotifications = notifications.filter((notification) => {
+    // Ligger i sektionen Att besluta
+    if (addonRows.length > 0 && isAddonDecisionNotification(notification) && !notification.is_read) return false;
     // Filter på läst/oläst
     if (filter === 'unread' && notification.is_read) return false;
     if (filter === 'read' && !notification.is_read) return false;
@@ -292,6 +302,14 @@ export default function NotificationModal({
 
         {/* Lista */}
         <div className="flex-1 overflow-y-auto">
+          <AddonDecisionNotiser
+            rows={addonRows}
+            today={todayIso()}
+            onOpen={(href) => {
+              onClose();
+              navigate(href);
+            }}
+          />
           {isLoading && notifications.length === 0 ? (
             <div className="p-12 flex flex-col items-center justify-center">
               <Loader2 className="w-8 h-8 text-slate-400 animate-spin mb-3" />
@@ -310,7 +328,7 @@ export default function NotificationModal({
                 Försök igen
               </button>
             </div>
-          ) : filteredNotifications.length === 0 ? (
+          ) : filteredNotifications.length === 0 && addonRows.length > 0 && !searchQuery ? null : filteredNotifications.length === 0 ? (
             <div className="p-12 flex flex-col items-center justify-center">
               <Inbox className="w-12 h-12 text-slate-600 mb-3" />
               <p className="text-slate-500 font-medium mb-1">

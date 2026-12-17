@@ -13,6 +13,7 @@ import {
 } from '../services/communicationService';
 import { useAuth } from '../contexts/AuthContext';
 import toast from 'react-hot-toast';
+import { isAddonDecisionNotification } from '../shared/addonDecisionQueue';
 
 interface UseNotificationsReturn {
   notifications: Notification[];
@@ -39,6 +40,9 @@ export function useNotifications(): UseNotificationsReturn {
   const [offset, setOffset] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const initialLoadDone = useRef(false);
+  // Senaste listan, för markAsRead utan att byta identitet vid varje ändring
+  const notificationsRef = useRef<Notification[]>([]);
+  notificationsRef.current = notifications;
   const loadedForUserId = useRef<string | null>(null);
 
   // Hjälpfunktion för timeout
@@ -247,8 +251,11 @@ export function useNotifications(): UseNotificationsReturn {
     await fetchNotifications(false);
   }, [hasMore, isLoading, fetchNotifications]);
 
-  // Markera som läst
+  // Markera som läst. Notisen om tillägg att besluta blir inte läst av att
+  // öppnas: databasen markerar den läst när tilläggen är beslutade (3.161.0).
   const markAsRead = useCallback(async (notificationId: string) => {
+    const target = notificationsRef.current.find(n => n.id === notificationId);
+    if (target && isAddonDecisionNotification(target)) return;
     try {
       await markNotificationAsRead(notificationId);
       setNotifications(prev =>
@@ -270,10 +277,11 @@ export function useNotifications(): UseNotificationsReturn {
 
     try {
       await markAllNotificationsAsRead(user.id);
+      // Tillägg att besluta står kvar olästa tills de är beslutade (databasen håller dem)
       setNotifications(prev =>
-        prev.map(n => ({ ...n, is_read: true, read_at: new Date().toISOString() }))
+        prev.map(n => (isAddonDecisionNotification(n) && !n.is_read ? n : { ...n, is_read: true, read_at: new Date().toISOString() }))
       );
-      setUnreadCount(0);
+      setUnreadCount(await getUnreadNotificationCount(user.id).catch(() => 0));
       toast.success('Alla notifikationer markerade som lästa');
     } catch (err) {
       console.error('Fel vid markering av alla notifikationer:', err);

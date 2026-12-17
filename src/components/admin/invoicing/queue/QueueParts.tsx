@@ -30,7 +30,7 @@ export interface Kpi {
 
 export function KpiRow({ kpis }: { kpis: Kpi[] }) {
   return (
-    <div className={`grid grid-cols-2 gap-3 ${kpis.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
+    <div className={`grid grid-cols-2 gap-3 ${kpis.length >= 6 ? 'lg:grid-cols-6' : kpis.length >= 5 ? 'lg:grid-cols-5' : 'lg:grid-cols-4'}`}>
       {kpis.map((k) => (
         <div key={k.key} className="rounded-2xl border border-slate-800 bg-slate-900/60 px-4 py-3 min-w-0">
           <div className="flex items-center gap-2 text-[10px] uppercase tracking-wider text-slate-500">

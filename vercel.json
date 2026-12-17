@@ -124,6 +124,10 @@
     {
       "path": "/api/cron/contract-index-notice",
       "schedule": "0 8 * * *"
+    },
+    {
+      "path": "/api/cron/addon-decision-reminder",
+      "schedule": "30 6 * * 1-5"
     }
   ],
   "rewrites": [
