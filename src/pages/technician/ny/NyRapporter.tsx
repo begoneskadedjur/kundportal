@@ -28,9 +28,10 @@ import { svenskDag } from '../../../services/teknikerDagService'
 import { hamtaRapporter } from '../../../components/technician/ny/rapporter/rapportData'
 import { RapportForArende } from '../../../components/technician/ny/rapporter/RapportForArende'
 import { SkickaTillKundArk } from '../../../components/technician/ny/rapporter/SkickaTillKundArk'
+import { MottagarFalt, useMottagare } from '../../../components/shared/rapportMottagare/MottagarFalt'
 import type { RapportHandlingar } from '../../../components/technician/ny/rapporter/rapportHandlingar'
 import {
-  PERIOD_VAL, RAPPORT_NAMN, TYP_FILTER_VAL, arGiltigEpost, filtreraRapporter, grupperaPerManad, periodFran,
+  PERIOD_VAL, RAPPORT_NAMN, TYP_FILTER_VAL, filtreraRapporter, grupperaPerManad, periodFran,
   type RapportPeriod, type RapportRad, type RapportTypFilter,
 } from '../../../components/technician/ny/rapporter/rapportLogik'
 
@@ -311,26 +312,27 @@ function SkickaValArk({ rad, rapport, laddar, onStang }: {
     setSkickar(false)
     if (ok) onStang()
   }
-  const tillKund = async (adress: string) => {
-    if (!rapport || !adress) return
+  const tillKund = async (lista: string[]) => {
+    if (!rapport || lista.length === 0) return
     setSkickar(true)
-    const ok = await rapport.skickaTillKund(adress)
+    const ok = await rapport.skickaTillKund(lista)
     setSkickar(false)
     if (ok) onStang()
   }
   const avbrytBekrafta = useCallback(() => setBekrafta(false), [])
 
-  if (bekrafta && rapport && kundEpost) {
+  if (bekrafta && rapport) {
     return (
       <SkickaTillKundArk
         oppen
         rapportNamn={rapport.rapportNamn}
         arendenummer={rapport.arendenummer}
-        epost={kundEpost}
+        mottagare={kundEpost ? [kundEpost] : []}
+        arende={rapport.arende}
         tidigare={rapport.tidigareTillKund}
         skickar={skickar}
         onAvbryt={avbrytBekrafta}
-        onSkicka={adress => { void tillKund(adress) }}
+        onSkicka={lista => { void tillKund(lista) }}
       />
     )
   }
@@ -364,11 +366,11 @@ function SkickaValArk({ rad, rapport, laddar, onStang }: {
           {!laddar && !rapport && <p className="px-4 pb-2 text-sm text-amber-300">Rapporten kunde inte hämtas. Öppna ärendet och försök där.</p>}
           <ul className="px-3 space-y-1">
             <li>
-              <button type="button" onClick={() => setBekrafta(true)} disabled={upptagen || !rapport || !kundEpost || !rapport.kanSkapas} className={VAL}>
+              <button type="button" onClick={() => setBekrafta(true)} disabled={upptagen || !rapport || !rapport.kanSkapas} className={VAL}>
                 <span aria-hidden="true" className="w-11 h-11 flex-shrink-0 rounded-xl bg-[#20c58f]/10 text-[#20c58f] flex items-center justify-center"><Icon name="rapport.skicka" size={24} /></span>
                 <span className="min-w-0">
                   <span className="block text-[15px] font-semibold text-white">Till kunden</span>
-                  <span className="block text-sm text-slate-400 truncate" data-epost>{kundEpost ?? 'Kunden saknar e-post i ärendet'}</span>
+                  <span className="block text-sm text-slate-400 truncate" data-epost>{kundEpost ?? 'Ingen e-post i ärendet, lägg till mottagare'}</span>
                 </span>
               </button>
             </li>
@@ -395,21 +397,24 @@ function SkickaValArk({ rad, rapport, laddar, onStang }: {
 function Panel({ rad: r, idag, rapport, laddar, onOppna }: {
   rad: RapportRad; idag: string; rapport: RapportHandlingar | null; laddar: boolean; onOppna: () => void
 }) {
-  const [mottagare, setMottagare] = useState(r.kundEpost ?? '')
+  const startEpost = rapport?.kundEpost ?? r.kundEpost ?? ''
+  const mottagare = useMottagare(startEpost ? [startEpost] : [])
+  const { aterstall } = mottagare
   const [bekrafta, setBekrafta] = useState(false)
   const [skickar, setSkickar] = useState(false)
   const avbryt = useCallback(() => setBekrafta(false), [])
 
-  useEffect(() => { setMottagare(rapport?.kundEpost ?? r.kundEpost ?? '') }, [rapport?.kundEpost, r.kundEpost])
+  // Ny rapport vald: börja om från ärendets kontaktperson
+  useEffect(() => { aterstall(startEpost ? [startEpost] : []) }, [startEpost, aterstall])
 
   const upptagen = laddar || skickar || !!rapport?.upptagen || !rapport?.kanSkapas
-  const giltig = arGiltigEpost(mottagare)
-  const andrad = !!mottagare.trim() && mottagare.trim().toLowerCase() !== (rapport?.kundEpost ?? '').toLowerCase()
+  const lista = mottagare.slutlig
+  const andrad = lista.length !== 1 || lista[0].toLowerCase() !== startEpost.toLowerCase()
 
-  const skicka = async (adress: string) => {
-    if (!rapport || !arGiltigEpost(adress)) return
+  const skicka = async (adresser: string[]) => {
+    if (!rapport || adresser.length === 0) return
     setSkickar(true)
-    const ok = await rapport.skickaTillKund(adress)
+    const ok = await rapport.skickaTillKund(adresser)
     setSkickar(false)
     if (ok) setBekrafta(false)
   }
@@ -448,22 +453,13 @@ function Panel({ rad: r, idag, rapport, laddar, onOppna }: {
       </div>
 
       <div className="rounded-xl bg-slate-800/60 border border-slate-700 p-3 space-y-2">
-        <label htmlFor="rapport-mottagare" className="block text-[13px] font-medium text-slate-300">Skicka till kund</label>
-        <input
-          id="rapport-mottagare"
-          type="email"
-          value={mottagare}
-          onChange={e => setMottagare(e.target.value)}
-          placeholder="namn@foretag.se"
-          data-epost
-          className="w-full h-10 px-3 rounded-lg border border-slate-600 bg-slate-950/60 text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#20c58f]"
-        />
-        {mottagare && !giltig && <p className="text-[13px] text-red-400">Ange en giltig e-postadress.</p>}
-        {andrad && giltig && <p className="text-[13px] text-slate-400">Adressen gäller bara det här utskicket. Ärendet ändras inte.</p>}
+        <p className="text-[13px] font-medium text-slate-300">Skicka till kund</p>
+        <MottagarFalt id="rapport-mottagare" varde={mottagare} arende={rapport?.arende ?? null} disabled={skickar} storlek="kompakt" />
+        {andrad && lista.length > 0 && <p className="text-[13px] text-slate-400">Mottagarna gäller bara det här utskicket. Ärendet ändras inte.</p>}
         <button
           type="button"
           onClick={() => setBekrafta(true)}
-          disabled={upptagen || !rapport || !giltig}
+          disabled={upptagen || !rapport || lista.length === 0 || mottagare.utkastFel}
           className={`w-full h-11 flex items-center justify-center gap-2 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 disabled:cursor-not-allowed ${FOKUS}`}
         >
           <Icon name="rapport.skicka" size={16} />
@@ -486,12 +482,12 @@ function Panel({ rad: r, idag, rapport, laddar, onOppna }: {
           oppen={bekrafta}
           rapportNamn={rapport.rapportNamn}
           arendenummer={rapport.arendenummer}
-          epost={mottagare.trim()}
+          mottagare={lista}
+          arende={rapport.arende}
           tidigare={rapport.tidigareTillKund}
-          adressHjalp={andrad ? 'Adressen du skrev gäller bara det här utskicket.' : undefined}
           skickar={skickar}
           onAvbryt={avbryt}
-          onSkicka={adress => { setMottagare(adress); void skicka(adress) }}
+          onSkicka={adresser => { aterstall(adresser); void skicka(adresser) }}
         />
       )}
     </section>

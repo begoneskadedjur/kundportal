@@ -3,6 +3,7 @@ import type { VercelRequest, VercelResponse } from '@vercel/node'
 import nodemailer from 'nodemailer'
 import { generateWorkReportPDF, type TaskDetails, type CustomerInfo } from '../src/lib/pdf-generator'
 import { requireAuthenticated } from './_lib/auth'
+import { arRapportKalla, kallaFranCaseType, lasMottagare, loggaRapportUtskick } from './_lib/rapportUtskick'
 
 // Environment variables
 const RESEND_API_KEY = process.env.RESEND_API_KEY!
@@ -82,17 +83,23 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       filename: pdfFilename,
       recipientType,
       recipientEmail,
-      recipientName
+      recipientEmails,
+      recipientName,
+      arende
     } = req.body
 
-    if (!recipientType || !recipientEmail) {
-      return res.status(400).json({ error: 'recipientType och recipientEmail är obligatoriska' })
+    if (!recipientType) {
+      return res.status(400).json({ error: 'recipientType är obligatorisk' })
     }
 
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
-    if (!emailRegex.test(recipientEmail)) {
-      return res.status(400).json({ error: 'Ogiltig e-postadress' })
+    // Kunden kan få rapporten på flera adresser i ett och samma mejl (recipientEmails).
+    // Äldre anrop skickar en adress i recipientEmail.
+    const lasta = lasMottagare(recipientEmails, recipientEmail)
+    if ('fel' in lasta) {
+      return res.status(400).json({ error: lasta.fel })
     }
+    const mottagare = lasta.mottagare
+    const flera = mottagare.length > 1
 
     // Stöd för två flöden:
     // 1. Nytt flöde (useModernWorkReportGeneration): caseData + customerData + pdf (base64)
@@ -138,7 +145,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const emailHtml = recipientType === 'technician'
       ? getTechnicianEmailTemplate(recipientName || techName || 'Tekniker', caseNumber, contactPersonName, customerDisplayName, addressText, status)
-      : getContactEmailTemplate(contactPersonName || recipientName || 'Kund', caseNumber, customerDisplayName, addressText, status)
+      : getContactEmailTemplate(contactPersonName || recipientName || 'Kund', caseNumber, customerDisplayName, addressText, status, flera)
 
     const transporter = nodemailer.createTransport({
       host: 'smtp.resend.com',
@@ -149,14 +156,34 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     await transporter.sendMail({
       from: 'BeGone Saneringsrapporter <noreply@begone.se>',
-      to: recipientEmail,
+      to: mottagare,
       subject,
       html: emailHtml,
       attachments: [{ filename: fileName, content: pdfBuffer, contentType: 'application/pdf' }]
     })
 
-    console.log('Report email sent to:', recipientEmail)
-    return res.status(200).json({ success: true, message: `Saneringsrapport skickad till ${recipientName || recipientEmail}` })
+    console.log('Report email sent to:', mottagare.join(', '))
+
+    // Utskick till kunden loggas: tidigare mottagare hos kunden och en rad i Kommunikation
+    if (recipientType !== 'technician') {
+      const caseId: string | undefined = arende?.id || caseData?.id || taskDetails?.task_id
+      const kalla = arRapportKalla(arende?.kalla)
+        ? arende.kalla
+        : kallaFranCaseType(caseData?.case_type)
+      await loggaRapportUtskick({
+        userId: auth.userId,
+        caseId,
+        kalla,
+        rapporttyp: caseData && pdfBase64 ? 'arende' : 'sanering',
+        mottagare,
+      })
+    }
+
+    return res.status(200).json({
+      success: true,
+      sentTo: mottagare,
+      message: `Saneringsrapport skickad till ${flera ? `${mottagare.length} mottagare` : (recipientName || mottagare[0])}`
+    })
 
   } catch (error: any) {
     console.error('=== SEND WORK REPORT ERROR ===', error)
@@ -266,8 +293,11 @@ function getContactEmailTemplate(
   caseNumber: string,
   customerName: string,
   address: string,
-  status: string
+  status: string,
+  /** Flera mottagare i samma mejl: hälsningen blir "Hej," */
+  flera = false
 ): string {
+  const halsning = flera ? 'Hej,' : `Hej ${contactName},`
   return `<!DOCTYPE html>
 <html lang="sv">
 <head>
@@ -304,7 +334,7 @@ function getContactEmailTemplate(
 
         <!-- Body -->
         <tr><td style="background:white;padding:40px;">
-          <p style="margin:0 0 8px 0;font-size:16px;color:#1e293b;">Hej ${contactName},</p>
+          <p style="margin:0 0 8px 0;font-size:16px;color:#1e293b;">${halsning}</p>
           <p style="margin:0 0 28px 0;color:#64748b;font-size:14px;line-height:1.6;">
             Tack för att du valde BeGone Skadedjur & Sanering. Vi bifogar här den kompletta saneringsrapporten för det utförda arbetet.
           </p>

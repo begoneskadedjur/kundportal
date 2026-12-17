@@ -72,6 +72,7 @@ export function useKontrollRapport({ caseId, arendenummer, reservEpost, reservNa
     arendenummer,
     kundEpost,
     kundNamn,
+    arende: { id: caseId, kalla: 'cases' },
     minEpost,
     upptagen,
     kanSkapas: true,
@@ -81,12 +82,14 @@ export function useKontrollRapport({ caseId, arendenummer, reservEpost, reservNa
     laddaNedExcel: async () => {
       await kor(async () => { await generateInspectionExcel(session.id); toast.success('Excel nedladdad') }, 'Kunde inte skapa rapporten')
     },
-    skickaTillKund: epost => kor(async () => {
+    skickaTillKund: lista => kor(async () => {
+      const ensam = lista.length === 1 ? lista[0].trim().toLowerCase() : null
       const { sentTo } = await sendInspectionReportEmail(session.id, {
-        to: epost,
-        // Hälsningsfrasen bara när mottagaren är kundens egen kontaktadress
-        recipientName: kundEpost && epost.trim().toLowerCase() === kundEpost.toLowerCase() ? kundNamn : '',
+        to: lista,
+        // Hälsningsfrasen bara när enda mottagaren är kundens egen kontaktadress
+        recipientName: kundEpost && ensam === kundEpost.toLowerCase() ? kundNamn : '',
         caseNumber: arendenummer ?? undefined,
+        tillKund: true,
       })
       toast.success(`Kontrollrapporten skickad till ${sentTo}`)
     }, 'Kunde inte skicka rapporten'),

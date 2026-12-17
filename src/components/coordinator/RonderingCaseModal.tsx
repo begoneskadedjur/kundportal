@@ -54,6 +54,7 @@ import { StegRad, StegKnappar } from '../technician/ny/steg/StegFlode'
 import { ArendeVerktygArk, type ArendeVerktygGrupp } from '../technician/ny/steg/ArendeVerktygArk'
 import { KlartSteg } from '../technician/ny/steg/KlartSteg'
 import { franArbetsrapport, useMinEpost } from '../technician/ny/rapporter/rapportHandlingar'
+import { useSkickaTillKund } from '../shared/rapportMottagare/useSkickaTillKund'
 import { useStegForArende, grannSteg, formateraKr, type StegId } from '../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../technician/ny/hjalp/HjalpText'
 import { kontrolleraAvslut, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../../services/arendeAvslutService'
@@ -501,12 +502,21 @@ export default function RonderingCaseModal({
 
   const arbetsrapport = useModernWorkReportGeneration(reportData)
   const {
-    downloadReport, sendToTechnician, sendToContact,
+    downloadReport, sendToTechnician,
     isGenerating, canGenerateReport,
     totalReports, hasRecentReport, currentReport, getTimeSinceReport
   } = arbetsrapport
   // Klart-stegets rapportruta: Skicka till mig går till den inloggade teknikern
   const { epost: minEpost, namn: minNamn } = useMinEpost()
+  // Skicka till kontaktperson öppnar arket: kontaktpersonen förifylld, fler mottagare kan läggas till
+  const kundArk = useSkickaTillKund(franArbetsrapport(arbetsrapport, {
+    sort: 'arende',
+    arendenummer: formData.case_number || null,
+    kundEpost: formData.contact_email,
+    kundNamn: formData.contact_person || null,
+    minEpost,
+    minNamn,
+  }))
 
   // ═══════════════════════════════════════════════════════════════════════════
   // NYA ARBETSVYN: stegflödet. Gäller bara när useNyArbetsvy().aktiv är true
@@ -1180,7 +1190,7 @@ export default function RonderingCaseModal({
           beskrivning: formData.contact_person ? `Skicka till ${formData.contact_person}` : 'Skicka till kontaktperson',
           villkorText: formData.contact_email ? undefined : 'Kontaktpersonen saknar e-post',
           disabled: !canGenerateReport || isGenerating,
-          onClick: () => { void sendToContact() },
+          onClick: () => { void kundArk.oppna() },
         },
         ...(caseData?.id ? [{
           id: 'specialrapport',
@@ -1363,7 +1373,7 @@ export default function RonderingCaseModal({
             <WorkReportDropdown
               onDownload={downloadReport}
               onSendToTechnician={sendToTechnician}
-              onSendToContact={sendToContact}
+              onSendToContact={kundArk.oppna}
               disabled={!canGenerateReport || isGenerating}
               technicianName={formData.primary_technician_name}
               contactName={formData.contact_person}
@@ -1916,7 +1926,7 @@ export default function RonderingCaseModal({
                       <SvgIcon name="rapport.ladda" size={20} />
                       Ladda ned
                     </button>
-                    <button type="button" onClick={() => { void sendToContact() }} disabled={!canGenerateReport || isGenerating} className={stegKnappKlass}>
+                    <button type="button" onClick={() => { void kundArk.oppna() }} disabled={!canGenerateReport || isGenerating} className={stegKnappKlass}>
                       <SvgIcon name="kontakt.mejl" size={20} />
                       <span className="truncate">Skicka till {formData.contact_person || 'kontaktperson'}</span>
                     </button>
@@ -1983,6 +1993,8 @@ export default function RonderingCaseModal({
           </div>
         </div>
       </Modal>
+
+      {kundArk.ark}
 
       {/* Nya arbetsvyn: Ärendets verktyg */}
       {nyArbetsvy && (

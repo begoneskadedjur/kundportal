@@ -4,7 +4,7 @@
 // Nedladdning (PDF/Excel) och e-postutskick återanvänder inspectionReportService - samma
 // rapport som kunden hämtar under Kontrollrapporter i kundportalen.
 import { useEffect, useState } from 'react'
-import { ClipboardCheck, Download, FileSpreadsheet, Send, Mail } from 'lucide-react'
+import { ClipboardCheck, Download, FileSpreadsheet, Send } from 'lucide-react'
 import toast from 'react-hot-toast'
 import Button from '../ui/Button'
 import CaseModalSection from './CaseModalSection'
@@ -15,6 +15,7 @@ import {
   sendInspectionReportEmail
 } from '../../services/inspectionReportService'
 import type { InspectionSessionWithRelations } from '../../types/inspectionSession'
+import { MottagarFalt, useMottagare } from './rapportMottagare/MottagarFalt'
 
 interface InspectionReportSectionProps {
   caseId: string
@@ -25,8 +26,6 @@ interface InspectionReportSectionProps {
   /** Ändras när sessionen ska läsas om, till exempel efter att kontrollen klarmarkerats (nya arbetsvyn) */
   uppdateraNyckel?: number
 }
-
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 
 function formatSessionDate(value: string | null | undefined): string {
   if (!value) return ''
@@ -46,7 +45,6 @@ export default function InspectionReportSection({
   const [showSendForm, setShowSendForm] = useState(false)
   const [confirming, setConfirming] = useState(false)
   const [sending, setSending] = useState(false)
-  const [recipient, setRecipient] = useState('')
 
   useEffect(() => {
     let cancelled = false
@@ -62,10 +60,13 @@ export default function InspectionReportSection({
   const customerEmail = session?.customer?.contact_email || fallbackEmail || ''
   const contactName = session?.customer?.contact_person || fallbackContactName || ''
 
-  // Förifyll mottagaren när sessionen laddats (användaren kan ändra fritt efteråt)
+  // Förifyll kundens kontaktadress när sessionen laddats. Fler mottagare kan läggas till,
+  // ett mejl går till alla.
+  const mottagare = useMottagare(customerEmail ? [customerEmail] : [])
+  const { aterstall } = mottagare
   useEffect(() => {
-    setRecipient(customerEmail)
-  }, [customerEmail])
+    aterstall(customerEmail ? [customerEmail] : [])
+  }, [customerEmail, aterstall])
 
   if (!session || session.status !== 'completed') return null
 
@@ -83,18 +84,20 @@ export default function InspectionReportSection({
     }
   }
 
-  const trimmedRecipient = recipient.trim()
-  const recipientValid = EMAIL_REGEX.test(trimmedRecipient)
+  const lista = mottagare.slutlig
+  const recipientValid = lista.length > 0 && !mottagare.utkastFel
 
   const handleSend = async () => {
     if (!recipientValid) return
     setSending(true)
     try {
+      const ensam = lista.length === 1 ? lista[0].toLowerCase() : null
       const { sentTo } = await sendInspectionReportEmail(session.id, {
-        to: trimmedRecipient,
-        // Hälsningsfrasen används bara när mottagaren är kundens egen kontaktadress
-        recipientName: trimmedRecipient.toLowerCase() === customerEmail.toLowerCase() ? contactName : '',
-        caseNumber
+        to: lista,
+        // Hälsningsfrasen används bara när enda mottagaren är kundens egen kontaktadress
+        recipientName: customerEmail && ensam === customerEmail.toLowerCase() ? contactName : '',
+        caseNumber,
+        tillKund: true
       })
       toast.success(`Kontrollrapporten skickad till ${sentTo}`)
       setShowSendForm(false)
@@ -165,47 +168,38 @@ export default function InspectionReportSection({
 
         {showSendForm && (
           <div className="p-3 bg-slate-800/20 border border-slate-700/50 rounded-xl space-y-2">
-            <label htmlFor="inspection-report-recipient" className="block text-xs font-medium text-slate-400">
-              Mottagare
-            </label>
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <Mail className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-slate-500" />
-                <input
-                  id="inspection-report-recipient"
-                  type="email"
-                  value={recipient}
-                  onChange={(e) => { setRecipient(e.target.value); setConfirming(false) }}
-                  placeholder="namn@foretag.se"
-                  disabled={sending}
-                  className="w-full pl-8 pr-3 py-1.5 bg-slate-800/50 border border-slate-700 rounded-lg text-sm text-white placeholder-slate-500 focus:outline-none focus:ring-2 focus:ring-[#20c58f]"
-                />
-              </div>
-              {!confirming && (
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={() => setConfirming(true)}
-                  disabled={!recipientValid || sending}
-                  className="gap-1.5"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Skicka
-                </Button>
-              )}
-            </div>
+            <p className="text-xs font-medium text-slate-400">
+              Mottagare{lista.length > 1 ? `, ett mejl till ${lista.length} adresser` : ''}
+            </p>
+            {/* Under bekräftelsen är listan låst, så att det som bekräftas är det som skickas */}
+            <MottagarFalt
+              id="inspection-report-recipient"
+              varde={mottagare}
+              arende={{ id: caseId, kalla: 'cases' }}
+              disabled={sending || confirming}
+              storlek="kompakt"
+            />
             {!customerEmail && (
-              <p className="text-xs text-amber-400">Kunden saknar kontakt-e-post i kundregistret, ange mottagare manuellt.</p>
+              <p className="text-xs text-amber-400">Kunden saknar kontakt-e-post i kundregistret, lägg till mottagare.</p>
             )}
-            {recipient && !recipientValid && (
-              <p className="text-xs text-red-400">Ange en giltig e-postadress.</p>
+            {!confirming && (
+              <Button
+                type="button"
+                variant="primary"
+                size="sm"
+                onClick={() => setConfirming(true)}
+                disabled={!recipientValid || sending}
+                className="gap-1.5"
+              >
+                <Send className="w-3.5 h-3.5" />
+                Skicka
+              </Button>
             )}
 
             {confirming && (
               <div className="pt-2 border-t border-slate-700/50 flex flex-col sm:flex-row sm:items-center gap-2">
                 <p className="text-sm text-slate-300 flex-1">
-                  Skicka kontrollrapporten som PDF till <span className="font-medium text-white">{trimmedRecipient}</span>?
+                  Skicka kontrollrapporten som PDF till <span className="font-medium text-white break-all">{lista.join(', ')}</span>?
                 </p>
                 <div className="flex items-center gap-1.5">
                   <Button type="button" variant="ghost" size="sm" onClick={() => setConfirming(false)} disabled={sending}>

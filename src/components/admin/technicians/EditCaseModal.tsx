@@ -98,6 +98,7 @@ import { StegRad, StegKnappar } from '../../technician/ny/steg/StegFlode'
 import { ArendeVerktygArk, type ArendeVerktygGrupp } from '../../technician/ny/steg/ArendeVerktygArk'
 import { KlartSteg } from '../../technician/ny/steg/KlartSteg'
 import { franArbetsrapport, useMinEpost } from '../../technician/ny/rapporter/rapportHandlingar'
+import { useSkickaTillKund } from '../../shared/rapportMottagare/useSkickaTillKund'
 import { useStegForArende, grannSteg, type StegId } from '../../technician/ny/steg/stegKonfig'
 import { HjalpText } from '../../technician/ny/hjalp/HjalpText'
 import { kontrolleraAvslut, kontrolleraPreparat, RAPPORT_SAKNAS_FEL, type AvslutsHinder } from '../../../services/arendeAvslutService'
@@ -1718,6 +1719,15 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
   // sedan körs rapporthookens handler i renderingen efter sparandet, så att
   // rapporten byggs på det som nu är sparat (hooken läser currentCase)
   const [rapportBegaran, setRapportBegaran] = useState<'ladda' | 'tekniker' | 'kontakt' | null>(null)
+  // Skicka till kontaktperson öppnar arket: kontaktpersonen förifylld, fler mottagare kan läggas till
+  const kundArk = useSkickaTillKund(currentCase ? franArbetsrapport(reportGeneration, {
+    sort: 'sanering',
+    arendenummer: currentCase.case_number || null,
+    kundEpost: formData.e_post_kontaktperson || currentCase.e_post_kontaktperson,
+    kundNamn: formData.kontaktperson || currentCase.kontaktperson || null,
+    minEpost,
+    minNamn,
+  }) : null)
   useEffect(() => {
     if (!rapportBegaran) return
     const vilken = rapportBegaran
@@ -1726,7 +1736,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
       ? reportGeneration.downloadReport
       : vilken === 'tekniker'
         ? reportGeneration.sendToTechnician
-        : reportGeneration.sendToContact
+        : kundArk.oppna
     // Hooken visar själv felet som toast
     atgard().catch(() => {})
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -2278,7 +2288,7 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
             <WorkReportDropdown
               onDownload={reportGeneration.downloadReport}
               onSendToTechnician={reportGeneration.sendToTechnician}
-              onSendToContact={reportGeneration.sendToContact}
+              onSendToContact={kundArk.oppna}
               disabled={!reportGeneration.canGenerateReport || reportGeneration.isGenerating}
               technicianName={reportGeneration.technicianName}
               contactName={reportGeneration.contactName}
@@ -3229,6 +3239,8 @@ export default function EditCaseModal({ isOpen, onClose, onSuccess, caseData, op
         />
       )}
     </Modal>
+
+    {kundArk.ark}
 
     {showRevisitModal && currentCase && (
       <RevisitModal

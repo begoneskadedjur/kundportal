@@ -10,14 +10,17 @@ import { useAuth } from '../../../../contexts/AuthContext'
 import type { SanitationReport } from '../../../../services/sanitationReportService'
 import type { RapportMottagare } from '../../../../hooks/useWorkReportGeneration'
 import { RAPPORT_NAMN, type RapportSort } from './rapportLogik'
+import type { RapportArende } from '../../../shared/rapportMottagare/mottagarLogik'
 
 export interface RapportHandlingar {
   sort: RapportSort
   /** "Saneringsrapport" */
   rapportNamn: string
   arendenummer: string | null
-  /** Kundens adress som rapporten skickas till */
+  /** Kundens adress som rapporten skickas till (förifylld mottagare) */
   kundEpost: string | null
+  /** Ärendet, för Tidigare mottagare hos kunden */
+  arende: RapportArende | null
   kundNamn?: string | null
   /** Inloggade teknikerns adress (technicians.email via profilen) */
   minEpost: string | null
@@ -29,8 +32,8 @@ export interface RapportHandlingar {
   tidigareTillKund?: string | null
   laddaNed: () => Promise<void>
   laddaNedExcel?: () => Promise<void>
-  /** Skickar till adressen (redan bekräftad av teknikern). true = skickat. */
-  skickaTillKund: (epost: string) => Promise<boolean>
+  /** Skickar ett mejl till alla adresser (redan bekräftade i arket). true = skickat. */
+  skickaTillKund: (lista: string[]) => Promise<boolean>
   skickaTillMig: () => Promise<boolean>
 }
 
@@ -50,6 +53,7 @@ export interface ArbetsrapportHook {
   canGenerateReport: boolean | string
   currentReport: SanitationReport | null
   getTimeSinceReport: (r: SanitationReport) => string
+  rapportArende: RapportArende | null
 }
 
 async function utan(fn: () => Promise<void>): Promise<boolean> {
@@ -83,6 +87,7 @@ export function franArbetsrapport(
     rapportNamn: RAPPORT_NAMN[opt.sort],
     arendenummer: opt.arendenummer,
     kundEpost: opt.kundEpost?.trim() || null,
+    arende: hook.rapportArende,
     kundNamn: opt.kundNamn ?? null,
     minEpost: opt.minEpost,
     upptagen: hook.isGenerating,
@@ -91,7 +96,7 @@ export function franArbetsrapport(
     tidigareTillKund: tidigare,
     laddaNed: async () => { await utan(() => hook.downloadReport()) },
     // Teknikern har bekräftat i arket, så hookens egen fråga om nytt utskick hoppas över
-    skickaTillKund: epost => utan(() => hook.sendToContact(true, { email: epost, namn: opt.kundNamn ?? null })),
+    skickaTillKund: lista => utan(() => hook.sendToContact(true, { email: lista[0], lista, namn: opt.kundNamn ?? null })),
     skickaTillMig: () => opt.minEpost
       ? utan(() => hook.sendToTechnician(true, { email: opt.minEpost as string, namn: opt.minNamn ?? null }))
       : Promise.resolve(false),

@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.157.0',
+    date: '2026-12-17',
+    title: 'Rapporter till flera mottagare',
+    items: [
+      { kind: 'nyhet', text: 'Saneringsrapporten, ärenderapporten och kontrollrapporten kan skickas till flera adresser i samma mejl. Kontaktpersonen står förifylld som förut. Lägg till fler under Lägg till, eller ta bort en adress med krysset.' },
+      { kind: 'nyhet', text: 'Under fältet visas Tidigare mottagare hos kunden: adresser som rapporter skickats till hos samma kund förut. Tryck på en adress för att lägga till den.' },
+      { kind: 'nyhet', text: 'Varje rapport som skickas till kunden sparas i ärendets Kommunikation med alla mottagare.' },
+      { kind: 'andring', text: 'Skicka till kontaktperson i ärendena visar först vem rapporten går till, så att du kan lägga till eller ändra mottagare innan den skickas. Saknar ärendet e-post kan du lägga till mottagare direkt där.' },
+    ],
+  },
+  {
     version: '3.156.0',
     date: '2026-12-14',
     title: 'Preparat vid avslut, sorterbar ärendelista och ny statistik över borttagna ärenden',

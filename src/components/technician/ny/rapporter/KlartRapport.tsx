@@ -12,6 +12,7 @@ import { HjalpText } from '../hjalp/HjalpText'
 import { StatusPunkt } from '../besokUi'
 import { SkickaTillKundArk } from './SkickaTillKundArk'
 import { bestamdForm } from './rapportLogik'
+import { mottagarText } from '../../../shared/rapportMottagare/mottagarLogik'
 import type { RapportHandlingar } from './rapportHandlingar'
 
 const SEKUNDAR = 'min-h-[48px] w-full px-3.5 rounded-xl border border-slate-600 bg-slate-900 text-white text-[15px] font-medium flex items-center gap-3 text-left hover:bg-slate-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
@@ -28,13 +29,13 @@ export function KlartRapport({ rapport }: { rapport: RapportHandlingar }) {
   const stangArk = useCallback(() => setVisaArk(false), [])
   const avstangd = r.upptagen || !r.kanSkapas || skickar
 
-  const skickaKund = async (adress: string) => {
-    if (!adress) return
+  const skickaKund = async (lista: string[]) => {
+    if (lista.length === 0) return
     setSkickar(true)
     try {
-      const ok = await r.skickaTillKund(adress)
+      const ok = await r.skickaTillKund(lista)
       if (ok) {
-        setSkickadTill(adress)
+        setSkickadTill(mottagarText(lista))
         setLage('skickad')
         setVisaArk(false)
       }
@@ -87,22 +88,19 @@ export function KlartRapport({ rapport }: { rapport: RapportHandlingar }) {
         </div>
         <p className="text-sm text-slate-400">{r.rapportNamn}. Vad vill du göra med den?</p>
 
-        {r.kundEpost ? (
-          <button
-            type="button"
-            onClick={() => setVisaArk(true)}
-            disabled={avstangd}
-            className="min-h-[56px] w-full px-3.5 py-2 rounded-xl bg-[#20c58f] text-[#04281c] text-[15px] font-semibold flex items-center gap-3 text-left hover:bg-[#1bb07f] disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 focus-visible:ring-[#20c58f]"
-          >
-            <Icon name="rapport.skicka" size={20} className="flex-shrink-0" />
-            <span className="flex flex-col min-w-0">
-              <span>Skicka till kund</span>
-              <span className="text-[13px] font-medium opacity-80 truncate">{r.kundEpost}</span>
-            </span>
-          </button>
-        ) : (
-          <p className="text-sm text-amber-300">Kunden saknar e-post i ärendet, så rapporten kan inte skickas till kunden härifrån. Ladda ned den eller be kontoret lägga in adressen.</p>
-        )}
+        {/* Saknar ärendet e-post läggs mottagarna till i arket */}
+        <button
+          type="button"
+          onClick={() => setVisaArk(true)}
+          disabled={avstangd}
+          className="min-h-[56px] w-full px-3.5 py-2 rounded-xl bg-[#20c58f] text-[#04281c] text-[15px] font-semibold flex items-center gap-3 text-left hover:bg-[#1bb07f] disabled:opacity-50 disabled:cursor-not-allowed transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-offset-slate-900 focus-visible:ring-[#20c58f]"
+        >
+          <Icon name="rapport.skicka" size={20} className="flex-shrink-0" />
+          <span className="flex flex-col min-w-0">
+            <span>Skicka till kund</span>
+            <span className="text-[13px] font-medium opacity-80 truncate">{r.kundEpost ?? 'Ingen e-post i ärendet, lägg till mottagare'}</span>
+          </span>
+        </button>
 
         <button type="button" onClick={() => { void r.laddaNed() }} disabled={avstangd} className={SEKUNDAR}>
           {r.upptagen ? <Icon name="allman.laddar" size={20} className="animate-spin flex-shrink-0" /> : <Icon name="rapport.ladda" size={20} className="flex-shrink-0" />}
@@ -147,11 +145,12 @@ export function KlartRapport({ rapport }: { rapport: RapportHandlingar }) {
         oppen={visaArk}
         rapportNamn={r.rapportNamn}
         arendenummer={r.arendenummer}
-        epost={r.kundEpost ?? ''}
+        mottagare={r.kundEpost ? [r.kundEpost] : []}
+        arende={r.arende}
         tidigare={r.tidigareTillKund}
         skickar={skickar}
         onAvbryt={stangArk}
-        onSkicka={adress => { void skickaKund(adress) }}
+        onSkicka={lista => { void skickaKund(lista) }}
       />
     </div>
   )

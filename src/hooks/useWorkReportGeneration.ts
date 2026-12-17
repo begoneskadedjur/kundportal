@@ -1,4 +1,5 @@
 // src/hooks/useWorkReportGeneration.ts - Hook för saneringsrapport generation och email
+import { rapportArende } from '../components/shared/rapportMottagare/mottagarLogik'
 import { useState, useEffect } from 'react'
 import toast from 'react-hot-toast'
 import { supabase, getAuthHeaders } from '../lib/supabase'
@@ -85,6 +86,8 @@ interface TaskDetails {
 export interface RapportMottagare {
   email: string
   namn?: string | null
+  /** Skicka till kund: flera adresser i samma mejl. Har företräde framför email. */
+  lista?: string[]
 }
 
 export const useWorkReportGeneration = (caseData: TechnicianCase) => {
@@ -660,7 +663,8 @@ export const useWorkReportGeneration = (caseData: TechnicianCase) => {
 
     const kontaktEpost = mottagare?.email || caseData.e_post_kontaktperson
     const kontaktNamn = mottagare ? (mottagare.namn ?? caseData.kontaktperson) : caseData.kontaktperson
-    if (!kontaktEpost) {
+    const mottagarLista = mottagare?.lista?.length ? mottagare.lista : (kontaktEpost ? [kontaktEpost] : [])
+    if (mottagarLista.length === 0) {
       toast.error('Ingen email-adress för kontaktperson')
       return
     }
@@ -680,8 +684,10 @@ export const useWorkReportGeneration = (caseData: TechnicianCase) => {
           billingItems,
           images,
           recipientType: 'contact',
-          recipientEmail: kontaktEpost,
-          recipientName: kontaktNamn
+          recipientEmails: mottagarLista,
+          recipientName: mottagarLista.length > 1 ? null : kontaktNamn,
+          // Utskicket loggas på ärendet (tidigare mottagare hos kunden och Kommunikation)
+          arende: { id: caseData.id, kalla: caseData.case_type === 'private' ? 'private_cases' : caseData.case_type === 'business' ? 'business_cases' : 'cases' }
         })
       })
 
@@ -706,7 +712,7 @@ export const useWorkReportGeneration = (caseData: TechnicianCase) => {
         }
       }
 
-      toast.success(`Rapport skickad till ${caseData.kontaktperson || 'kontaktperson'}!`)
+      toast.success(mottagarLista.length > 1 ? `Rapporten skickad till ${mottagarLista.length} mottagare` : `Rapporten skickad till ${kontaktNamn || mottagarLista[0]}`)
     } catch (error) {
       console.error('Error sending report to contact:', error)
       toast.error('Kunde inte skicka rapport till kontaktperson')
@@ -728,6 +734,8 @@ export const useWorkReportGeneration = (caseData: TechnicianCase) => {
     sendToContact,
     isGenerating,
     canGenerateReport: canGenerateReport(),
+    /** Ärendet för rapportutskicken (tidigare mottagare hos kunden) */
+    rapportArende: rapportArende(caseData.id, caseData.case_type),
     hasTechnicianEmail: !!(caseData.assignee_email || caseData.primary_assignee_id),
     hasContactEmail: !!caseData.e_post_kontaktperson,
     technicianName: caseData.assignee_name || caseData.primary_assignee_name,

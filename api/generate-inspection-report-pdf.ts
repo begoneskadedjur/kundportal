@@ -9,6 +9,7 @@ import { numberStations } from '../src/shared/stationNumbering'
 import { countInspectionLevels, inspectionLevelLabel, normalizeInspectionLevel } from '../src/shared/inspectionStatusLevels'
 import nodemailer from 'nodemailer'
 import { requireAuth, requireAuthenticated } from './_lib/auth'
+import { lasMottagare, loggaRapportUtskick } from './_lib/rapportUtskick'
 import { canonicalTypeCode } from '../src/utils/stationTaxonomy'
 import { reportLegendHtml, reportMarkerLayers, type LegendStation } from '../src/shared/reportStationMarkers'
 import { renderSatelliteMapShot } from './_lib/satelliteMapShot'
@@ -1048,17 +1049,24 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
   // Med sendEmail skickas rapporten som bilaga till kunden i stället för att returneras.
   // Utskick med företagets avsändare kräver intern roll; nedladdning räcker med inloggning.
-  const sendEmail = req.body?.sendEmail as { to?: string; recipientName?: string; caseNumber?: string } | undefined
+  // to: en adress (äldre anrop) eller recipients: flera adresser i samma mejl
+  const sendEmail = req.body?.sendEmail as {
+    to?: string; recipients?: string[]; recipientName?: string; caseNumber?: string
+    /** Utskick till kunden (loggas). Utelämnad: till exempel Skicka till mig. */
+    tillKund?: boolean
+  } | undefined
   const auth = sendEmail
     ? await requireAuth(req, res, ['admin', 'koordinator', 'technician'])
     : await requireAuthenticated(req, res)
   if (!auth) return
 
-  const emailTo = (sendEmail?.to || '').trim()
+  let emailTo: string[] = []
   if (sendEmail) {
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(emailTo)) {
-      return res.status(400).json({ error: 'Ogiltig e-postadress' })
+    const lasta = lasMottagare(sendEmail.recipients, sendEmail.to)
+    if ('fel' in lasta) {
+      return res.status(400).json({ error: lasta.fel })
     }
+    emailTo = lasta.mottagare
     if (!process.env.RESEND_API_KEY) {
       return res.status(500).json({ error: 'E-posttjänsten är inte konfigurerad' })
     }
@@ -1150,7 +1158,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         to: emailTo,
         subject: `Kontrollrapport ${customer?.company_name ? `för ${customer.company_name} ` : ''}(${dateStr})`,
         html: getInspectionReportEmailHtml({
-          recipientName: sendEmail.recipientName || customer?.contact_person || '',
+          // Flera mottagare: "Hej,". Tom sträng betyder också "Hej," (till exempel Skicka till mig).
+          recipientName: emailTo.length > 1 ? '' : (sendEmail.recipientName ?? customer?.contact_person ?? ''),
           customerName: customer?.company_name || '',
           address: customer?.contact_address || '',
           caseNumber: sendEmail.caseNumber || '',
@@ -1160,8 +1169,26 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         attachments: [{ filename, content: pdfBuffer, contentType: 'application/pdf' }]
       })
 
-      console.log('Inspection report emailed to:', emailTo, 'by user', auth.userId)
-      return res.status(200).json({ success: true, sentTo: emailTo })
+      console.log('Inspection report emailed to:', emailTo.join(', '), 'by user', auth.userId)
+
+      // Utskicket loggas på kontrollens ärende (tidigare mottagare hos kunden + Kommunikation).
+      // Ärendet läses ur sessionen i databasen, inte ur anropet. Skicka till mig loggas inte.
+      if (sendEmail.tillKund) {
+        const { data: sessionRad } = await supabase
+          .from('station_inspection_sessions')
+          .select('case_id')
+          .eq('id', session.id)
+          .maybeSingle()
+        await loggaRapportUtskick({
+          userId: auth.userId,
+          caseId: sessionRad?.case_id ?? null,
+          kalla: 'cases',
+          rapporttyp: 'kontroll',
+          mottagare: emailTo,
+        })
+      }
+
+      return res.status(200).json({ success: true, sentTo: emailTo.join(', '), recipients: emailTo })
     }
 
     const pdfBase64 = Buffer.from(pdf).toString('base64')

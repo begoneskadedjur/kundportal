@@ -154,8 +154,16 @@ export async function generateInspectionPDF(sessionId: string): Promise<void> {
  */
 export async function sendInspectionReportEmail(
   sessionId: string,
-  options: { to: string; recipientName?: string; caseNumber?: string }
+  options: {
+    /** En eller flera adresser, samma mejl till alla */
+    to: string | string[]
+    recipientName?: string
+    caseNumber?: string
+    /** Utskick till kunden: loggas som tidigare mottagare och i ärendets Kommunikation */
+    tillKund?: boolean
+  }
 ): Promise<{ sentTo: string }> {
+  const lista = (Array.isArray(options.to) ? options.to : [options.to]).map(a => a.trim()).filter(Boolean)
   const body = await buildPdfRequestBody(sessionId)
 
   const response = await apiFetch('/api/generate-inspection-report-pdf', {
@@ -163,8 +171,10 @@ export async function sendInspectionReportEmail(
     body: JSON.stringify({
       ...body,
       sendEmail: {
-        to: options.to.trim(),
-        recipientName: options.recipientName || undefined,
+        recipients: lista,
+        // Tom sträng betyder hälsningen Hej, utan namn
+        recipientName: options.recipientName ?? undefined,
+        tillKund: options.tillKund || undefined,
         caseNumber: options.caseNumber || undefined
       }
     })
@@ -178,7 +188,7 @@ export async function sendInspectionReportEmail(
     throw new Error(message || `Utskicket misslyckades (${response.status})`)
   }
 
-  return { sentTo: result.sentTo || options.to }
+  return { sentTo: result.sentTo || lista.join(', ') }
 }
 
 // ============================================
