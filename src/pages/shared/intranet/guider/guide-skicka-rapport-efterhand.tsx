@@ -4,10 +4,13 @@
 // sidomenyn (nyNavConfig), i telefonen under Mer. Avslutade ärenden där du är tekniker 1, 2
 // eller 3, sök, period 30 dagar / 90 dagar / 12 månader, typ, grupperat per månad. Raden har
 // Ladda ned och Skicka. Skicka öppnar arket Skicka rapporten (Till kunden, Till mig), Till
-// kunden frågar Skicka till kund? (SkickaTillKundArk) innan något skickas. Toasten för en
-// saneringsrapport är "Rapport skickad till <kontaktperson>!" och "Rapport nedladdad!"
-// (useWorkReportGeneration). Datorn har dessutom panelen för den valda raden.
+// kunden frågar Skicka till kund? (SkickaTillKundArk) innan något skickas. Sedan 3.157.0 är
+// mottagarna en lista där fler kan läggas till, ett mejl till alla. Toasten för en
+// saneringsrapport är "Rapporten skickad till <kontaktperson>" ("Rapporten skickad till N
+// mottagare" när flera) och "Rapport nedladdad!" (useWorkReportGeneration). Datorn har
+// dessutom panelen för den valda raden, med mottagarfältet under Skicka till kund.
 // Skärmdelarna ligger i _rapporter.tsx. Påhittade kunder och adresser, fredag 2026-11-13.
+// Kontrollerat mot källkoden 2026-12-17.
 
 import { useState } from 'react'
 import { OvningRam, type OvningSvar } from '../skarmkit'
@@ -76,7 +79,7 @@ function Skarm({ l, markera, nr, tryck }: { l: Lage; markera?: string; nr: numbe
     <NySkarm sida="rapporter" titel="Mina rapporter" under="Avslutade ärenden där du är tekniker 1, 2 eller 3" onRam={tryck} markor={ramMarkor}
       over={<>
         {valRad && <SkickaValArk rad={valRad} minEpost={MIN_EPOST} mk={mk} tryck={tryck} />}
-        {arkRad && <SkickaKundArk rapportNamn={arkRad.rapport} arendeNr={arkRad.nr} epost={arkRad.epost} mk={mk} tryck={tryck} />}
+        {arkRad && <SkickaKundArk rapportNamn={arkRad.rapport} arendeNr={arkRad.nr} mottagare={[arkRad.epost]} mk={mk} tryck={tryck} />}
         {l.toast && <Toast text={l.toast} />}
       </>}>
       <Rulla>
@@ -100,7 +103,7 @@ function visningSteg(enhet: GuideEnhet): { lage: Lage; markera: string }[] {
     { lage: SOKT, markera: 'skicka:exab' },
     { lage: { ...SOKT, val: 'exab' }, markera: 'val-kund' },
     { lage: { ...SOKT, ark: 'exab' }, markera: 'ark-skicka' },
-    { lage: { ...SOKT, toast: 'Rapport skickad till Anna Exempel!' }, markera: 'ladda:exab' },
+    { lage: { ...SOKT, toast: 'Rapporten skickad till Anna Exempel' }, markera: 'ladda:exab' },
   ]
 }
 
@@ -139,12 +142,14 @@ function ovningTryck(l: Lage, id: string, enhet: GuideEnhet): { lage?: Lage; sva
 
   // Mina rapporter
   if (l.ark) {
-    if (id === 'ark-skicka') return { lage: { ...l, ark: undefined, toast: 'Rapport skickad till Anna Exempel!' }, svar: { typ: 'ok', titel: 'Klart', text: 'Saneringsrapporten är skickad till kontakt@example.com. Inget skickades förrän du tryckte Skicka.' } }
+    if (id === 'ark-skicka') return { lage: { ...l, ark: undefined, toast: 'Rapporten skickad till Anna Exempel' }, svar: { typ: 'ok', titel: 'Klart', text: 'Saneringsrapporten är skickad till kontakt@example.com. Inget skickades förrän du tryckte Skicka.' } }
     if (id === 'ark-avbryt') return tips({ ...l, ark: undefined }, 'Avbrutet', 'Inget skickades. Tryck Skicka på raden igen.')
+    if (id.startsWith('ark-ta-bort:')) return fel('Kunden ska ha rapporten. Låt adressen stå kvar och tryck Skicka.')
+    if (id === 'ark-falt' || id === 'ark-lagg') return fel('Fler mottagare behövs inte. Kundens adress står redan i listan, tryck Skicka.')
     return null
   }
   if (l.val) {
-    if (id === 'val-kund') return tips({ ...l, val: undefined, ark: l.val }, 'Skicka till kund?', 'Kontrollera adressen. Stämmer den: tryck Skicka.')
+    if (id === 'val-kund') return tips({ ...l, val: undefined, ark: l.val }, 'Skicka till kund?', 'Kontrollera mottagarna. Stämmer adressen: tryck Skicka.')
     if (id === 'val-mig') return fel('Till mig går till din egen e-post. Kunden ska ha rapporten, tryck Till kunden.')
     if (id === 'val-stang') return tips({ ...l, val: undefined }, 'Stängt', 'Inget skickades.')
     return null
@@ -164,11 +169,12 @@ function ovningTryck(l: Lage, id: string, enhet: GuideEnhet): { lage?: Lage; sva
   const valt = (synliga.find(r => r.id === l.vald) ?? synliga[0])?.id
   if (id === 'panel-skicka') {
     if (valt !== 'exab') return fel('Panelen visar ett annat ärende. Tryck på raden för Exempel AB först.')
-    return tips({ ...l, ark: 'exab' }, 'Skicka till kund?', 'Kontrollera adressen. Stämmer den: tryck Skicka.')
+    return tips({ ...l, ark: 'exab' }, 'Skicka till kund?', 'Kontrollera mottagarna. Stämmer adressen: tryck Skicka.')
   }
   if (id === 'panel-mig') return fel('Skicka till mig går till din egen e-post. Kunden ska ha rapporten.')
   if (id === 'panel-pdf') return fel('Ladda ned PDF ger dig filen, men kunden får inget.')
-  if (id === 'panel-adress') return fel('Adressen stämmer redan. Du behöver bara ändra den om rapporten ska till någon annan.')
+  if (id === 'panel-falt' || id === 'panel-lagg') return fel('Adressen stämmer redan. Fler mottagare lägger du bara till om någon mer ska ha rapporten.')
+  if (id.startsWith('panel-ta-bort:')) return fel('Kunden ska ha rapporten. Låt adressen stå kvar och tryck Skicka till kunden.')
   if (id === 'panel-oppna') return fel('Du behöver inte öppna ärendet. Rapporten skickar du härifrån.')
   return fel(l.period === '30' ? 'Besöket var i september. Välj 90 dagar överst.' : 'Tryck Skicka på raden för Exempel AB.')
 }

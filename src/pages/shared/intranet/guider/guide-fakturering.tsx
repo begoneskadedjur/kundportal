@@ -8,8 +8,10 @@
 // Exemplet 3 750 kr inkl. moms ger ingen provision (under 4 000 kr exkl. moms), därför
 // toasten "Ärendet avslutat och faktura genererad!".
 // Efter stängningen: rutan Rapporten är klar (KlartRapport, 3.132.0) med Skicka till kund,
-// frågan Skicka till kund? (SkickaTillKundArk) och toasten "Rapport skickad till Familjen Exempel!"
+// frågan Skicka till kund? (SkickaTillKundArk med mottagarlistan, 3.157.0) och toasten
+// "Rapporten skickad till Familjen Exempel"
 // (useWorkReportGeneration.sendToContact). Skärmdelarna för rapporten ligger i _rapporter.tsx.
+// Kontrollerat mot källkoden 2026-12-17.
 
 import { useState } from 'react'
 import { OvningRam, type OvningSvar } from '../skarmkit'
@@ -40,7 +42,7 @@ function Skarm({ l, markera, nr, tryck }: { l: Lage; markera?: string; nr: numbe
       status={l.vy === 'avslutat' ? 'Avslutat' : 'Bokad'} statusFarg={l.vy === 'avslutat' ? 'bg-[#20c58f]' : undefined}
       over={<>
         {l.ark && (
-          <SkickaKundArk rapportNamn="Saneringsrapport" arendeNr="BE-0001234" epost="familjen@exempel.se"
+          <SkickaKundArk rapportNamn="Saneringsrapport" arendeNr="BE-0001234" mottagare={['familjen@exempel.se']}
             mk={id => (markera === id ? { pa: true, nr } : undefined)} tryck={tryck} />
         )}
         {l.notis && <Notis text={l.notis} />}
@@ -105,12 +107,14 @@ function Ovning() {
     if (l.rapport === 'skickad') return
     if (l.ark) {
       if (id === 'ark-skicka') {
-        setL({ ...l, ark: false, rapport: 'skickad', notis: 'Rapport skickad till Familjen Exempel!' })
+        setL({ ...l, ark: false, rapport: 'skickad', notis: 'Rapporten skickad till Familjen Exempel' })
         setSvar({ typ: 'ok', titel: fel === 0 ? 'Felfritt, du kan det här' : 'Klart', text: `Ärendet är avslutat och fakturan på 3 750 kr går vidare till godkännande och Fortnox. Saneringsrapporten är skickad till familjen@exempel.se. Ingen provision, underlaget 3 000 kr exkl. moms är under 4 000 kr.${fel ? ` Du tryckte fel ${fel} ${fel === 1 ? 'gång' : 'gånger'}.` : ''}` })
       } else if (id === 'ark-avbryt') { setL({ ...l, ark: false }); tips('Avbrutet', 'Inget skickades. Tryck Skicka till kund igen när du är redo.') }
+      else if (id.startsWith('ark-ta-bort:')) miss('Familjen ska ha rapporten. Låt adressen stå kvar och tryck Skicka.')
+      else if (id === 'ark-falt' || id === 'ark-lagg') miss('Fler mottagare behövs inte. Familjens adress står redan i listan, tryck Skicka.')
       return
     }
-    if (id === 'rk-kund') { setL({ ...l, ark: true, notis: undefined }); tips('Skicka till kund?', 'Kontrollera adressen. Stämmer den: tryck Skicka.') }
+    if (id === 'rk-kund') { setL({ ...l, ark: true, notis: undefined }); tips('Skicka till kund?', 'Kontrollera mottagarna. Stämmer adressen: tryck Skicka.') }
     else if (id === 'rk-visaval') { setL({ ...l, rapport: 'val' }); tips('Valen är tillbaka', 'Tryck Skicka till kund.') }
     else if (id === 'rk-intenu') { setL({ ...l, rapport: 'inte-nu' }); miss('Skicka inte nu fäller ihop rutan och rapporten finns kvar under Rapporter. Kunden ska få den nu, tryck Visa val.') }
     else miss(RAPPORT_TIPS[id] ?? 'Rapporten skickar du i rutan Rapporten är klar. Tryck Skicka till kund.')

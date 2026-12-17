@@ -4,7 +4,9 @@
 // preparat, Rapport, Pris och fakturering, Klart). Den gröna knappen i Framme heter
 // Jag är framme för den som är tilldelad (startaTidVidFramme), annars Vidare till arbetet.
 // Tätningen använder inget preparat: övningen kräver krysset Inget preparat använt
-// (preparatkravet vid avslut, 2026-12-14). Påhittad kund, ingenting sparas.
+// (preparatkravet vid avslut, 2026-12-14). Skicka till Familjen Exempel öppnar frågan
+// Skicka till kund? (SkickaTillKundArk, 3.157.0, kontrollerat 2026-12-17) med kontaktpersonen
+// förifylld, och toasten blir Rapporten skickad till Familjen Exempel. Påhittad kund, ingenting sparas.
 
 import { useState } from 'react'
 import { OvningRam, type OvningSvar } from '../skarmkit'
@@ -12,11 +14,12 @@ import { useGuideEnhet } from '../skarmkit/nyvy'
 import {
   ArbeteInnehall, ArendeRam, FlikVy, FotonInnehall, FrammeInnehall, IdagSkarm, PrisInnehall, RapportInnehall, VerktygArk, type PrisLage,
 } from './_nyvy_arendet'
+import { SkickaKundArk } from './_rapporter'
 import type { GuideModul } from './registry'
 
 type Vy = 'idag' | 'framme' | 'arbete' | 'foton' | 'rapport' | 'pris'
 
-interface Lage { vy: Vy; bilder: number; skrivet: boolean; skickad: boolean; inget?: boolean }
+interface Lage { vy: Vy; bilder: number; skrivet: boolean; skickad: boolean; inget?: boolean; ark?: boolean }
 
 const PRIS: PrisLage = { rader: [{ namn: 'Råttor, sanering', pris: 4375 }], marginal: '41,7%' }
 
@@ -26,7 +29,9 @@ function Skarm({ l, markera, nr, tryck, lager }: { l: Lage; markera?: string; nr
   return (
     <ArendeRam aktivt={aktivt} markera={markera} nr={nr} tryck={tryck}
       nastaText={l.vy === 'framme' ? 'Jag är framme' : undefined}
-      over={lager === 'verktyg' ? <VerktygArk nr={nr} tryck={tryck} /> : lager === 'flikvy' ? <FlikVy nr={nr} tryck={tryck} /> : undefined}>
+      over={lager === 'verktyg' ? <VerktygArk nr={nr} tryck={tryck} /> : lager === 'flikvy' ? <FlikVy nr={nr} tryck={tryck} /> : l.ark
+        ? <SkickaKundArk rapportNamn="Saneringsrapport" arendeNr="BE-0001234" mottagare={['familjen@exempel.se']} mk={id => (markera === id ? { pa: true, nr } : undefined)} tryck={tryck} />
+        : undefined}>
       {l.vy === 'framme' && <FrammeInnehall markera={markera} nr={nr} tryck={tryck} />}
       {l.vy === 'arbete' && <ArbeteInnehall markera={markera} nr={nr} tryck={tryck} />}
       {l.vy === 'foton' && <FotonInnehall markera={markera} nr={nr} tryck={tryck} bilder={l.bilder} ingetPreparat={!!l.inget} />}
@@ -105,6 +110,13 @@ function Ovning() {
     if (id === 'verktyg' && l.vy !== 'idag') { setLager('verktyg'); tips('Ärendets verktyg', 'Rapporter, avtal och offert, återbesök, kontakt och mer. Stäng arket med krysset när du har tittat.'); return }
     if (id === 'flikvy' && l.vy !== 'idag') { setLager('flikvy'); tips('Alla uppgifter', 'Den vanliga flikvyn med Ärende, Utförande och Ekonomi. Tryck på ikonen uppe till höger för att komma tillbaka till stegen.'); return }
     if (id.startsWith('steg:')) { miss('Du kan hoppa mellan stegen med ikonerna, men gör dem i ordning nu. Använd den gröna knappen längst ner.'); return }
+    if (l.ark) {
+      if (id === 'ark-skicka') { setL({ ...l, ark: false, skickad: true }); tips('Skickad', 'Det står Rapporten skickad till Familjen Exempel. Gå vidare till Pris och fakturering.') }
+      else if (id === 'ark-avbryt') { setL({ ...l, ark: false }); tips('Avbrutet', 'Inget skickades. Tryck Skicka till Familjen Exempel igen.') }
+      else if (id.startsWith('ark-ta-bort:')) miss('Familjen ska ha rapporten. Låt adressen stå kvar och tryck Skicka.')
+      else miss('Fler mottagare behövs inte. Familjens adress står redan i listan, tryck Skicka.')
+      return
+    }
     switch (l.vy) {
       case 'idag':
         if (id === 'oppna' || id === 'rad') { setL({ ...l, vy: 'framme' }); tips('Ärendet är öppet', 'Du är i steget Framme. Kontakten och adressen stämmer. Tala om att du är på plats.') }
@@ -131,7 +143,7 @@ function Ovning() {
         if (id === 'rapporttext') { setL({ ...l, skrivet: true }); tips('Rapporten är skriven', 'Skicka den nu till kunden.') }
         else if (id === 'skicka-kund') {
           if (!l.skrivet) miss('Rapporten är tom. Skriv i Saneringsrapport först.')
-          else { setL({ ...l, skickad: true }); tips('Skickad', 'Det står Rapport skickad till Familjen Exempel! Gå vidare till Pris och fakturering.') }
+          else { setL({ ...l, ark: true }); tips('Skicka till kund?', 'Ärendet sparades. Familjens adress står i listan. Kontrollera den och tryck Skicka.') }
         } else if (id === 'nasta') {
           if (!l.skickad) miss('Kunden ska få rapporten. Den skickas inte av sig själv.')
           else {
