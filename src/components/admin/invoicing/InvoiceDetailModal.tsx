@@ -173,6 +173,13 @@ interface InvoiceDetailModalProps {
   onStatusChange?: () => void
 }
 
+/** Avtalets Fakturering under Inställningar i kundkortet (premie, prisjustering, kontrollerat avtal) */
+function contractSettingsLink(base: string, customerId: string, contractId: string | null): string {
+  const q = new URLSearchParams({ tab: 'installningar', panel: 'fakturering' })
+  if (contractId) q.set('contract', contractId)
+  return `${base}/befintliga-kunder/${customerId}?${q.toString()}`
+}
+
 export default function InvoiceDetailModal({
   isOpen,
   onClose,
@@ -302,14 +309,15 @@ export default function InvoiceDetailModal({
     return () => { cancelled = true }
   }, [isOpen, premiumCheckId, premiumCheckType, premiumCheckStatus])
 
-  // Kontrollera igen: öppnar avtalskartan i en ny flik. Kontrollen görs där,
-  // mot avtalet, av den som får ändra premien. Fakturan och kön ligger kvar.
+  // Kontrollera igen: öppnar avtalets inställningar (Fakturering) i kundkortet
+  // i en ny flik. Kontrollen görs där, mot avtalet, av den som får ändra
+  // premien. Fakturan och kön ligger kvar.
   const openContractMapForReview = () => {
     const target = contractReview?.contracts.find(c => c.state === 'andrad') ?? contractReview?.contracts[0]
     const customerId = target?.customerId ?? invoice?.customer_id ?? null
     if (!customerId) return
     const base = window.location.pathname.startsWith('/koordinator') ? '/koordinator' : '/admin'
-    window.open(`${base}/befintliga-kunder/${customerId}?tab=avtalskarta`, '_blank', 'noopener')
+    window.open(contractSettingsLink(base, customerId, target?.contractId ?? null), '_blank', 'noopener')
   }
 
   // Ad-hoc/avtalsfakturor har case_type = null (constraint tillåter bara null/private/business),
@@ -917,7 +925,7 @@ export default function InvoiceDetailModal({
       contractReview?.contracts.find(c => c.contractId === contractId)?.customerId ?? invoice?.customer_id ?? null
     if (!customerId) return
     const base = window.location.pathname.startsWith('/koordinator') ? '/koordinator' : '/admin'
-    window.open(`${base}/befintliga-kunder/${customerId}?tab=avtalskarta`, '_blank', 'noopener')
+    window.open(contractSettingsLink(base, customerId, contractId), '_blank', 'noopener')
   }
 
   // Faktureringsschemat (3.122.0): ej skickad avtalsfaktura får raden Skulle

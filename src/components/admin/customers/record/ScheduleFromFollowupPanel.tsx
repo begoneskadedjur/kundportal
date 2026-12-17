@@ -12,7 +12,7 @@ import { createScheduleWithSessions, misslyckadeDatum, previewScheduleDates } fr
 import type { RecurringFrequency, GeneratedInspectionDate } from '../../../../types/recurringSchedule'
 import { VISIT_FREQUENCY_LABEL, formatDateSv, type RecordContract } from '../../../../hooks/useCustomerRecord'
 import { PANEL_INPUT_CLASS } from './paperInk'
-import type { UnitFollowup } from './ContractMapSection'
+import type { UnitFollowup } from './contractFollowup'
 
 const FREQUENCIES: RecurringFrequency[] = ['monthly', 'quarterly', 'semi_annual', 'annual']
 

@@ -72,7 +72,7 @@ describe('computeSetupStatus', () => {
     expect(p.state).toBe('partial')
     expect(p.reason).toContain('Fakturaplan')
     expect(p.reason).not.toContain('Schema')
-    expect(p.target).toEqual({ page: 'record', customerId: 'k1', tab: 'avtalskarta' })
+    expect(p.target).toEqual({ page: 'record', customerId: 'k1', tab: 'oversikt' })
     expect(state(input({ map: { root_customer_id: 'k1', status: 'incomplete', missing: ['Schema'] } }), 'avtal').state).toBe('done')
   })
 

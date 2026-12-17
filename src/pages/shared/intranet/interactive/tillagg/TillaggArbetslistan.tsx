@@ -1,7 +1,8 @@
 // src/pages/shared/intranet/interactive/tillagg/TillaggArbetslistan.tsx
-// Guiden Besluta och fakturera tilläggsstationer: arbetslistan överst i
-// avtalskartan, rad för rad. Läsaren trycker på en rad och ser när den visas
-// och vad knapparna gör. Rubriker, ikoner och knappnamn ur ContractWorkList
+// Guiden Besluta och fakturera tilläggsstationer: arbetslistans rader under
+// Att göra i kundkortets Översikt (från 3.159.0, förut överst i gamla
+// avtalskartan), rad för rad. Läsaren trycker på en rad och ser när den visas
+// och vad knapparna gör. Rubriker och knappnamn ur kundkort2/UppgiftModal
 // och WORK_ITEM_TITLE; instruktionerna ur contract_work_items_internal
 // (kontrollerat 2026-11-02). Platt text med statuspunkt, inga piller.
 
@@ -44,8 +45,7 @@ const RADER: Rad[] = [
     exempel: '2 tilläggsstationer på Exempel AB Lager väntar på beslut. Välj om de ingår i premien eller faktureras som tillägg. Pro rata skapas först efter beslutet.',
     nar: 'En tekniker har satt ut tilläggsstationer som ingen har beslutat om. Meningen om pro rata står bara när avtalet följer premien.',
     knappar: [
-      { namn: 'Tillägg utöver avtalet', gor: 'Rutan Besluta tillägg öppnas med Tillägg utöver avtalet valt.' },
-      { namn: 'Ingår i premien', gor: 'Samma ruta med Lägg till i avtalet valt. Årspremien höjs.' },
+      { namn: 'Tillägg att besluta', gor: 'Raden öppnar rutan Besluta tillägg. Där väljer du Tillägg utöver avtalet eller Lägg till i avtalet, som höjer årspremien.' },
     ],
   },
   {
@@ -63,7 +63,7 @@ const RADER: Rad[] = [
     exempel: '2 stationer på Exempel AB Lager saknar betalning 2026-11-02 t.o.m. 2027-06-29. Planera fakturor skapar fakturan.',
     nar: 'Stationer saknar betalning från utsättningen till nästa period, oftast för att ärendet stängdes före beslutet.',
     knappar: [
-      { namn: 'Planera fakturor', gor: 'Förhandsvisningen visar fakturan som tillägg från utsättning. Tryck Applicera plan för att skapa den.' },
+      { namn: 'Faktura att skapa', gor: 'Raden öppnar Kontrollera fakturorna. Förhandsvisningen visar fakturan som tillägg från utsättning. Tryck Applicera plan för att skapa den.' },
     ],
   },
   {
@@ -73,7 +73,7 @@ const RADER: Rad[] = [
     nar: 'Avtalsåret följer avtalsdagen men startdatumet är inte kontrollerat, till exempel för att någon har ändrat det.',
     knappar: [
       { namn: 'Öppna avtalet i Oneflow', gor: 'Läs startdatumet i det signerade avtalet.' },
-      { namn: 'Markera avtalsdag', gor: 'Panelen öppnas på Fakturering. Kryssa i att startdatumet stämmer och tryck Markera som kontrollerad.' },
+      { namn: 'Avtalsdag att kontrollera', gor: 'Raden öppnar fliken Inställningar på avtalet, gruppen Fakturering. Kryssa i att startdatumet stämmer och tryck Markera som kontrollerad.' },
     ],
   },
 ]
@@ -86,7 +86,7 @@ export default function TillaggArbetslistan() {
     <div className="my-6 rounded-xl border border-slate-700 bg-slate-800/30 p-4">
       <p className="text-sm font-semibold text-white">Arbetslistans rader</p>
       <p className="mt-0.5 text-sm text-slate-400">
-        Överst i avtalskartan står det som måste göras på kunden. Tryck på en rad. Tillägg att besluta ser alla som öppnar kartan, de andra raderna bara den som är Faktureringsansvarig.
+        Under Att göra i kundkortets Översikt står det som måste göras på kunden. Tryck på en rad här för att se vad den betyder. Raderna ser bara den som är Faktureringsansvarig.
       </p>
 
       <div className="mt-3 grid gap-3 md:grid-cols-[minmax(0,15rem)_1fr]">

@@ -9,7 +9,7 @@ export interface TodoItem {
   key: string
   rubrik: string
   text: string
-  /** Arbetslistans uppgift (Tillägg att besluta öppnar beslutsrutan i kundkortet, övriga gamla avtalskartan) eller en enhet i trädet */
+  /** Arbetslistans uppgift (öppnas i kundkortet: beslutsrutan, uppgiftsrutan, fakturakontrollen eller Fakturering i inställningarna) eller en enhet i trädet */
   workItem?: ContractWorkItem
   unitId?: string
   /** Förfallen uppföljning i Anteckningar (notes.ts) */

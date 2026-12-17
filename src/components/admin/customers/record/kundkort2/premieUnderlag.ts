@@ -89,7 +89,7 @@ export function premieUnderlag(args: {
 /** Hinder som gör att delar inte kan ändras alls. */
 export function underlagHinder(u: Pick<PremieUnderlag, 'carrier'>, lines: ContractLine[] | null): string[] {
   const out: string[] = []
-  if (!u.carrier) out.push('Avtalet saknar avtalstyp i § 4 (bärande raden). Sätt avtalstypen i gamla avtalskartan först.')
+  if (!u.carrier) out.push('Avtalet saknar avtalstyp i § 4 (bärande raden). Sätt avtalstypen först under Inställningar, gruppen Avtalet.')
   if (lines == null) out.push('Avtalets rader hämtas.')
   return out
 }

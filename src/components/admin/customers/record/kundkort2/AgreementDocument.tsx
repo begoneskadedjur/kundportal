@@ -3,7 +3,8 @@
 // etapp 3a, skissen Kundkort.dc.html): huvud, § 1 Omfattning och pris,
 // § 2 Ingår i premien, § 3 Tillägg utöver avtalet, § 4 Fakturering,
 // § 5 Löptid och signaturraden. Varje paragraf länkar till rätt flik eller
-// till avtalets inställningspanel. Inga skrivningar här.
+// till avtalets inställningar (fliken Inställningar, AvtalsInstallningar).
+// Inga skrivningar här.
 
 import { Icon } from '../../../../icons/Icon'
 import {
@@ -42,7 +43,6 @@ export interface AgreementDocumentProps {
   onSelect: (sel: Selection) => void
   onTab: (tab: RecordTab) => void
   onOpenSettings: (group: SettingsGroup) => void
-  onOpenOldMap: () => void
   /** Ny del i tre steg (saknas = ingen behörighet) */
   onNewPart?: () => void
   /** Dela upp i delar, bara på ett avtal utan delar */
@@ -307,8 +307,8 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
 
       <footer className="px-5 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
         <span>{signed ? `Signerat ${isoDate(signed)}` : 'Signeringsdatum saknas'}</span>
-        <button type="button" onClick={p.onOpenOldMap} className="min-h-[44px] px-2 -mx-2 text-xs text-slate-500 hover:text-slate-300 underline-offset-2 hover:underline">
-          Gamla avtalskartan
+        <button type="button" onClick={() => p.onOpenSettings('avtalet')} className="min-h-[44px] px-2 -mx-2 text-xs text-slate-500 hover:text-slate-300 underline-offset-2 hover:underline">
+          Avtalets inställningar
         </button>
       </footer>
     </article>

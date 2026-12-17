@@ -4,12 +4,13 @@
 // CustomerRecordContent (brödsmulor, flikarna i RECORD_TABS, Visar bara ..., Inställningar
 // med kunden vald: Kunden, Fakturaväg, Betalningsspärr, Enheter), kundkort2/ContractTree
 // (Välj vad du tittar på, delar, enheter, Avrop, orange punkt), AgreementDocument (§ 1 till § 5,
-// länken Gamla avtalskartan), ScopeOverview (enhetskortet med källa per fält), SettingsTab
+// länken Avtalets inställningar), ScopeOverview (enhetskortet med källa per fält), SettingsTab
 // (Inställningar för enheten, Ett tomt fält ärvs i ordningen enhet, del, avtal, kund), AttGora och
 // Anteckningar (3.148.0, egen flik sedan 2026-12-09: Ny anteckning, Viktigt, Uppföljning, Övrigt;
 // i Översikt en kompakt ruta med de viktiga och länken Visa alla). Från 3.158.0 öppnar Besluta tillägg
-// i § 3 och raden Tillägg att besluta under Att göra beslutsrutan i kundkortet (AddonDecisionModal),
-// inte gamla avtalskartan.
+// i § 3 och raden Tillägg att besluta under Att göra beslutsrutan i kundkortet (AddonDecisionModal).
+// Från 3.159.0 öppnas gamla avtalskartan inte alls: avtalets inställningar ligger under fliken
+// Inställningar (AvtalsInstallningar) och övriga uppgifter öppnas i kundkortet.
 // Kund, enheter, belopp och namn är påhittade.
 
 import { useState, type ReactNode } from 'react'
@@ -17,7 +18,7 @@ import { Dator, Markor, OvningRam, type MarkorProps, type OvningSvar } from '../
 import { Icon, type IconName } from '../../../../components/icons/Icon'
 import type { GuideModul } from './registry'
 
-type Sida = 'lista' | 'kort' | 'gamla'
+type Sida = 'lista' | 'kort'
 type Urval = 'kund' | 'del1' | 'lager' | 'kontor' | 'del2' | 'pumphus' | 'avrop' | 'garage'
 type Flik = 'Översikt' | 'Anteckningar' | 'Ärenden' | 'Utrustning' | 'Fakturering' | 'Intäkter' | 'Inställningar' | 'Åtkomst'
 interface Lage { sida: Sida; urval: Urval; flik: Flik }
@@ -106,8 +107,8 @@ function Avtalet({ tryck, markera, nr }: { tryck: (id: string) => void; markera?
         </Para>
         <footer className="flex items-center justify-between border-t border-slate-800 px-3 py-1.5 text-[11px] text-slate-500">
           <span>Signerat 2026-02-20</span>
-          <Markor markor={mk(markera, 'gamla', nr)}>
-            <button type="button" onClick={() => tryck('gamla')} className="underline-offset-2 hover:underline">Gamla avtalskartan</button>
+          <Markor markor={mk(markera, 'installningar', nr)}>
+            <button type="button" onClick={() => tryck('installningar')} className="underline-offset-2 hover:underline">Avtalets inställningar</button>
           </Markor>
         </footer>
       </article>
@@ -221,7 +222,7 @@ function Innehall({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => v
       return (
         <div className="grid gap-2">
           {[
-            ['Inställningar för Serviceavtal', 'Öppnar avtalets inställningar i panelen till höger.'],
+            ['Inställningar för Serviceavtal', 'Öppnar avtalets inställningar här under fliken, grupp för grupp.'],
             ['Kunden', 'Kundnummer 3512 · Org.nr 556000-0000 · Er referens Ekonomi'],
             ['Fakturaväg', 'E-post: faktura@exempel.se'],
             ['Betalningsspärr', 'Ingen spärr'],
@@ -291,23 +292,6 @@ function Skarm({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => void
       </Dator>
     )
   }
-  if (l.sida === 'gamla') {
-    return (
-      <Dator adress="koordinator › befintliga-kunder › Exempel AB">
-        <div className="grid gap-3 p-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-[12px] text-slate-400">Gamla avtalskartan, kvar under övergången.</p>
-            <button type="button" onClick={() => tryck('tillbaka')} className="rounded-xl border border-slate-700 px-3 py-1.5 text-[12px] text-slate-200">Tillbaka till översikten</button>
-          </div>
-          <div className="grid gap-1.5 rounded-xl border border-slate-600 bg-slate-100 p-3 text-slate-800 sm:w-2/3">
-            <p className="text-[12px] font-bold">Serviceavtal</p>
-            <p className="text-[10.5px]">§ 1 Omfattning: Exempel AB Lager, Kontor, Pumphus</p>
-            <p className="text-[10.5px]">§ 5 Utrustning och § 6 Årspremie</p>
-          </div>
-        </div>
-      </Dator>
-    )
-  }
   const crumbs: string[] = [KUND]
   if (l.urval === 'del1' || l.urval === 'lager' || l.urval === 'kontor') crumbs.push('Pos. 1 Fastigheter')
   if (l.urval === 'del2' || l.urval === 'pumphus') crumbs.push('Pos. 2 Tryckstegringar')
@@ -372,7 +356,7 @@ const VISNING: { l: Lage; markera: string }[] = [
   { l: { ...KORT, urval: 'lager', flik: 'Inställningar' }, markera: 'trad:kund' },
   { l: { ...KORT, flik: 'Inställningar' }, markera: 'flik:Anteckningar' },
   { l: { ...KORT, flik: 'Anteckningar' }, markera: 'flik:Översikt' },
-  { l: KORT, markera: 'gamla' },
+  { l: KORT, markera: 'installningar' },
 ]
 
 function Visning({ steg, onNasta }: { steg: number; onNasta: () => void }) {
@@ -394,7 +378,7 @@ function Ovning() {
 
   const tryck = (id: string) => {
     if (klar) return
-    if (id === 'gamla') return miss('Gamla avtalskartan behövs inte här. Enhetens inställningar står i kundkortet: välj enheten i trädet.')
+    if (id === 'installningar') return miss('Avtalets inställningar gäller hela avtalet. Enhetens referens står i enhetens inställningar: välj Exempel AB Lager i trädet.')
     if (id === 'attgora' || id === 'besluta') return miss('Att göra visar det som ska göras, och Besluta tillägg öppnar beslutsrutan här i kundkortet. Uppdraget gäller referensen: välj Exempel AB Lager i trädet till vänster.')
     if (id === 'anteckningar' || id === 'ny-anteckning') return miss('Anteckningar är det kontoret skrivit om kunden. Referensen står i enhetens inställningar: välj Exempel AB Lager i trädet.')
     let n = l

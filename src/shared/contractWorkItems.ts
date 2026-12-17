@@ -91,20 +91,22 @@ export interface WorkItemLinkIds {
 }
 
 /**
- * Direktlänk till kundkortet på rätt ställe.
- * Tillägg att besluta öppnar beslutsrutan i nya kundkortet:
- *   ?tab=oversikt&todo=addon_decide&contract=<id>&unit=<id>
- * Övriga uppgifter går tills vidare till gamla avtalskartan:
- *   ?tab=avtalskarta&panel=innehall&todo=<kind>&contract=<id>&unit=<id>
+ * Direktlänk till nya kundkortet på rätt ställe (3.159.0, gamla avtalskartan
+ * används inte längre). Uppgifterna öppnas i kundkortet:
+ *   ?tab=oversikt&todo=<kind>&contract=<id>&unit=<id>
+ * Avtalsdag att kontrollera öppnar avtalets inställningar på Fakturering:
+ *   ?tab=installningar&panel=fakturering&todo=anchor_verify&contract=<id>
+ * Utan uppgift: Översikt. Gamla länkar med ?tab=avtalskarta tolkas av
+ * kundkortet (readInitialView i kundkort2/selection.ts).
  * base = '/admin' eller '/koordinator'.
  */
 export function buildWorkItemLink(base: string, kind: WorkItemKind | null, ids: WorkItemLinkIds): string {
   const q = new URLSearchParams()
-  if (kind === 'addon_decide') {
-    q.set('tab', 'oversikt')
+  if (kind === 'anchor_verify') {
+    q.set('tab', 'installningar')
+    q.set('panel', 'fakturering')
   } else {
-    q.set('tab', 'avtalskarta')
-    q.set('panel', kind === 'anchor_verify' ? 'fakturering' : 'innehall')
+    q.set('tab', 'oversikt')
   }
   if (kind) q.set('todo', kind)
   if (ids.contractId) q.set('contract', ids.contractId)

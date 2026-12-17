@@ -134,7 +134,7 @@ export interface SetupInput {
 // --- Utdata ------------------------------------------------------------------------
 
 export type SetupTarget =
-  | { page: 'record'; customerId: string; tab: 'avtalskarta' | 'fakturering' | 'enheter' | 'atkomst' }
+  | { page: 'record'; customerId: string; tab: 'oversikt' | 'fakturering' | 'enheter' | 'atkomst' }
   | { page: 'edit'; customerId: string }
   | { page: 'schema'; customerId: string; query: string }
 
@@ -232,7 +232,7 @@ function billingOwner(row: SetupCustomerRow, parent: SetupCustomerRow | null): S
 function avtalItem(input: SetupInput): SetupItem {
   const base = { key: 'avtal' as const, label: SETUP_LABEL.avtal }
   const rootId = input.map?.root_customer_id ?? input.root.id
-  const target: SetupTarget = { page: 'record', customerId: rootId, tab: 'avtalskarta' }
+  const target: SetupTarget = { page: 'record', customerId: rootId, tab: 'oversikt' }
   const map = input.map
   if (!map || map.status === 'none') {
     return {

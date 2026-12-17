@@ -10,10 +10,9 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import toast from 'react-hot-toast'
-import Modal from '../../../ui/Modal'
 import { Icon, type IconName } from '../../../icons/Icon'
-import { supabase } from '../../../../lib/supabase'
-import { AddonCoverageService } from '../../../../services/addonCoverageService'
+import { chooseStationCase, rebillCoverage, resolveCoverageConflict, waiveCoverage } from './workItemActions'
+import { ChooseCaseModal, CoverageDecisionModal } from './WorkItemActionModals'
 import { fetchContractWorkItems, refreshContractWorkItems } from '../../../../hooks/useContractWorkItems'
 import {
   WORK_ITEM_TITLE,
@@ -174,8 +173,7 @@ export default function ContractWorkList(p: Props) {
     if (!it.conflict_ids?.length) return
     setBusy(true)
     try {
-      await AddonCoverageService.resolveConflicts(it.conflict_ids)
-      await after('Konflikten är markerad som hanterad.')
+      await after(await resolveCoverageConflict(it))
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Kunde inte markera konflikten')
     } finally {
@@ -294,14 +292,7 @@ export default function ContractWorkList(p: Props) {
             if (!it.station_ids?.length || !it.station_kind || !it.period_from || !it.period_to) return
             setBusy(true)
             try {
-              await AddonCoverageService.waive({
-                stationIds: it.station_ids,
-                kind: it.station_kind,
-                from: it.period_from,
-                to: it.period_to,
-                note: `${note} (faktura ${it.invoice_number ?? it.case_number ?? 'utan nummer'} makulerad)`,
-              })
-              await after('Debiteringen är efterskänkt.')
+              await after(await waiveCoverage(it, note))
             } catch (err) {
               toast.error(err instanceof Error ? err.message : 'Kunde inte efterskänka')
             } finally {
@@ -325,9 +316,7 @@ export default function ContractWorkList(p: Props) {
             if (!it.coverage_ids?.length) return
             setBusy(true)
             try {
-              const nr = it.invoice_number ?? it.case_number ?? 'utan nummer'
-              await AddonCoverageService.release(it.coverage_ids, `Faktura ${nr} makulerad, faktureras igen${note ? `: ${note}` : ''}`)
-              await after('Stationerna faktureras igen vid nästa planering.')
+              await after(await rebillCoverage(it, note))
             } catch (err) {
               toast.error(err instanceof Error ? err.message : 'Kunde inte släppa täckningen')
             } finally {
@@ -346,19 +335,7 @@ export default function ContractWorkList(p: Props) {
             if (!it.station_ids?.length || !it.station_kind || !it.unit_id) return
             setBusy(true)
             try {
-              await AddonCoverageService.setStationCase(it.station_ids, it.station_kind, caseId)
-              // Nya tilläggsregler: pro rata på ärendet direkt (stängt ärende ger ingen rad)
-              if (it.v2) {
-                const { error } = await supabase.rpc('sync_addon_prorata_line', {
-                  p_customer_id: it.unit_id,
-                  p_annual_price: null,
-                  p_technician_id: null,
-                  p_technician_name: null,
-                  p_case_id: caseId,
-                })
-                if (error) throw new Error(`Ärendet är valt men pro rata kunde inte skapas: ${error.message}`)
-              }
-              await after('Stationen hör nu till ärendet.')
+              await after(await chooseStationCase(it, caseId))
             } catch (err) {
               toast.error(err instanceof Error ? err.message : 'Kunde inte välja ärende')
             } finally {
@@ -373,150 +350,5 @@ export default function ContractWorkList(p: Props) {
         </Suspense>
       )}
     </div>
-  )
-}
-
-function CoverageDecisionModal({
-  title,
-  item,
-  intro,
-  noteLabel,
-  noteOptional = false,
-  confirmLabel,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  title: string
-  item: ContractWorkItem
-  intro: string
-  noteLabel: string
-  noteOptional?: boolean
-  confirmLabel: string
-  busy: boolean
-  onClose: () => void
-  onConfirm: (note: string) => void | Promise<void>
-}) {
-  const [note, setNote] = useState('')
-  const valid = noteOptional || note.trim().length > 0
-  return (
-    <Modal isOpen onClose={onClose} usePortal size="sm" title={title}
-      subtitle={`${item.unit_name ?? item.root_name} · faktura ${item.invoice_number ?? item.case_number ?? 'utan nummer'}`}>
-      <div className="p-4 space-y-3">
-        <p className="text-xs text-slate-400">{intro}</p>
-        <label className="block text-xs font-medium text-slate-400">
-          {noteLabel}
-          <textarea
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            rows={2}
-            autoFocus
-            className="mt-1 w-full px-3 py-1.5 bg-slate-800 border border-slate-700 rounded-lg text-white text-sm focus:ring-2 focus:ring-[#20c58f] focus:outline-none"
-          />
-        </label>
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
-          <button type="button" onClick={onClose} disabled={busy} className="text-xs text-slate-400 hover:text-slate-200">
-            Avbryt
-          </button>
-          <button
-            type="button"
-            onClick={() => valid && void onConfirm(note.trim())}
-            disabled={!valid || busy}
-            className="bg-[#20c58f] text-[#fff] text-sm font-semibold rounded-xl px-4 py-2 hover:brightness-110 disabled:opacity-50"
-          >
-            {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </Modal>
-  )
-}
-
-interface CaseOption {
-  id: string
-  case_number: string | null
-  title: string | null
-  status: string | null
-  created_at: string | null
-}
-
-function ChooseCaseModal({
-  item,
-  busy,
-  onClose,
-  onConfirm,
-}: {
-  item: ContractWorkItem
-  busy: boolean
-  onClose: () => void
-  onConfirm: (caseId: string) => void | Promise<void>
-}) {
-  const [cases, setCases] = useState<CaseOption[] | null>(null)
-  const [chosen, setChosen] = useState<string | null>(null)
-
-  useEffect(() => {
-    let cancelled = false
-    ;(async () => {
-      const ids = [item.unit_id, item.root_customer_id].filter((x): x is string => !!x)
-      const { data } = await supabase
-        .from('cases')
-        .select('id, case_number, title, status, created_at')
-        .in('customer_id', ids)
-        .is('deleted_at', null)
-        .order('created_at', { ascending: false })
-        .limit(40)
-      if (!cancelled) setCases((data ?? []) as CaseOption[])
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [item.unit_id, item.root_customer_id])
-
-  return (
-    <Modal isOpen onClose={onClose} usePortal size="sm" title="Välj ärende"
-      subtitle={`${item.station_count} ${item.station_count === 1 ? 'station' : 'stationer'} på ${item.unit_name ?? item.root_name}`}>
-      <div className="p-4 space-y-3">
-        <p className="text-xs text-slate-400">
-          Välj ärendet där stationen sattes ut. Är ärendet öppet hamnar pro rata där, annars tar nästa planering det som en egen faktura.
-        </p>
-        {cases === null ? (
-          <p className="text-xs text-slate-500 py-4 text-center">Hämtar ärenden</p>
-        ) : cases.length === 0 ? (
-          <p className="text-xs text-slate-500 py-4 text-center">Enheten har inga ärenden.</p>
-        ) : (
-          <div className="max-h-72 overflow-y-auto space-y-1">
-            {cases.map((c) => (
-              <label key={c.id} className="flex items-start gap-2 px-3 py-2 rounded-lg hover:bg-slate-800/50 cursor-pointer">
-                <input
-                  type="radio"
-                  name="case"
-                  checked={chosen === c.id}
-                  onChange={() => setChosen(c.id)}
-                  className="mt-0.5 w-3.5 h-3.5 border-slate-600 bg-slate-700 text-[#20c58f] focus:ring-[#20c58f]"
-                />
-                <span className="min-w-0">
-                  <span className="text-sm text-white font-mono">{c.case_number ?? 'Ärende'}</span>
-                  <span className="text-xs text-slate-400"> · {c.status ?? 'okänd status'}</span>
-                  {c.title && <span className="block text-xs text-slate-400 truncate">{c.title}</span>}
-                </span>
-              </label>
-            ))}
-          </div>
-        )}
-        <div className="flex items-center justify-end gap-3 pt-2 border-t border-slate-700/50">
-          <button type="button" onClick={onClose} disabled={busy} className="text-xs text-slate-400 hover:text-slate-200">
-            Avbryt
-          </button>
-          <button
-            type="button"
-            onClick={() => chosen && void onConfirm(chosen)}
-            disabled={!chosen || busy}
-            className="bg-[#20c58f] text-[#fff] text-sm font-semibold rounded-xl px-4 py-2 hover:brightness-110 disabled:opacity-50"
-          >
-            Välj ärende
-          </button>
-        </div>
-      </div>
-    </Modal>
   )
 }

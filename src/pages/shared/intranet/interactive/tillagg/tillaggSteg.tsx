@@ -151,13 +151,13 @@ export const STEG: Steg[] = [
     screens: <SkarmMerforsaljning />,
   },
   {
-    title: 'Faktureringsansvarig beslutar tilläggen i avtalskartan',
+    title: 'Faktureringsansvarig beslutar tilläggen i kundkortet',
     roles: ['fakturering'],
     when: 'Så snart som möjligt efter notisen',
     body: (
       <>
         <p className="text-sm leading-relaxed text-slate-300">
-          Klicka på notisen eller på kunden under Kräver åtgärd. Du hamnar i kundens <B>Avtalskarta</B> med arbetslistan överst. Tryck <B>Tillägg utöver avtalet</B> eller <B>Ingår i premien</B> på raden Tillägg att besluta. Då öppnas <B>Besluta tillägg</B>, som visar:
+          Klicka på notisen eller på kunden under Kräver åtgärd. Kundkortet öppnas och rutan <B>Besluta tillägg</B> öppnas direkt. Samma ruta öppnas från raden Tillägg att besluta under Att göra. Den visar:
         </p>
         <Punkter
           items={[

@@ -19,7 +19,7 @@ import {
 } from '../../../../hooks/useCustomerRecord'
 import type { AddonLedger } from '../../../../shared/addonLedger'
 import type { PaperInk } from './paperInk'
-import type { UnitFollowup } from './ContractMapSection'
+import type { UnitFollowup } from './contractFollowup'
 
 type SortKey = 'name' | 'next' | 'reference' | 'addons'
 

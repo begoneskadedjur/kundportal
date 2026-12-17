@@ -7,10 +7,16 @@
 // rätt grupp, och ligger bredvid pappret så att raden på pappret uppdateras
 // medan man skriver. Åtta grupper, en synlig i taget, aldrig något som
 // pappret redan visar.
+//
+// layout="inline" (nya kundkortet, 3.159.0): samma panel i flödet under
+// Inställningar-fliken i stället för fixed vid skärmens högerkant, så att den
+// aldrig lägger sig över trädet. Kundkortet (kundkort2/AvtalsInstallningar)
+// står för skrivningarna.
 
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { Icon } from '../../../icons/Icon'
 import {
   BILLING_FREQUENCY_LABEL,
   VISIT_FREQUENCY_LABEL,
@@ -47,7 +53,8 @@ import AddonBillingGroupsPanel from './AddonBillingGroupsPanel'
 import type { AdhocInvoiceGrouping } from '../../../../services/customerBillingService'
 import { useAvropCatalog } from './ContractPriceListSection'
 import type { HistoryTab } from './ContractHistoryModal'
-import type { UnitFollowup } from './ContractMapSection'
+import type { UnitFollowup } from './contractFollowup'
+import type { ContractReviewInfo } from '../../../../services/contractReviewService'
 import {
   SETTINGS_GROUPS,
   SETTINGS_GROUP_LABEL,
@@ -71,6 +78,8 @@ export interface PaperFollowup {
 }
 
 export interface ContractSettingsDrawerProps {
+  /** drawer = fixed vid högerkanten (gamla avtalskartan), inline = i flödet (nya kundkortet) */
+  layout?: 'drawer' | 'inline'
   contract: RecordContract
   root: RecordCustomer
   archived: boolean
@@ -109,6 +118,8 @@ export interface ContractSettingsDrawerProps {
   onClearCoversAll?: () => void
   onEndCoverage?: (cs: RecordContractSite, x: number, y: number) => void
   onSaveAgreementText?: (text: string | null) => Promise<void>
+  /** Lägg till enheter i § 1 (nya kundkortet, i stället för att dra in dem) */
+  onAddUnits?: () => void
   // Prislista
   priceListLabel: string | null
   onEditPriceList?: (x: number, y: number) => void
@@ -146,6 +157,9 @@ export interface ContractSettingsDrawerProps {
   onAddPremiumEvent?: (input: { eventType: 'step_up' | 'indexation' | 'adjustment'; effectiveFrom: string; annualValue: number; note: string | null }) => Promise<void>
   /** Efter Korrigera pris: läs om kartan och fakturaplanen */
   onPriceCorrected?: () => void | Promise<void>
+  /** Kontrollerat avtal: läget och knappen Markera som kontrollerat (bara nya kundkortet) */
+  review?: ContractReviewInfo | null
+  onMarkReviewed?: () => Promise<void>
   // Referenser
   coveredLocations: RecordCustomer[]
   onSaveInvoiceReference?: (input: { invoiceReference: string | null; diaryNumber: string | null }) => Promise<void>
@@ -256,6 +270,7 @@ function Kpi({ title, value, sub, tone, children }: { title: string; value?: Rea
 
 export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
   const { contract, group, tab, archived } = p
+  const inline = p.layout === 'inline'
   const contentData = useContractContent(contract.id, p.contentReloadKey)
   const content = contentData.content
   const contentLoading = contentData.loading
@@ -269,14 +284,15 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
   // Prisjusteringen i gruppen Fakturering (läses om efter sparning och omladdning)
   const indexStatus = useContractIndexStatus(contract.id, indexStatusSignal(contract, p.premiumEvents))
 
-  // Esc stänger panelen, som i portalens modaler
+  // Esc stänger panelen, som i portalens modaler (inte i flödet: där är den en del av sidan)
   useEffect(() => {
+    if (inline) return
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') p.onClose()
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [p])
+  }, [p, inline])
 
   const b = content.summary?.breakdown ?? null
   const parts = content.summary?.parts ?? null
@@ -510,11 +526,23 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
                   })}
                   {p.scope.length === 0 && !p.isUnitContract && (
                     <tr>
-                      <td colSpan={3} className="py-2 text-[12px] italic text-slate-500">Inga enheter ännu. Dra in dem från Verksamheten till § 1.</td>
+                      <td colSpan={3} className="py-2 text-[12px] italic text-slate-500">
+                        {p.onAddUnits ? 'Inga enheter ännu.' : 'Inga enheter ännu. Dra in dem från Verksamheten till § 1.'}
+                      </td>
                     </tr>
                   )}
                 </tbody>
               </table>
+            )}
+            {p.onAddUnits && !archived && (
+              <button
+                type="button"
+                onClick={p.onAddUnits}
+                className="mb-3 min-h-[44px] inline-flex items-center gap-1.5 text-[12px] px-3 rounded-md border border-slate-600 text-slate-200 hover:border-[#20c58f]"
+              >
+                <Icon name="allman.plus" size={16} />
+                Lägg till enheter
+              </button>
             )}
             <AgreementObjectText text={contract.agreement_text ?? null} onSave={archived ? undefined : p.onSaveAgreementText} ink={ink} />
           </div>
@@ -533,7 +561,9 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
             </div>
             <p className="text-[11.5px] text-slate-500 mb-2">
               {p.priceListLabel
-                ? 'Gäller avrop och tillägg per ärende och följer med till fakturan. Dra också en prislista från katalogen till § 2.'
+                ? inline
+                  ? 'Gäller avrop och tillägg per ärende och följer med till fakturan.'
+                  : 'Gäller avrop och tillägg per ärende och följer med till fakturan. Dra också en prislista från katalogen till § 2.'
                 : 'Utan egen prislista gäller kundens lista eller prisguiden för avrop på avtalets enheter.'}
             </p>
             <div className="rounded-lg border border-slate-700 bg-[#f6f3ea] px-3 py-1 text-[#262e38]">
@@ -791,7 +821,9 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
                     })}
                     {services.length === 0 && (
                       <tr>
-                        <td colSpan={4} className="py-2 text-[12px] italic text-slate-500">Inga tjänster ännu. Dra in från katalogen, eller öppna redigeraren.</td>
+                        <td colSpan={4} className="py-2 text-[12px] italic text-slate-500">
+                          {inline ? 'Inga tjänster ännu. Öppna redigeraren.' : 'Inga tjänster ännu. Dra in från katalogen, eller öppna redigeraren.'}
+                        </td>
                       </tr>
                     )}
                   </tbody>
@@ -889,9 +921,12 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
               onSavePremium={p.onSavePremium}
               onConfirmPremium={p.onConfirmPremium}
               onAddPremiumEvent={p.onAddPremiumEvent}
+              review={p.review}
+              onMarkReviewed={p.onMarkReviewed}
             />
             <div className="mt-4 pt-3 border-t border-slate-700 text-[12px] text-slate-400">
-              Faktureras {p.invoiceMode === 'consolidated' ? 'på kundens samlingsfaktura, som egen rad' : 'på egen faktura'}. Samlingsfakturan styrs av gemet ovanför pappren.
+              Faktureras {p.invoiceMode === 'consolidated' ? 'på kundens samlingsfaktura, som egen rad' : 'på egen faktura'}.{' '}
+              {inline ? 'Samlingsfakturan väljs i kundens inställningar.' : 'Samlingsfakturan styrs av gemet ovanför pappren.'}
             </div>
             <ContractBillingModePanel
               contract={contract}
@@ -1316,15 +1351,8 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
     )
   }
 
-  // Slide-over vid skärmens högerkant, utanför gridet: pappret behåller sin
-  // bredd och sidans max-width rörs inte. Ingen dimmad bakgrund, pappret ska
-  // gå att läsa och dra brickor till medan panelen är öppen. Portal mot body
-  // så ingen förälder med transform kan ankra den fel.
-  return createPortal(
-    <aside
-      className="fixed inset-y-0 right-0 z-40 w-[480px] max-w-[92vw] flex flex-col bg-slate-900 border-l border-slate-700 shadow-2xl overflow-hidden"
-      aria-label="Inställningar och puls för avtalet"
-    >
+  const panel = (
+    <>
       <div className="flex items-center border-b border-slate-700">
         {(['settings', 'puls'] as const).map((t) => (
           <button
@@ -1338,14 +1366,20 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
             {t === 'settings' ? 'Inställningar' : 'Puls'}
           </button>
         ))}
-        <button type="button" onClick={p.onClose} className="px-3 text-slate-500 hover:text-white" aria-label="Stäng panelen" title="Stäng (Esc)">
+        <button
+          type="button"
+          onClick={p.onClose}
+          className={inline ? 'min-h-[44px] px-3 text-slate-400 hover:text-white' : 'px-3 text-slate-500 hover:text-white'}
+          aria-label="Stäng panelen"
+          title={inline ? 'Stäng' : 'Stäng (Esc)'}
+        >
           <X className="w-4 h-4" />
         </button>
       </div>
 
       {tab === 'settings' ? (
-        <div className="flex-1 min-h-0 grid grid-cols-[150px_1fr] overflow-hidden">
-          <nav className="border-r border-slate-700 py-2 overflow-y-auto">
+        <div className={inline ? 'grid grid-cols-1 sm:grid-cols-[170px_1fr]' : 'flex-1 min-h-0 grid grid-cols-[150px_1fr] overflow-hidden'}>
+          <nav className={inline ? 'border-b sm:border-b-0 sm:border-r border-slate-700 py-2' : 'border-r border-slate-700 py-2 overflow-y-auto'}>
             <div className="px-3 pb-2 text-[11px] text-slate-500">
               {completeness.vitalOk} av {completeness.vitalTotal} vitala delar
               <div className="h-[3px] bg-slate-800 rounded mt-1 overflow-hidden">
@@ -1357,7 +1391,7 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
                 key={g}
                 type="button"
                 onClick={() => p.onChangeGroup(g)}
-                className={`w-full flex items-center gap-2 px-3 py-1.5 text-left text-[12px] transition-colors ${
+                className={`w-full flex items-center gap-2 px-3 ${inline ? 'min-h-[44px] sm:min-h-0 py-1.5' : 'py-1.5'} text-left text-[12px] transition-colors ${
                   group === g ? 'text-white font-semibold bg-slate-800 shadow-[inset_2px_0_0_#20c58f]' : 'text-slate-400 hover:bg-slate-800/60 hover:text-slate-200'
                 }`}
               >
@@ -1366,7 +1400,7 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
               </button>
             ))}
           </nav>
-          <div className="min-h-0 overflow-y-auto">
+          <div className={inline ? 'min-w-0' : 'min-h-0 overflow-y-auto'}>
             <div className="p-4 text-[12.5px] text-slate-300">{renderGroup()}</div>
             {nextStep && !archived && (
               <div className="mx-4 mb-4 rounded-lg border border-[#20c58f]/35 bg-[#20c58f]/5 px-3.5 py-3">
@@ -1387,8 +1421,31 @@ export default function ContractSettingsDrawer(p: ContractSettingsDrawerProps) {
           </div>
         </div>
       ) : (
-        <div className="flex-1 min-h-0 overflow-y-auto">{renderPuls()}</div>
+        <div className={inline ? '' : 'flex-1 min-h-0 overflow-y-auto'}>{renderPuls()}</div>
       )}
+    </>
+  )
+
+  // I flödet (nya kundkortet): en vanlig ruta under Inställningar, inget som
+  // ligger ovanpå trädet eller sidan.
+  if (inline) {
+    return (
+      <section className="rounded-2xl border border-slate-700 bg-slate-900 overflow-hidden" aria-label="Inställningar och puls för avtalet">
+        {panel}
+      </section>
+    )
+  }
+
+  // Slide-over vid skärmens högerkant, utanför gridet: pappret behåller sin
+  // bredd och sidans max-width rörs inte. Ingen dimmad bakgrund, pappret ska
+  // gå att läsa och dra brickor till medan panelen är öppen. Portal mot body
+  // så ingen förälder med transform kan ankra den fel.
+  return createPortal(
+    <aside
+      className="fixed inset-y-0 right-0 z-40 w-[480px] max-w-[92vw] flex flex-col bg-slate-900 border-l border-slate-700 shadow-2xl overflow-hidden"
+      aria-label="Inställningar och puls för avtalet"
+    >
+      {panel}
     </aside>,
     document.body
   )

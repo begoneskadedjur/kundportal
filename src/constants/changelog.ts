@@ -45,6 +45,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.159.0',
+    date: '2026-12-17',
+    title: 'Hela avtalet i kundkortet',
+    items: [
+      { kind: 'nyhet', text: 'Avtalets inställningar öppnas under fliken Inställningar i kundkortet, grupp för grupp, och lägger sig aldrig över trädet. Gamla avtalskartan öppnas inte längre.' },
+      { kind: 'nyhet', text: 'Skapa avtal direkt i kundkortet: ett nytt tomt avtal med enheterna i § 1, eller ett riktigt avtal av kundkortets avtalsfält eller en importrest.' },
+      { kind: 'nyhet', text: 'Lägg till enheter i ett avtal med knappen Lägg till enheter under Omfattning, i stället för att dra in dem. Enheter kan också flyttas från ett annat avtal.' },
+      { kind: 'andring', text: 'Alla rader under Att göra öppnas i kundkortet: Makulerad faktura, Dubbel täckning och Station utan ärende som en ruta, Faktura att skapa som Kontrollera fakturorna och Avtalsdag att kontrollera under Fakturering.' },
+      { kind: 'andring', text: 'Samlingsfaktura, Kontrollera fakturorna och Indexera alla avtal finns under Inställningar när kunden är vald. Markera som kontrollerat finns under Fakturering i avtalets inställningar.' },
+      { kind: 'andring', text: 'Länkarna från notiser, kundlistan och fakturorna leder till rätt ställe i kundkortet.' },
+    ],
+  },
+  {
     version: '3.158.0',
     date: '2026-12-17',
     title: 'Besluta tillägg direkt i kundkortet',

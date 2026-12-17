@@ -4,6 +4,7 @@ import {
   buildWorkItemLink,
   firstWorkItemFor,
   parseWorkItemLink,
+  WORK_ITEM_KINDS,
   sortWorkItems,
   type ContractWorkItem,
 } from './contractWorkItems'
@@ -41,20 +42,26 @@ describe('buildWorkItemLink', () => {
     )
   })
 
-  it('övriga uppgifter går till kartan med uppgift, avtal och enhet', () => {
+  it('övriga uppgifter öppnas i kundkortet med uppgift, avtal och enhet', () => {
     expect(buildWorkItemLink('/koordinator', 'coverage_conflict', { rootId: 'r1', contractId: 'c1', unitId: 'u1' })).toBe(
-      '/koordinator/befintliga-kunder/r1?tab=avtalskarta&panel=innehall&todo=coverage_conflict&contract=c1&unit=u1'
+      '/koordinator/befintliga-kunder/r1?tab=oversikt&todo=coverage_conflict&contract=c1&unit=u1'
     )
   })
 
-  it('avtalsdagen öppnar faktureringsgruppen', () => {
+  it('avtalsdagen öppnar faktureringsgruppen i avtalets inställningar', () => {
     expect(buildWorkItemLink('/admin', 'anchor_verify', { rootId: 'r1', contractId: 'c1' })).toBe(
-      '/admin/befintliga-kunder/r1?tab=avtalskarta&panel=fakturering&todo=anchor_verify&contract=c1'
+      '/admin/befintliga-kunder/r1?tab=installningar&panel=fakturering&todo=anchor_verify&contract=c1'
     )
   })
 
-  it('utan uppgift blir det dagens länk', () => {
-    expect(buildWorkItemLink('/admin', null, { rootId: 'r1' })).toBe('/admin/befintliga-kunder/r1?tab=avtalskarta&panel=innehall')
+  it('utan uppgift blir det Översikt', () => {
+    expect(buildWorkItemLink('/admin', null, { rootId: 'r1' })).toBe('/admin/befintliga-kunder/r1?tab=oversikt')
+  })
+
+  it('ingen länk går längre till gamla avtalskartan', () => {
+    for (const kind of WORK_ITEM_KINDS) {
+      expect(buildWorkItemLink('/admin', kind, { rootId: 'r1', contractId: 'c1' })).not.toContain('avtalskarta')
+    }
   })
 
   it('läses tillbaka av parseWorkItemLink', () => {

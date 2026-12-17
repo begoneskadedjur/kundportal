@@ -1,7 +1,7 @@
 // src/components/admin/customers/record/kundkort2/SettingsTab.tsx
 // Inställningar per nivå (Avtalskarta 2, etapp 3a). Kundnivån sätts ihop i
 // CustomerRecordContent av befintliga paneler. Här: avtalets grupper (öppnar
-// befintliga ContractSettingsDrawer i gamla avtalskartan), delens fält
+// panelen AvtalsInstallningar i flödet under fliken), delens fält
 // (ContractPartsService.update) och enhetens fält med källa per fält ur
 // contract_unit_effective ("ärvd från Pos. 9", "eget värde"). Delens
 // prismodell och pris och enhetens del påverkar premien och går samma väg som

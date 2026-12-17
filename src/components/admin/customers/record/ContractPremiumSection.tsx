@@ -451,7 +451,8 @@ export default function ContractPremiumSection({
       )}
 
       {/* Kontrollerat avtal: stämt mot signerat avtal och Fortnox. Spärrar ingenting. */}
-      {!settings && (review !== undefined || canMarkReviewed) && (
+      {/* I panelen bara när kundkortet skickar läget (gamla kartan visar det på pappret) */}
+      {(!settings || review !== undefined) && (review !== undefined || canMarkReviewed) && (
         <div className="flex items-start gap-2 py-1.5 border-b border-dotted font-sans text-[12px]" style={rowStyle}>
           <span
             className="mt-px flex-shrink-0"
