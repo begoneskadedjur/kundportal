@@ -184,6 +184,8 @@ interface Props {
   onOpenSettings?: () => void
   /** Avropsavtal: hur kundens ärenden faktureras (customers.adhoc_invoice_grouping). Saknas = raden visas inte. */
   adhocGrouping?: 'per_case' | 'monthly_batch'
+  /** Inmatningsfältens klass i settings-läget (nya kundkortet skickar sin egen) */
+  inputClass?: string
 }
 
 /** Nästa faktura, tillägg och luckor ur fakturaplanen. Delas av § 6 och pulsen. */
@@ -258,9 +260,10 @@ export default function ContractPremiumSection({
   mode = 'paper',
   onOpenSettings,
   adhocGrouping,
+  inputClass: inputClassOverride,
 }: Props) {
   const settings = mode === 'settings'
-  const inputClass = settings ? PANEL_INPUT_CLASS : PAPER_INPUT_CLASS
+  const inputClass = settings ? (inputClassOverride ?? PANEL_INPUT_CLASS) : PAPER_INPUT_CLASS
   const [editing, setEditing] = useState(settings)
   const [stepForm, setStepForm] = useState<null | { eventType: 'step_up' | 'indexation' }>(null)
   const [saving, setSaving] = useState(false)

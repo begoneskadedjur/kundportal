@@ -1,11 +1,16 @@
 // src/components/admin/customers/record/kundkort2/AvtalsInstallningar.tsx
-// Avtalets inställningsgrupper i nya kundkortet (3.159.0). Samma panel som
-// gamla avtalskartan (ContractSettingsDrawer, åtta grupper plus Puls), men i
-// flödet under fliken Inställningar (layout="inline") så att den aldrig
-// lägger sig över trädet. Skrivningarna är desamma som kartans: samma
-// tjänster (ContractScopeService, PremiumReviewService, ContractReviewService
-// m.fl.), samma texter, och uppföljningen och fakturaplanen räknas med de
-// utbrutna modulerna contractFollowup.ts och contractPlanEntries.ts.
+// Avtalets inställningsgrupper i nya kundkortet. Sedan 3.160.0 i kundkortets
+// egen stil: de åtta grupperna (Avtalet, Omfattning, Prislista, Uppföljning,
+// Innehåll och utrustning, Fakturering, Referenser, Löptid) och Puls sist är
+// avsnitt i samma kort som avetableringsavgiften, en grupp öppen i taget.
+// Det som saknas i en grupp står i dess rubrikrad. Grupperna ligger i
+// AvtalsGrupper.tsx och pulsen i AvtalsPuls.tsx; gamla panelen
+// (ContractSettingsDrawer) används inte här längre.
+//
+// Skrivningarna är desamma som gamla avtalskartans: samma tjänster
+// (ContractScopeService, PremiumReviewService, ContractReviewService m.fl.),
+// samma texter, och uppföljningen och fakturaplanen räknas med de utbrutna
+// modulerna contractFollowup.ts och contractPlanEntries.ts.
 //
 // Det kartan gjorde med drag och släpp görs här med knappar: Lägg till
 // enheter i § 1 (LaggTillEnheter), Besluta tillägg (kundkortets
@@ -47,8 +52,27 @@ import { useAuth } from '../../../../../contexts/AuthContext'
 import { useTechnicians } from '../../../../../hooks/useTechnicians'
 import { useContractTypeOptions } from '../../../../../hooks/useContractTypeOptions'
 import { useFrameworkAgreements } from '../../../../../hooks/useFrameworkAgreements'
-import ContractSettingsDrawer, { type SettingsTab } from '../ContractSettingsDrawer'
-import type { SettingsGroup } from '../contractCompleteness'
+import { SETTINGS_GROUPS, SETTINGS_GROUP_HINT, SETTINGS_GROUP_LABEL, computeCompleteness, type SettingsGroup } from '../contractCompleteness'
+import { useContractContent } from '../ContractContentSection'
+import { useAvropCatalog } from '../ContractPriceListSection'
+import { indexStatusSignal, useContractIndexStatus } from '../ContractIndexPanels'
+import { useAddonLedger } from '../../../../../hooks/useAddonLedger'
+import { useContractFinancials } from '../../../../../hooks/useContractFinancials'
+import {
+  AvtaletGrupp,
+  FaktureringGrupp,
+  InnehallGrupp,
+  LoptidGrupp,
+  OmfattningGrupp,
+  PrislistaGrupp,
+  ReferenserGrupp,
+  UppfoljningGrupp,
+  type GruppData,
+} from './AvtalsGrupper'
+import AvtalsPuls from './AvtalsPuls'
+import { Paragraf, StatusPunkt } from './ui'
+
+const PULS_HINT = 'Nästa faktura, besök, ärenden, marginal och stationer'
 import ContractHistoryModal, { type HistoryTab } from '../ContractHistoryModal'
 import LinkFortnoxInvoiceModal, { type LinkFortnoxTarget } from '../LinkFortnoxInvoiceModal'
 import { toastWithDraftSync } from '../draftSyncFeedback'
@@ -70,9 +94,11 @@ import { isoDate } from './agreement'
 interface Props {
   data: CustomerRecordData
   contract: RecordContract
-  group: SettingsGroup
-  onChangeGroup: (g: SettingsGroup) => void
-  onClose: () => void
+  /** Öppen grupp (null = alla ihopfällda) */
+  group: SettingsGroup | null
+  /** Ändras vid varje hopp utifrån: gruppen öppnas, scrollas fram och markeras */
+  jumpKey?: number
+  onChangeGroup: (g: SettingsGroup | null) => void
   /** Läs om kundkortet efter en skrivning */
   onChanged: () => void | Promise<void>
   /** Arbetslistans Avtalsdag att kontrollera: kontrollformuläret öppet direkt */
@@ -96,7 +122,6 @@ export default function AvtalsInstallningar(p: Props) {
   const { profile } = useAuth()
   const { technicians } = useTechnicians()
   const { options: contractTypes } = useContractTypeOptions()
-  const [tab, setTab] = useState<SettingsTab>('settings')
   const [contentReloadKey, setContentReloadKey] = useState(0)
   const [plansKey, setPlansKey] = useState(0)
   const frameworks = useFrameworkAgreements(root.id, contracts.map((c) => c.framework_id ?? null), contentReloadKey)
@@ -514,170 +539,290 @@ export default function AvtalsInstallningar(p: Props) {
 
   const scopeRow = siteTerminate ? siteTerminate.cs : null
 
+  // ---- Grupperna: underlaget som gamla panelen hämtade själv ----
+  const reloadAll = contentReloadKey + p.reloadKey
+  const contentData = useContractContent(c.id, reloadAll)
+  const content = contentData.content
+  const avrop = useAvropCatalog(
+    c.price_list_id ?? root.price_list_id ?? null,
+    content.services.map((s) => s.service_id).filter((id): id is string => !!id)
+  )
+  const { ledger } = useAddonLedger(c, reloadAll)
+  const fin = useContractFinancials(c.id, reloadAll)
+  // Prisjusteringen i gruppen Fakturering (läses om efter sparning och omladdning)
+  const indexStatus = useContractIndexStatus(c.id, indexStatusSignal(c, events))
+  const isUnitContract = !isSingleSite && unitIds.has(c.customer_id ?? '')
+  const annualInForce = contractEffectiveAnnualValue(c, events)
+  const completeness = computeCompleteness({
+    contract: c,
+    scope,
+    isAvrop,
+    isUnitContract,
+    followupUnits: followup.units,
+    pendingBricks: p.bricks.length,
+    uncoveredPeriods: planEntries.filter((e) => e.action === 'uncovered' || e.fortnoxUnlinked).length,
+    fortnoxUnlinkedPeriods: planEntries.filter((e) => e.fortnoxUnlinked).length,
+    hasPlannedInvoice: hasPlannedInvoice(planEntries, today),
+    coveredUnits: coveredLocations,
+    breakdown: content.summary?.parts?.premium ?? content.summary?.breakdown ?? null,
+  })
+  // Vad som saknas per grupp: visas diskret i gruppens rubrikrad
+  const itemsByGroup = new Map<SettingsGroup, typeof completeness.missing>()
+  for (const item of [...completeness.missing, ...completeness.warnings]) {
+    itemsByGroup.set(item.group, [...(itemsByGroup.get(item.group) ?? []), item])
+  }
+
+  // ---- En grupp öppen i taget. Hopp utifrån (§ 1–5 Ändra, Att göra, ?panel=)
+  // scrollar till gruppen och markerar den en stund. ----
+  const [open, setOpen] = useState<SettingsGroup | 'puls' | null>(p.group)
+  const [highlight, setHighlight] = useState<SettingsGroup | 'puls' | null>(null)
+  const sectionRefs = useRef<Partial<Record<SettingsGroup | 'puls', HTMLElement | null>>>({})
+  const scrollToGroup = (g: SettingsGroup | 'puls', mark: boolean) => {
+    window.setTimeout(() => {
+      sectionRefs.current[g]?.scrollIntoView({ behavior: 'smooth', block: mark ? 'start' : 'nearest' })
+    }, 60)
+    if (mark) {
+      setHighlight(g)
+      window.setTimeout(() => setHighlight((h) => (h === g ? null : h)), 1800)
+    }
+  }
+  useEffect(() => {
+    if (!p.group) return
+    setOpen(p.group)
+    scrollToGroup(p.group, true)
+    // Bara vid hopp utifrån (jumpKey) och när avtalet öppnas med en grupp vald
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [p.jumpKey])
+  const toggle = (g: SettingsGroup | 'puls') => {
+    const next = open === g ? null : g
+    setOpen(next)
+    p.onChangeGroup(next && next !== 'puls' ? next : null)
+    if (next) scrollToGroup(next, false)
+  }
+  /** Från pulsens Att åtgärda: öppna gruppen och visa den */
+  const jumpTo = (g: SettingsGroup) => {
+    setOpen(g)
+    p.onChangeGroup(g)
+    scrollToGroup(g, true)
+  }
+
+  const d: GruppData = {
+    contract: c,
+    root,
+    contentReloadKey: reloadAll,
+    contractTypes: contractTypes.map((t) => t.value),
+    frameworks: frameworks.list,
+    staff: technicians,
+    oneflowUrl: oneflowContractUrl(c),
+    onChangeType: (t) => void changeContractType(t),
+    onSaveDisplayName: async (displayName) => {
+      try {
+        await ContractScopeService.setDisplayName(c.id, displayName)
+        toast.success(displayName ? `Avtalet heter nu ${displayName}.` : 'Avtalets namn borttaget, avtalstypen visas.')
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte spara namnet')
+      }
+    },
+    onEditSignedAt: () => setSignedAtOpen(true),
+    onSetFramework: async (id) => {
+      try {
+        await FrameworkAgreementService.setFramework(c.id, id)
+        toast.success(id ? 'Avtalet ärver nu ramavtalets prislista, löptid, option, referens och rytm.' : 'Ramavtalet bortkopplat, avtalets egna värden gäller.')
+        setContentReloadKey((k) => k + 1)
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte koppla ramavtalet')
+      }
+    },
+    onCreateFramework: async (fwName) => {
+      try {
+        await FrameworkAgreementService.createFromContract(c.id, fwName)
+        toast.success(`Ramavtal ${fwName} skapat ur avtalet. Koppla kundens andra avtal under Avtalet.`)
+        setContentReloadKey((k) => k + 1)
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte skapa ramavtalet')
+      }
+    },
+    onSyncFramework: async () => {
+      try {
+        await FrameworkAgreementService.syncFromContract(c.id)
+        toast.success('Ramavtalet uppdaterat, alla avtal som ärver fick de nya värdena.')
+        setContentReloadKey((k) => k + 1)
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte uppdatera ramavtalet')
+      }
+    },
+    onSaveSalesPerson: async (salesName) => {
+      try {
+        await ContractScopeService.setSalesPerson(c.id, salesName)
+        toast.success(salesName ? `Säljare satt till ${salesName}.` : 'Säljare borttagen.')
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte spara säljare')
+      }
+    },
+    onSaveAccountManager: (managerName, email) => saveAccountManager(managerName, email),
+    scope,
+    customerById,
+    isSingleSite,
+    isUnitContract,
+    onClearCoversAll: () => void clearCoversAll(),
+    onEndCoverage: (cs) => setSiteTerminate({ cs, unitName: unitNameOf(cs.customer_id) }),
+    onAddUnits: () => setAddUnitsOpen(true),
+    onSaveAgreementText: async (text) => {
+      try {
+        await ContractScopeService.setAgreementText(c.id, text)
+        toast.success('Avtalsobjektet sparat.')
+        await p.onChanged()
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte spara avtalsobjektet')
+      }
+    },
+    priceListLabel: priceListName(c.price_list_id),
+    avrop,
+    onEditPriceList: () => setPriceListOpen(true),
+    followup,
+    onEditFrequency: () => setFrequencyOpen(true),
+    onEditSitePlan: (unit) => setSitePlan(unit),
+    onChanged: p.onChanged,
+    content,
+    contentLoading: contentData.loading,
+    bricks: p.bricks,
+    unitNameOf,
+    onEditContent: () => setContentOpen(true),
+    onChangeLineModel: changeLineBillingModel,
+    onChangeLineShare: async (item, share) => {
+      try {
+        await ContractScopeService.setLineShare(item.id, share)
+        setContentReloadKey((k) => k + 1)
+        setPlansKey((k) => k + 1)
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Kunde inte spara andelen')
+      }
+    },
+    onDecideBricks: (bricks, zone) => p.onDecideBricks(bricks, zone),
+    canApprove: !!profile?.can_approve_invoices,
+    onBillingModeChanged: async () => {
+      setContentReloadKey((k) => k + 1)
+      setPlansKey((k) => k + 1)
+      await p.onChanged()
+    },
+    premiumEvents: events,
+    annualInForce,
+    invoiceMode: papers.length > 1 ? invoiceMode : 'per_contract',
+    planEntries,
+    handEditedIds,
+    indexStatus,
+    review,
+    focusAnchor: !!p.focusAnchor,
+    adhoc: isAvrop
+      ? {
+          customerId: c.customer_id ?? root.id,
+          value: adhocGroupingOf((customerById.get(c.customer_id ?? '') ?? root).adhoc_invoice_grouping),
+          canEdit: canEditAdhoc,
+        }
+      : null,
+    onLinkFortnox: openLinkFortnox,
+    onSavePremium: savePremium,
+    onConfirmPremium: confirmPremium,
+    onAddPremiumEvent: addPremiumEvent,
+    onPriceCorrected: afterPriceCorrection,
+    onMarkReviewed: markReviewed,
+    onOpenPlan: p.onOpenPlan,
+    coveredLocations,
+    onSaveInvoiceReference: saveInvoiceReference,
+    onSaveUnitReference: saveUnitReference,
+    onSaveTerm: saveTerm,
+    onSaveRenewal: saveRenewal,
+    onExerciseOption: exerciseOption,
+    onTerminate: isTerminatedButRunning(c) ? undefined : () => setTerminateOpen(true),
+    onReactivate: isTerminatedButRunning(c) ? () => setReactivateOpen(true) : undefined,
+    onDelete: c.template_id === 'local' ? () => setDeleteOpen(true) : undefined,
+  }
+
   return (
     <>
-      <ContractSettingsDrawer
-        layout="inline"
-        onChanged={p.onChanged}
-        frameworks={frameworks.list}
-        onSetFramework={async (id) => {
-          try {
-            await FrameworkAgreementService.setFramework(c.id, id)
-            toast.success(id ? 'Avtalet ärver nu ramavtalets prislista, löptid, option, referens och rytm.' : 'Ramavtalet bortkopplat, avtalets egna värden gäller.')
-            setContentReloadKey((k) => k + 1)
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte koppla ramavtalet')
-          }
-        }}
-        onCreateFramework={async (fwName) => {
-          try {
-            await FrameworkAgreementService.createFromContract(c.id, fwName)
-            toast.success(`Ramavtal ${fwName} skapat ur avtalet. Koppla kundens andra avtal under Avtalet.`)
-            setContentReloadKey((k) => k + 1)
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte skapa ramavtalet')
-          }
-        }}
-        onSyncFramework={async () => {
-          try {
-            await FrameworkAgreementService.syncFromContract(c.id)
-            toast.success('Ramavtalet uppdaterat, alla avtal som ärver fick de nya värdena.')
-            setContentReloadKey((k) => k + 1)
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte uppdatera ramavtalet')
-          }
-        }}
-        contract={c}
-        root={root}
-        archived={false}
-        group={p.group}
-        tab={tab}
-        onChangeGroup={(g) => {
-          setTab('settings')
-          p.onChangeGroup(g)
-        }}
-        onChangeTab={setTab}
-        onClose={p.onClose}
-        completenessBase={{
-          contract: c,
-          scope,
-          isAvrop,
-          isUnitContract: !isSingleSite && unitIds.has(c.customer_id ?? ''),
-          followupUnits: followup.units,
-          pendingBricks: p.bricks.length,
-          uncoveredPeriods: planEntries.filter((e) => e.action === 'uncovered' || e.fortnoxUnlinked).length,
-          fortnoxUnlinkedPeriods: planEntries.filter((e) => e.fortnoxUnlinked).length,
-          hasPlannedInvoice: hasPlannedInvoice(planEntries, today),
-          coveredUnits: coveredLocations,
-        }}
-        contentReloadKey={contentReloadKey + p.reloadKey}
-        rootPriceListId={root.price_list_id ?? null}
-        contractTypes={contractTypes.map((t) => t.value)}
-        onSaveDisplayName={async (displayName) => {
-          try {
-            await ContractScopeService.setDisplayName(c.id, displayName)
-            toast.success(displayName ? `Avtalet heter nu ${displayName}.` : 'Avtalets namn borttaget, avtalstypen visas.')
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte spara namnet')
-          }
-        }}
-        onChangeLineShare={async (item, share) => {
-          try {
-            await ContractScopeService.setLineShare(item.id, share)
-            setContentReloadKey((k) => k + 1)
-            setPlansKey((k) => k + 1)
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte spara andelen')
-          }
-        }}
-        onChangeType={(t) => void changeContractType(t)}
-        onEditSignedAt={() => setSignedAtOpen(true)}
-        staff={technicians}
-        onSaveSalesPerson={async (salesName) => {
-          try {
-            await ContractScopeService.setSalesPerson(c.id, salesName)
-            toast.success(salesName ? `Säljare satt till ${salesName}.` : 'Säljare borttagen.')
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte spara säljare')
-          }
-        }}
-        onSaveAccountManager={(managerName, email) => saveAccountManager(managerName, email)}
-        oneflowUrl={oneflowContractUrl(c)}
-        scope={scope}
-        customerById={customerById}
-        isSingleSite={isSingleSite}
-        isUnitContract={!isSingleSite && unitIds.has(c.customer_id ?? '')}
-        onClearCoversAll={() => void clearCoversAll()}
-        onEndCoverage={(cs) => setSiteTerminate({ cs, unitName: unitNameOf(cs.customer_id) })}
-        onAddUnits={() => setAddUnitsOpen(true)}
-        onSaveAgreementText={async (text) => {
-          try {
-            await ContractScopeService.setAgreementText(c.id, text)
-            toast.success('Avtalsobjektet sparat.')
-            await p.onChanged()
-          } catch (err) {
-            toast.error(err instanceof Error ? err.message : 'Kunde inte spara avtalsobjektet')
-          }
-        }}
-        priceListLabel={priceListName(c.price_list_id)}
-        onEditPriceList={() => setPriceListOpen(true)}
-        followup={followup}
-        onEditFrequency={() => setFrequencyOpen(true)}
-        onEditSitePlan={(unit) => setSitePlan(unit)}
-        onEditContent={() => setContentOpen(true)}
-        onChangeLineModel={changeLineBillingModel}
-        bricks={p.bricks}
-        decided={null}
-        nextBricks={null}
-        onDecideBrick={(brick, zone) => p.onDecideBricks([brick], zone)}
-        onDecideBricks={(bricks, zone) => p.onDecideBricks(bricks, zone)}
-        unitNameOf={unitNameOf}
-        premiumEvents={events}
-        annualInForce={contractEffectiveAnnualValue(c, events)}
-        invoiceMode={papers.length > 1 ? invoiceMode : 'per_contract'}
-        planEntries={planEntries}
-        handEditedIds={handEditedIds}
-        onLinkFortnox={openLinkFortnox}
-        onSavePremium={savePremium}
-        onConfirmPremium={confirmPremium}
-        onAddPremiumEvent={addPremiumEvent}
-        onPriceCorrected={afterPriceCorrection}
-        review={review}
-        onMarkReviewed={markReviewed}
-        coveredLocations={coveredLocations}
-        onSaveInvoiceReference={saveInvoiceReference}
-        onSaveUnitReference={saveUnitReference}
-        onSaveTerm={saveTerm}
-        onSaveRenewal={saveRenewal}
-        onExerciseOption={exerciseOption}
-        onTerminate={isTerminatedButRunning(c) ? undefined : () => setTerminateOpen(true)}
-        onReactivate={isTerminatedButRunning(c) ? () => setReactivateOpen(true) : undefined}
-        onDelete={c.template_id === 'local' ? () => setDeleteOpen(true) : undefined}
-        stationCount={p.stationCount}
-        onOpenHistory={(t, unitFilter) => setHistory({ tab: t, unitFilter: unitFilter ?? '' })}
-        canApprove={!!profile?.can_approve_invoices}
-        focusAnchor={p.focusAnchor}
-        adhoc={
-          isAvrop
-            ? {
-                customerId: c.customer_id ?? root.id,
-                value: adhocGroupingOf((customerById.get(c.customer_id ?? '') ?? root).adhoc_invoice_grouping),
-                canEdit: canEditAdhoc,
-              }
-            : null
-        }
-        onBillingModeChanged={async () => {
-          setContentReloadKey((k) => k + 1)
-          setPlansKey((k) => k + 1)
-          await p.onChanged()
-        }}
-        onOpenPlan={p.onOpenPlan}
-      />
+      <Paragraf rubrik={`Inställningar för ${name}`}>
+        <div className="flex flex-col">
+          {[...SETTINGS_GROUPS, 'puls' as const].map((g) => {
+            const isOpen = open === g
+            const label = g === 'puls' ? 'Puls' : SETTINGS_GROUP_LABEL[g]
+            const hint = g === 'puls' ? PULS_HINT : SETTINGS_GROUP_HINT[g]
+            const items = g === 'puls' ? [] : itemsByGroup.get(g) ?? []
+            const status = g === 'puls' ? 'none' : completeness.groupStatus[g]
+            const marker =
+              items.length > 0 ? (
+                <StatusPunkt ton={status === 'warn' ? 'gul' : 'gra'} className="!text-xs !font-normal">
+                  {items[0].label}
+                  {items.length > 1 ? ` och ${items.length - 1} till` : ''}
+                </StatusPunkt>
+              ) : null
+            return (
+              <section
+                key={g}
+                ref={(el) => {
+                  sectionRefs.current[g] = el
+                }}
+                aria-label={label}
+                className={`scroll-mt-24 border-b border-slate-800/70 last:border-b-0 rounded-lg transition-shadow ${
+                  highlight === g ? 'ring-2 ring-[#20c58f]/60' : ''
+                }`}
+              >
+                <button
+                  type="button"
+                  aria-expanded={isOpen}
+                  onClick={() => toggle(g)}
+                  className="w-full flex items-center justify-between gap-3 min-h-[52px] py-2 px-2 rounded-lg text-left hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+                >
+                  <span className="flex flex-col min-w-0">
+                    <span className={`text-sm ${isOpen ? 'font-semibold text-white' : 'text-slate-100'}`}>{label}</span>
+                    <span className="text-xs text-slate-500 truncate">{hint}</span>
+                    {marker && <span className="sm:hidden pt-0.5">{marker}</span>}
+                  </span>
+                  <span className="flex items-center gap-3 flex-shrink-0">
+                    {marker && <span className="hidden sm:inline-flex">{marker}</span>}
+                    <Icon name="allman.chevron" size={16} className={`text-slate-500 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                  </span>
+                </button>
+                {isOpen && (
+                  <div className="px-2 pb-4">
+                    {g === 'avtalet' && <AvtaletGrupp d={d} />}
+                    {g === 'omfattning' && <OmfattningGrupp d={d} />}
+                    {g === 'prislista' && <PrislistaGrupp d={d} />}
+                    {g === 'uppfoljning' && <UppfoljningGrupp d={d} />}
+                    {g === 'innehall' && <InnehallGrupp d={d} />}
+                    {g === 'fakturering' && <FaktureringGrupp d={d} />}
+                    {g === 'referenser' && <ReferenserGrupp d={d} />}
+                    {g === 'loptid' && <LoptidGrupp d={d} />}
+                    {g === 'puls' && (
+                      <AvtalsPuls
+                        contract={c}
+                        root={root}
+                        customerById={customerById}
+                        followup={followup}
+                        content={content}
+                        ledger={ledger}
+                        fin={fin}
+                        completeness={completeness}
+                        annualInForce={annualInForce}
+                        planEntries={planEntries}
+                        bricks={p.bricks}
+                        stationCount={p.stationCount}
+                        onOpenHistory={(t) => setHistory({ tab: t, unitFilter: '' })}
+                        onOpenGroup={(target) => jumpTo(target)}
+                        onLinkFortnox={openLinkFortnox}
+                      />
+                    )}
+                  </div>
+                )}
+              </section>
+            )
+          })}
+        </div>
+      </Paragraf>
 
       {signedAtOpen && <SignedAtModal contract={c} busy={busy} onClose={() => setSignedAtOpen(false)} onSave={(date) => void saveSignedAt(date)} />}
 

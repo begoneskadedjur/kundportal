@@ -33,6 +33,18 @@ export const SETTINGS_GROUP_LABEL: Record<SettingsGroup, string> = {
   loptid: 'Löptid',
 }
 
+/** Kort beskrivning per grupp i kundkortets grupplista */
+export const SETTINGS_GROUP_HINT: Record<SettingsGroup, string> = {
+  avtalet: 'Namn, typ, ramavtal, säljare och signering',
+  omfattning: 'Enheter i avtalet och täcker alla',
+  prislista: 'Avtalets prislista',
+  uppfoljning: 'Takt och kontroller',
+  innehall: 'Ingår i premien, tillägg och beslut',
+  fakturering: 'Årsfaktura, intervall och avtalsdag',
+  referenser: 'Er referens, diarienummer och kontakt',
+  loptid: 'Löptid, option, uppsägning och index',
+}
+
 export const SETTINGS_GROUPS: SettingsGroup[] = [
   'avtalet',
   'omfattning',

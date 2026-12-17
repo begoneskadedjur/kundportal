@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.160.0',
+    date: '2026-12-17',
+    title: 'Avtalets inställningar i kundkortets stil',
+    items: [
+      { kind: 'andring', text: 'Avtalets inställningar ser ut som resten av kundkortet: grupperna står i en lista och en grupp öppnas i taget' },
+      { kind: 'andring', text: 'Det som saknas i en grupp står direkt i gruppens rubrikrad, det separata kortet Nästa steg är borta' },
+      { kind: 'andring', text: 'Puls ligger sist i listan i stället för som egen flik, med samma innehåll som förut' },
+      { kind: 'andring', text: 'Ändra i Översikt och Avtalsdag att kontrollera i Att göra öppnar rätt grupp och visar den direkt' },
+    ],
+  },
+  {
     version: '3.159.1',
     date: '2026-12-17',
     title: 'Kundlistan räknar avtalen rätt',

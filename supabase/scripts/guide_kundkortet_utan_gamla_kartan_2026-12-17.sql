@@ -1,4 +1,5 @@
 -- 3.159.0 (2026-12-17): Kundkortet utan gamla avtalskartan. Guidetexten i intranet_documents.
+-- Uppdaterat i 3.160.0: avtalets grupper är en lista i kundkortets stil, inte en panel med meny till vänster.
 -- EJ KÖRD. Körs först efter Christians ja. Ingen schemaändring, bara intranet_documents.
 --
 -- Utgår från texterna efter guide_besluta_tillagg_kundkortet_2026-12-17.sql (körd 2026-12-17,
@@ -32,7 +33,7 @@ set content = (
                               case
                                 when st::text ilike '%gamla avtalskartan%' then jsonb_build_object(
                                   'text', 'Längst ner i avtalet står länken Avtalets inställningar. Tryck på den.',
-                                  'ser', 'Fliken Inställningar öppnas på avtalet med gruppen Avtalet. Grupperna till vänster i panelen gäller resten av avtalet: omfattning, prislista, uppföljning, innehåll, fakturering, referenser och löptid. Inget lägger sig över trädet.'
+                                  'ser', 'Fliken Inställningar öppnas på avtalet med gruppen Avtalet öppen. Under den står avtalets övriga grupper i en lista: omfattning, prislista, uppföljning, innehåll och utrustning, fakturering, referenser och löptid, och Puls sist. En grupp är öppen i taget och det som saknas står i gruppens rubrikrad.'
                                 )
                                 else st
                               end

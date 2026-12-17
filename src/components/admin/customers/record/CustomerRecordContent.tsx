@@ -141,7 +141,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const [activeTab, setActiveTab] = useState<RecordTab>(initialView.tab)
   const navigate = useNavigate()
   /** Avtalets inställningsgrupp som är öppen under Inställningar (contractId null = första avtalet) */
-  const [settingsOpen, setSettingsOpen] = useState<{ contractId: string | null; group: SettingsGroup; focusAnchor: boolean } | null>(
+  const [settingsOpen, setSettingsOpen] = useState<{ contractId: string | null; group: SettingsGroup; focusAnchor: boolean; jump?: number } | null>(
     () => (onDataChanged ? initialView.settings : null)
   )
   /** Arbetslistans uppgift från länken, och uppgiften vars ruta är öppen */
@@ -599,14 +599,14 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   /**
    * Avtalets inställningsgrupp i kundkortet: fliken Inställningar på avtalet
-   * med panelen öppen i flödet (ersätter gamla avtalskartans slide-over).
+   * med gruppen öppen, framscrollad och markerad.
    */
   const openSettingsGroup = (contractId: string, group: SettingsGroup, focusAnchor = false) => {
     if (!onDataChanged) return
-    setSettingsOpen({ contractId, group, focusAnchor })
+    // jump: gruppen öppnas, scrollas fram och markeras (AvtalsInstallningar)
+    setSettingsOpen({ contractId, group, focusAnchor, jump: Date.now() })
     if (model.contracts.length > 1) setRawUrval(`avtal:${contractId}`)
     setActiveTab('installningar')
-    window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   /** Besluta tillägg: beslutsrutan här i kundkortet */
   const decideAddons = (contractId: string | null, unitId: string | null) => {
@@ -1109,7 +1109,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         </div>
       )
     }
-    if (settingsOpen?.contractId === c.id) {
+    if (onDataChanged) {
+      const open = settingsOpen?.contractId === c.id ? settingsOpen : null
       const bricks = bricksForUnits(addonBricksByCustomer, addonUnitIdsForContract(c, root.id, units.map((u) => u.id), data.contractSites, today))
       const stationIds = addonUnitIdsForContract(c, root.id, units.map((u) => u.id), data.contractSites, today)
       const stationCount = stationIds.reduce(
@@ -1120,15 +1121,16 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         { outdoor: 0, indoor: 0, addon: 0 }
       )
       return (
-        <AvtalsInstallningar
+        <ContractSettings tc={tc} onOpenGroup={(g) => openSettingsGroup(c.id, g)}>
+          <AvtalsInstallningar
           key={c.id}
           data={data}
           contract={c}
-          group={settingsOpen.group}
-          onChangeGroup={(g) => setSettingsOpen({ contractId: c.id, group: g, focusAnchor: false })}
-          onClose={() => setSettingsOpen(null)}
+          group={open?.group ?? null}
+          jumpKey={open?.jump}
+          onChangeGroup={(g) => setSettingsOpen(g ? { contractId: c.id, group: g, focusAnchor: false } : null)}
           onChanged={handleChanged}
-          focusAnchor={settingsOpen.focusAnchor}
+          focusAnchor={open?.focusAnchor ?? false}
           bricks={bricks}
           stationCount={stationCount}
           onDecideBricks={(list, zone) => decideBricks(c, list, zone)}
@@ -1138,7 +1140,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             setSettingsOpen(null)
             select(KUND)
           }}
-        />
+          />
+        </ContractSettings>
       )
     }
     return <ContractSettings tc={tc} onOpenGroup={(g) => openSettingsGroup(c.id, g)} />

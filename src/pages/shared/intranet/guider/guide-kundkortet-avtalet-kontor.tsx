@@ -10,7 +10,8 @@
 // i Översikt en kompakt ruta med de viktiga och länken Visa alla). Från 3.158.0 öppnar Besluta tillägg
 // i § 3 och raden Tillägg att besluta under Att göra beslutsrutan i kundkortet (AddonDecisionModal).
 // Från 3.159.0 öppnas gamla avtalskartan inte alls: avtalets inställningar ligger under fliken
-// Inställningar (AvtalsInstallningar) och övriga uppgifter öppnas i kundkortet.
+// Inställningar (AvtalsInstallningar) och övriga uppgifter öppnas i kundkortet. Från 3.160.0 är
+// grupperna en lista i kundkortets stil, en öppen i taget, med Puls sist.
 // Kund, enheter, belopp och namn är påhittade.
 
 import { useState, type ReactNode } from 'react'
@@ -222,7 +223,7 @@ function Innehall({ l, tryck, markera, nr }: { l: Lage; tryck: (id: string) => v
       return (
         <div className="grid gap-2">
           {[
-            ['Inställningar för Serviceavtal', 'Öppnar avtalets inställningar här under fliken, grupp för grupp.'],
+            ['Inställningar för Serviceavtal', 'Avtalets grupper i en lista här under fliken, en öppen i taget. Puls ligger sist.'],
             ['Kunden', 'Kundnummer 3512 · Org.nr 556000-0000 · Er referens Ekonomi'],
             ['Fakturaväg', 'E-post: faktura@exempel.se'],
             ['Betalningsspärr', 'Ingen spärr'],

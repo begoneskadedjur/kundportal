@@ -58,6 +58,21 @@ export function FaktaRad({ etikett, varde, not, onClick, stark }: { etikett: Rea
   return <div className={cls}>{inner}</div>
 }
 
+/** Etikett, källa till höger och fältet under (inställningarna i kundkortet). */
+export function Falt({ etikett, kalla, children, htmlFor }: { etikett: string; kalla?: ReactNode; children: ReactNode; htmlFor?: string }) {
+  return (
+    <div className="flex flex-col gap-1 py-2">
+      <div className="flex items-baseline justify-between gap-3">
+        <label htmlFor={htmlFor} className="text-sm text-slate-300">
+          {etikett}
+        </label>
+        {kalla && <span className="text-xs text-slate-500">{kalla}</span>}
+      </div>
+      {children}
+    </div>
+  )
+}
+
 export function TomText({ children }: { children: ReactNode }) {
   return <p className="text-sm text-slate-500 py-2">{children}</p>
 }

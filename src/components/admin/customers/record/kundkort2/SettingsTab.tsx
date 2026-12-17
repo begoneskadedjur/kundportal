@@ -26,7 +26,7 @@ import {
 import { ContractPartWizardService, NEW_PART_ROW } from '../../../../../services/contractPartWizardService'
 import { planPartChange } from '../../../../../utils/contractPartPremium'
 import { tolkaAvtalstext } from '../../../../technician/ny/utrustning/avtaletsStationer'
-import { SETTINGS_GROUPS, SETTINGS_GROUP_LABEL, type SettingsGroup } from '../contractCompleteness'
+import { SETTINGS_GROUPS, SETTINGS_GROUP_HINT, SETTINGS_GROUP_LABEL, type SettingsGroup } from '../contractCompleteness'
 import { partLabel } from './agreement'
 import { useUnitEffective } from './useUnitEffective'
 import type { ContractLine, OnSiteByType } from './useKundkortData'
@@ -37,35 +37,11 @@ import { FALT, KNAPP_PRIMAR, KNAPP_SEKUNDAR, KORT, kallText } from './styles'
 import SagUppEnhetModal from '../../SagUppEnhetModal'
 import { angraUppsagdEnhet } from '../../../../../services/avetableringService'
 import { siteTerminability } from '../../../../../shared/avetablering'
-import { Paragraf, StatusPunkt, TomText } from './ui'
+import { Falt, Paragraf, StatusPunkt, TomText } from './ui'
 
-const SETTINGS_GROUP_HINT: Record<SettingsGroup, string> = {
-  avtalet: 'Namn, typ, ramavtal, säljare och signering',
-  omfattning: 'Enheter i avtalet och täcker alla',
-  prislista: 'Avtalets prislista',
-  uppfoljning: 'Takt och kontroller',
-  innehall: 'Ingår i premien, tillägg och beslut',
-  fakturering: 'Årsfaktura, intervall och avtalsdag',
-  referenser: 'Er referens, diarienummer och kontakt',
-  loptid: 'Löptid, option, uppsägning och index',
-}
 
 // ---------------------------------------------------------------------------
 // Delade småbitar
-
-function Falt({ etikett, kalla, children, htmlFor }: { etikett: string; kalla?: string; children: ReactNode; htmlFor?: string }) {
-  return (
-    <div className="flex flex-col gap-1 py-2">
-      <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={htmlFor} className="text-sm text-slate-300">
-          {etikett}
-        </label>
-        {kalla && <span className="text-xs text-slate-500">{kalla}</span>}
-      </div>
-      {children}
-    </div>
-  )
-}
 
 function usePriceLists() {
   const [lists, setLists] = useState<PriceList[]>([])
@@ -235,7 +211,20 @@ const FREQ_OPTIONS = Object.keys(VISITS_PER_YEAR_BY_FREQUENCY)
 // ---------------------------------------------------------------------------
 // Avtal
 
-export function ContractSettings({ tc, onOpenGroup }: { tc: TreeContract; onOpenGroup: (g: SettingsGroup) => void }) {
+/**
+ * Avtalets inställningar. Med children (nya kundkortet, 3.160.0) är det
+ * grupperna i AvtalsInstallningar, i kundkortets stil i samma kort. Utan
+ * children en ren grupplista (kundkortet utan skrivrätt).
+ */
+export function ContractSettings({ tc, onOpenGroup, children }: { tc: TreeContract; onOpenGroup: (g: SettingsGroup) => void; children?: ReactNode }) {
+  if (children) {
+    return (
+      <div className={KORT}>
+        <AvetableringsAvgift tc={tc} />
+        {children}
+      </div>
+    )
+  }
   return (
     <div className={KORT}>
       <AvetableringsAvgift tc={tc} />
