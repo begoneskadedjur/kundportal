@@ -940,8 +940,12 @@ export function useConsolidatedCustomers() {
         }
 
         // Status flags
-        org.hasExpiringSites = sites.some(site => site.contractProgress.daysRemaining <= 90)
-        org.hasHighRiskSites = sites.some(site => site.churnRisk.risk === 'high')
+        // Bara rader med eget slutdatum: en enhet utan avtalsdatum (avtalet bor
+        // i contracts, enheten ingår via omfattningen) gav daysRemaining 0 och
+        // flaggade hela organisationen som "löper ut" och hög risk.
+        const datedSites = sites.filter(site => !!site.contract_end_date)
+        org.hasExpiringSites = datedSites.some(site => site.contractProgress.daysRemaining <= 90)
+        org.hasHighRiskSites = datedSites.some(site => site.churnRisk.risk === 'high')
 
         // Termination — org is terminated if ALL sites are terminated
         org.isTerminated = sites.every(site => !!site.terminated_at)

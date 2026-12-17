@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.159.1',
+    date: '2026-12-17',
+    title: 'Kundlistan räknar avtalen rätt',
+    items: [
+      { kind: 'buggfix', text: 'En enhet utan egna avtalsdatum flaggar inte längre hela kunden som "löper ut" eller hög risk i kundlistan' },
+      { kind: 'buggfix', text: 'Enheter som ingår i kundens avtal räknas inte längre som egna avtal i kundlistan och under avtal som löper ut' },
+    ],
+  },
+  {
     version: '3.159.0',
     date: '2026-12-17',
     title: 'Hela avtalet i kundkortet',
