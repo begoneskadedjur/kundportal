@@ -1,6 +1,12 @@
 -- 3.159.0 (2026-12-17): Kundkortet utan gamla avtalskartan. Guidetexten i intranet_documents.
 -- Uppdaterat i 3.160.0: avtalets grupper är en lista i kundkortets stil, inte en panel med meny till vänster.
--- EJ KÖRD. Körs först efter Christians ja. Ingen schemaändring, bara intranet_documents.
+-- KÖRD 2026-12-17 efter Christians ja (version 4 -> 7). Ingen schemaändring, bara intranet_documents.
+-- Efterrättning samma dag (version 8), tre texter som skriptet missade:
+--   'Gamla avtalskartan öppnas med länken Gamla avtalskartan längst ner i avtalet.'
+--     -> 'Avtalets inställningar öppnas med länken Avtalets inställningar längst ner i avtalet.'
+--   'Tryck [[Öppna avtalskartan]] för att lägga upp avtalet i gamla avtalskartan.'
+--     -> 'Tryck [[Skapa avtal]] för att lägga upp avtalet.'
+--   felsöksfrågan 'En rad i Att göra öppnar gamla avtalskartan' -> 'Vart leder raderna i Att göra?'
 --
 -- Utgår från texterna efter guide_besluta_tillagg_kundkortet_2026-12-17.sql (körd 2026-12-17,
 -- guide-kundkortet-avtalet-kontor version 4).
