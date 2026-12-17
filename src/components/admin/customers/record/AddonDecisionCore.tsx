@@ -10,6 +10,10 @@
 //     faktureringsgrupp vald räknar databasen första fakturan och pro rata
 //     med gruppens takt (addon_group_prorata_preview, samma steg som synken).
 //   - Lägg till i avtalet: premien höjs i trappan och kostnaden läggs i § 4.
+// Efter beslutet (tillägg utöver avtalet): glappfakturan direkt och de
+// kommande tilläggsutkasten i fas (syncAddonDraftsNow). Avtal där
+// tilläggsstationer beslutas direkt gör samma sak automatiskt när ärendet
+// stängs (api/addon-auto-decide.ts).
 // Per enhet: "Arbetstid för att hantera tilläggen" (timmar per år × kundens
 // timpris), förifylld med teknikerns förslag. Besluten körs ett i taget:
 // först stationerna per bricka, sedan arbetstiden per enhet. Faller ett
@@ -520,6 +524,14 @@ export default function AddonDecisionCore({ prompt, onClose, onConfirmBrick, onC
         if (r.createdIds.length > 0) gapInvoices = { invoiceNumbers: r.invoiceNumbers, subtotal: r.subtotal, invoiceIds: r.createdIds }
       } catch (err) {
         gapError = err instanceof Error ? err.message : 'Fakturan kunde inte skapas'
+      }
+      // Kommande tilläggsutkast i fas direkt (årsutkastet för en ny
+      // referenskod, nya stationer på befintliga utkast). Misslyckas det tar
+      // nattens omräkning det.
+      try {
+        await ContractInvoiceGenerator.syncAddonDraftsNow(prompt.contractId)
+      } catch (err) {
+        console.warn('[Besluta tillägg] Kommande tilläggsutkast kunde inte räknas om:', err)
       }
     }
     const receipt: AddonDecisionReceipt = {

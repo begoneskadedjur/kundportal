@@ -44,6 +44,7 @@ import CommissionSection from '../shared/CommissionSection'
 import { ProvisionService } from '../../services/provisionService'
 import { CaseBillingService } from '../../services/caseBillingService'
 import { ContractBillingService } from '../../services/contractBillingService'
+import { AddonAutoDecisionService } from '../../services/addonAutoDecisionService'
 import type { TechnicianShare } from '../../types/provision'
 import type { CaseBillingSummary, CaseBillingItemWithRelations } from '../../types/caseBilling'
 import { selectInvoiceableCaseRows, sumInvoiceableRows } from '../../shared/caseInvoiceRows'
@@ -769,6 +770,10 @@ export default function RonderingCaseModal({
           toast.error(`Ad-hoc fakturering misslyckades: ${billingError.message}`)
         }
       }
+
+      // Tilläggsstationer på avtal som beslutas direkt: servern beslutar och
+      // skapar glappfakturan (alternativ B)
+      if (justCompleted) void AddonAutoDecisionService.requestForCase(caseData.id)
 
       // PROVISION: skapa provisionsposter vid avslut om provisionsgrundande
       let commissionCreated = false

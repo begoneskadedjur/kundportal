@@ -793,9 +793,13 @@ async function createPerContract(
   orgNr: string | null,
   pl: { contract: ContractRow; sources: Sources; periods: PlannedPeriod[]; v2?: CronV2 },
   covered: Covered,
-  today: string = toLocalIsoDate(todayLocal())
+  today: string = toLocalIsoDate(todayLocal()),
+  // Efter ett tilläggsbeslut (createAddonInvoicesForContract): tilläggens
+  // perioder i bindningsfönstret skapas direkt, som Planera fakturor
+  opts: { ignoreDue?: boolean } = {}
 ): Promise<number> {
   let created = 0
+  const isDue = (p: PlannedPeriod) => opts.ignoreDue === true || dueToday(p, today)
   const own = covered.perContract.get(pl.contract.id) ?? new Set<string>()
   const legacy = covered.perContract.get('__none__') ?? new Set<string>()
   // legacy: typ + månad som förut; exakt avtalsdag: datumöverlapp
@@ -817,7 +821,7 @@ async function createPerContract(
           (r.billing_group_id ?? null) === (meta.groupId ?? null)
       )
       if (isCovered({ start: p.periodStart, end: p.periodEnd }, existing, mode)) continue
-      if (!dueToday(p, today)) continue
+      if (!isDue(p)) continue
       // Krock med gamla unika indexet: väntar som i Planera fakturor
       if (meta.blocked) continue
       const rows = buildRows(pl.contract, pl.sources, p)
@@ -839,7 +843,7 @@ async function createPerContract(
       const key = periodKey(p.kind, p.periodStart)
       if (own.has(key) || legacy.has(key)) continue
     }
-    if (!dueToday(p, today)) continue
+    if (!isDue(p)) continue
     // Samma rader, märkning och anteckning som Planera fakturor (planForContract)
     const ok = await insertInvoice(ctx, customer, orgNr, p, buildRows(pl.contract, pl.sources, p), {
       contractId: pl.contract.id,
@@ -1274,6 +1278,72 @@ export async function runContinuingContracts(ctx: RunCtx) {
         : {}),
     },
   }
+}
+
+const ADDON_INVOICE_CONTRACT_COLUMNS =
+  'id, customer_id, label, display_name, contract_type, invoice_reference, diary_number, annual_value, contract_start_date, contract_end_date, terminated_at, effective_end_date, billing_frequency, billing_anchor_month, billing_active, notice_period_months, renewal_mode, status, template_id, oneflow_contract_id, display_order, billing_anchor_mode, addon_rules'
+
+/**
+ * Tilläggsfakturorna för ett avtal direkt efter ett beslut om tillägg utöver
+ * avtalet (alternativ B: automatiskt beslut när ärendet stängs,
+ * api/_lib/addonAutoDecision.ts). Samma kod som nattjobbet:
+ *   1. glappfakturorna från utsättningsdagen (nya tilläggsregler), samma som
+ *      kontorets "Godkänn och skapa faktura" (createGapInvoicesNow)
+ *   2. tilläggens kommande perioder i bindningsfönstret som saknar faktura
+ *      (t.ex. en enhet med egen referenskod som får sitt årsutkast), som
+ *      Planera fakturor, utan att vänta på skapandedagen
+ *   3. redigerbara utkast räknas om (runDraftSync), så att befintliga
+ *      tilläggsutkast får de nya stationerna direkt och inte först i natt
+ * Skapar bara det som saknas och raderar aldrig. Premiefakturor rörs inte.
+ */
+export async function createAddonInvoicesForContract(
+  contractId: string
+): Promise<{ gapCreated: number; upcomingCreated: number; draftsUpdated: number; errors: string[] }> {
+  const out = { gapCreated: 0, upcomingCreated: 0, draftsUpdated: 0, errors: [] as string[] }
+  const today = toLocalIsoDate(todayLocal())
+  const { data: row, error } = await supabase.from('contracts').select(ADDON_INVOICE_CONTRACT_COLUMNS).eq('id', contractId).maybeSingle()
+  if (error) {
+    out.errors.push(`Avtalet kunde inte läsas: ${error.message}`)
+    return out
+  }
+  const contract = row as unknown as ContractRow | null
+  if (!contract || !contract.customer_id) return out
+  if (!LIVE_STATUSES.includes(contract.status ?? '') || !isLive(contract, today) || isImported(contract) || contract.billing_active === false) {
+    return out
+  }
+  const ctx: RunCtx = { dryRun: false, v2: false, planned: [] }
+  try {
+    ctx.uplifts = await loadAddonUplifts(supabase, [contract.id])
+    const { data: customer } = await supabase.from('customers').select('*').eq('id', contract.customer_id).single()
+    if (!customer) return out
+    const cust = customer as CustomerRow
+    const orgNr = await resolveOrgNr(cust)
+    const covered = await loadCoveredPeriods(cust.id)
+    const sources = await loadSources(ctx, contract)
+    const fortnoxOpts = { mode: matchModeFor(contract), v2: false }
+    const planOpts = { steps: sources.steps, equipment: sources.equipment, leadDays: DEFAULT_INVOICE_LEAD_DAYS, window: 'binding' as const, today }
+    if (isAddonRulesV2(contract)) {
+      const pl = await planContractV2(contract, cust, sources, planOpts, covered, fortnoxOpts)
+      out.gapCreated = await createGapInvoices(ctx, cust, orgNr, pl, covered, today)
+      out.upcomingCreated = await createPerContract(ctx, cust, orgNr, { contract, sources, periods: pl.equipmentPeriods, v2: pl.v2 }, covered, today, { ignoreDue: true })
+    } else {
+      const equipmentPeriods = [
+        ...(sources.equipmentInvoiceMode === 'separate' ? computePlannedEquipmentPeriods(contract, planOpts) : []),
+        ...computePlannedMonthlyEquipmentPeriods(contract, planOpts),
+      ].filter((p) => !p.isHistorical && !cronFortnoxCovers(p, covered.fortnoxRanges, fortnoxOpts))
+      out.upcomingCreated = await createPerContract(ctx, cust, orgNr, { contract, sources, periods: equipmentPeriods }, covered, today, { ignoreDue: true })
+    }
+  } catch (err) {
+    out.errors.push(err instanceof Error ? err.message : String(err))
+  }
+  try {
+    const r = await runDraftSync(supabase, { contractIds: [contract.id], today, dryRun: false })
+    out.draftsUpdated = r.updated.filter((u) => u.written).length
+    for (const e of r.errors) out.errors.push(e.message)
+  } catch (err) {
+    out.errors.push(err instanceof Error ? err.message : String(err))
+  }
+  return out
 }
 
 /** Gemensam handler: den skarpa posten och torrkörningsposten. */

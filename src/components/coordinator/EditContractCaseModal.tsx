@@ -47,6 +47,7 @@ import CaseStatusStepper from '../shared/CaseStatusStepper'
 import { CaseBillingService } from '../../services/caseBillingService'
 import { mapBillingItemsToPrefillServices, mapBillingItemsToSelectedArticles } from '../../utils/billingPrefill'
 import { ContractBillingService } from '../../services/contractBillingService'
+import { AddonAutoDecisionService } from '../../services/addonAutoDecisionService'
 
 // Radering av ärenden
 import DeleteCaseConfirmDialog from '../shared/DeleteCaseConfirmDialog'
@@ -1556,6 +1557,12 @@ export default function EditContractCaseModal({
         } else {
           console.warn('[EditContractCaseModal] Ingen customer_id - kan inte skapa ad-hoc billing')
         }
+      }
+
+      // Tilläggsstationer på avtal som beslutas direkt: servern beslutar och
+      // skapar glappfakturan (även när teknikern stänger, alternativ B)
+      if (formData.status === 'Avslutat' && localCaseData.status !== 'Avslutat') {
+        void AddonAutoDecisionService.requestForCase(localCaseData.id)
       }
 
       // ═══════════════════════════════════════════════════════════════════════════

@@ -50,6 +50,7 @@ import {
   type InvoiceRowSpec,
 } from '../shared/contractInvoiceRows'
 import { addonInvoicePeriod, matchInvoiceAddonLines, type AddonCaseRow } from '../shared/invoiceAddonLines'
+import { addonDraftEntriesToApply } from '../shared/addonAutoDecision'
 import type { ContractWithBilling } from '../types/database'
 import {
   buildGapDiff,
@@ -1373,6 +1374,24 @@ export class ContractInvoiceGenerator {
     }
     const subtotal = gaps.reduce((s, e) => s + (e.planned?.subtotal ?? 0), 0)
     return { createdIds, invoiceNumbers, subtotal }
+  }
+
+  /**
+   * Kommande tilläggsutkast direkt efter ett beslut om tillägg utöver avtalet
+   * (efter glappfakturan). Samma plan som Planera fakturor, men bara
+   * tilläggsfakturorna (per år och per månad) som ska skapas eller räknas om
+   * (addonDraftEntriesToApply): en enhet med egen referenskod får sitt
+   * årsutkast direkt, ett befintligt utkast får de nya stationerna. Premien,
+   * glappfakturor och radering rörs inte. Utkast som ändrats för hand lämnas.
+   * Utan detta kom ändringen först med nattens omräkning och en ny märknings
+   * årsutkast först på skapandedagen (INV-202611-0145, Lugnet Sporthallen).
+   */
+  static async syncAddonDraftsNow(contractId: string): Promise<{ createdIds: string[]; updatedIds: string[]; handEditedIds: string[] }> {
+    const plan = await this.planForContract(contractId)
+    const entries = addonDraftEntriesToApply(plan.entries)
+    if (entries.length === 0) return { createdIds: [], updatedIds: [], handEditedIds: [] }
+    const result = await this.apply({ ...plan, entries, summary: summarize(entries) }, { protectHandEdited: true })
+    return { createdIds: result.createdIds, updatedIds: result.updatedIds, handEditedIds: result.handEditedIds ?? [] }
   }
 
   static async apply(plan: BillingPlan, opts: { protectHandEdited?: boolean } = {}): Promise<ApplyResult> {

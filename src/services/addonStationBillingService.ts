@@ -19,6 +19,7 @@ import { CaseBillingService } from './caseBillingService'
 import { ContractBillingService } from './contractBillingService'
 import { PriceListService } from './priceListService'
 import { VisitService } from './visitService'
+import { AddonAutoDecisionService } from './addonAutoDecisionService'
 import { toLocalISOStringWithOffset } from '../utils/dateHelpers'
 
 /** Ett teknikernamn att skriva till besök och ärenden: aldrig en e-postadress. */
@@ -942,6 +943,10 @@ export class AddonStationBillingService {
     if (technicianId) {
       await this.ensureTechnicianOnCase(caseId, technicianId, technicianName)
     }
+
+    // Tilläggsstationer på avtal som beslutas direkt: servern beslutar och
+    // skapar glappfakturan (alternativ B, teknikern saknar skrivrätt för det)
+    void AddonAutoDecisionService.requestForCase(caseId)
 
     // Finns något att fakturera? Rader med total 0 räknas som underlag, inte faktura.
     const pendingItems = await CaseBillingService.getCaseBillingItems(caseId, 'contract')

@@ -33,6 +33,7 @@ import type { AvropCatalog, AvropService } from '../ContractPriceListSection'
 import { billingModelOf, isAddonLabourLine, MODEL_LABEL, siteOf, type BillingModel } from '../ContractEquipmentSection'
 import type { ContractContent } from '../ContractContentSection'
 import ContractBillingModePanel from '../ContractBillingModePanel'
+import TillaggBeslutas from './TillaggBeslutas'
 import AddonCoveragePanel from '../AddonCoveragePanel'
 import AddonBillingGroupsPanel from '../AddonBillingGroupsPanel'
 import type { ContractFollowup, UnitFollowup } from '../contractFollowup'
@@ -724,6 +725,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
   return (
     <div>
       <AttBesluta d={d} preselectUnitId={preselectUnitId} />
+      <TillaggBeslutas contract={c} canApprove={d.canApprove} onChanged={d.onChanged} />
       {d.contentLoading ? (
         <p className="flex items-center gap-2 text-sm text-slate-500 py-3">
           <Loader2 className="w-4 h-4 animate-spin" />
