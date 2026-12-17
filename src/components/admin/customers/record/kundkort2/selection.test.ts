@@ -167,16 +167,39 @@ describe('urvalet i URL:en', () => {
   })
 
   it('gamla länkar: avtalskarta blir Översikt på avtalet med gamla kartan', () => {
+    // Tillägg att besluta öppnar beslutsrutan i kundkortet, även med gamla länkar
     expect(readInitialView('?tab=avtalskarta&panel=innehall&todo=addon_decide&contract=c1&unit=e1')).toEqual({
       tab: 'oversikt',
       urval: 'avtal:c1',
-      oldMap: true,
+      oldMap: false,
+      addonDecide: { contractId: 'c1', unitId: 'e1' },
     })
-    expect(readInitialView('?tab=avtalskarta')).toEqual({ tab: 'oversikt', urval: null, oldMap: true })
-    expect(readInitialView('?tab=enheter')).toEqual({ tab: 'installningar', urval: null, oldMap: false })
-    expect(readInitialView('?tab=fakturering&urval=del:p9')).toEqual({ tab: 'fakturering', urval: 'del:p9', oldMap: false })
-    expect(readInitialView('?tab=nagot')).toEqual({ tab: 'oversikt', urval: null, oldMap: false })
-    expect(readInitialView('?tab=anteckningar&urval=kund')).toEqual({ tab: 'anteckningar', urval: 'kund', oldMap: false })
+    expect(readInitialView('?tab=oversikt&todo=addon_decide&contract=c1')).toEqual({
+      tab: 'oversikt',
+      urval: 'avtal:c1',
+      oldMap: false,
+      addonDecide: { contractId: 'c1', unitId: null },
+    })
+    // Kundlistans gamla länk utan avtal: första avtalet med tillägg
+    expect(readInitialView('?tab=avtalskarta&panel=innehall')).toEqual({
+      tab: 'oversikt',
+      urval: null,
+      oldMap: false,
+      addonDecide: { contractId: null, unitId: null },
+    })
+    // Övriga uppgifter går fortfarande till gamla kartan
+    expect(readInitialView('?tab=avtalskarta&panel=innehall&todo=coverage_conflict&contract=c1')).toEqual({
+      tab: 'oversikt',
+      urval: 'avtal:c1',
+      oldMap: true,
+      addonDecide: null,
+    })
+    expect(readInitialView('?tab=avtalskarta&panel=fakturering&contract=c1')).toEqual({ tab: 'oversikt', urval: 'avtal:c1', oldMap: true, addonDecide: null })
+    expect(readInitialView('?tab=avtalskarta')).toEqual({ tab: 'oversikt', urval: null, oldMap: true, addonDecide: null })
+    expect(readInitialView('?tab=enheter')).toEqual({ tab: 'installningar', urval: null, oldMap: false, addonDecide: null })
+    expect(readInitialView('?tab=fakturering&urval=del:p9')).toEqual({ tab: 'fakturering', urval: 'del:p9', oldMap: false, addonDecide: null })
+    expect(readInitialView('?tab=nagot')).toEqual({ tab: 'oversikt', urval: null, oldMap: false, addonDecide: null })
+    expect(readInitialView('?tab=anteckningar&urval=kund')).toEqual({ tab: 'anteckningar', urval: 'kund', oldMap: false, addonDecide: null })
   })
 })
 

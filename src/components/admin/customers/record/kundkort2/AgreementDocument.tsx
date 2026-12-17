@@ -49,7 +49,7 @@ export interface AgreementDocumentProps {
   onSplit?: () => void
   /** Tillägg och utfall (Utrustning-fliken) */
   onOpenAddons: () => void
-  /** Besluta tillägg (befintliga beslutsrutan i avtalskartan) */
+  /** Besluta tillägg (beslutsrutan i kundkortet, AddonDecisionModal) */
   onDecideAddons: () => void
 }
 

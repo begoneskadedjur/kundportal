@@ -53,8 +53,8 @@ import { ContractScopeService, FrameworkAgreementService } from '../../../../ser
 import { PremiumReviewService } from '../../../../services/premiumReviewService'
 import { ContractIndexService } from '../../../../services/contractIndexService'
 import { manualIndexWarnings, type ContractIndexSettings } from '../../../../shared/contractIndexation'
-import { ContractDraftSync, type DraftSyncItem, type DraftSyncResult } from '../../../../services/contractDraftSync'
-import { mergeDraftSyncs, toastWithDraftSync } from './draftSyncFeedback'
+import { ContractDraftSync, type DraftSyncItem } from '../../../../services/contractDraftSync'
+import { toastWithDraftSync } from './draftSyncFeedback'
 import { ContractReviewService, type ContractReviewInfo } from '../../../../services/contractReviewService'
 import { useAuth } from '../../../../contexts/AuthContext'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
@@ -95,7 +95,9 @@ import { PAPER_GEAR_CLASS } from './paperInk'
 import { adhocGroupingOf } from '../../../../services/customerBillingService'
 import { FOLD_THRESHOLD, FoldLink, FoldSummary, foldBodyClass, usePaperFold } from './paperFold'
 import LinkFortnoxInvoiceModal, { type LinkFortnoxTarget } from './LinkFortnoxInvoiceModal'
-import AddonDropPrompt, { type AddonDecisionMode, type AddonDecisionSummary, type AddonDropPromptState, type AddonPromptBrick } from './AddonDropPrompt'
+import AddonDropPrompt, { type AddonDecisionSummary, type AddonDropPromptState } from './AddonDropPrompt'
+import { createAddonDecisionActions } from './addonDecisionActions'
+import { useAddonBricks } from '../../../../hooks/useAddonBricks'
 import { useAddonPending } from '../../../../hooks/useAddonPending'
 import { refreshContractWorkItems } from '../../../../hooks/useContractWorkItems'
 import { parseWorkItemLink, type WorkItemTarget } from '../../../../shared/contractWorkItems'
@@ -1445,95 +1447,15 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     }
   }, [billingPlans, root.id])
 
-  // § 5: aktiva stationer per kundrad, ur utplaceringarna (ute) och planritningarna (inne)
-  const [stationsByCustomer, setStationsByCustomer] = useState<Map<string, { outdoor: number; indoor: number; addon: number }>>(new Map())
-  /** Tilläggsstationer per år/månad utan beslutat läge, per enhet och stationstyp */
-  const [addonBricksByCustomer, setAddonBricksByCustomer] = useState<Map<string, AddonBrick[]>>(new Map())
+  // § 5: aktiva stationer per kundrad, ur utplaceringarna (ute) och planritningarna (inne).
+  // Brickorna (tilläggsstationer per år/månad utan beslutat läge, per enhet och
+  // stationstyp) kommer ur samma läsning, delad med nya kundkortet.
   const [stationsKey, setStationsKey] = useState(0)
+  const familyIdsForStations = useMemo(() => [root.id, ...units.map((u) => u.id)], [root.id, units])
+  // Läs om när enheterna läses om (som förut) eller efter ett beslut
+  const stationsReload = useMemo(() => ({ units, stationsKey }), [units, stationsKey])
+  const { stationsByCustomer, addonBricksByCustomer } = useAddonBricks(familyIdsForStations, stationsReload)
   const [addonPrompt, setAddonPrompt] = useState<{ x: number; y: number; contract: RecordContract; state: AddonDropPromptState } | null>(null)
-  /** Utkastens omräkning per beslut i tilläggsdialogen, visas samlat när dialogen är klar */
-  const addonSyncs = useRef<Array<DraftSyncResult | null | undefined>>([])
-  useEffect(() => {
-    let cancelled = false
-    const ids = [root.id, ...units.map((u) => u.id)]
-    if (ids.length === 0) return
-    ;(async () => {
-      try {
-        const [{ data: outdoor }, { data: indoor }] = await Promise.all([
-          supabase
-            .from('equipment_placements')
-            .select('id, customer_id, is_addon, station_type_id, addon_billing_model, addon_contract_mode, addon_contract_id, station_type:station_types(name)')
-            .in('customer_id', ids)
-            .eq('status', 'active'),
-          supabase
-            .from('indoor_stations')
-            .select('id, is_addon, station_type_id, addon_billing_model, addon_contract_mode, addon_contract_id, station_type:station_types(name), floor_plan:floor_plans!inner(customer_id)')
-            .eq('status', 'active')
-            .in('floor_plan.customer_id', ids),
-        ])
-        if (cancelled) return
-        const map = new Map<string, { outdoor: number; indoor: number; addon: number }>()
-        const bricks = new Map<string, AddonBrick>()
-        type Row = {
-          id: string
-          customer_id: string
-          is_addon: boolean | null
-          station_type_id: string | null
-          addon_billing_model: string | null
-          addon_contract_mode: string | null
-          addon_contract_id: string | null
-          station_type: { name: string } | { name: string }[] | null
-        }
-        const typeName = (st: Row['station_type']): string => {
-          const s = Array.isArray(st) ? st[0] : st
-          return s?.name ?? 'Station'
-        }
-        const bump = (r: Row, kind: 'outdoor' | 'indoor') => {
-          const cur = map.get(r.customer_id) ?? { outdoor: 0, indoor: 0, addon: 0 }
-          cur[kind] += 1
-          if (r.is_addon) cur.addon += 1
-          map.set(r.customer_id, cur)
-          // Bricka: per år/månad utan beslut. Ett läge utan avtal (satt via
-          // SQL eller äldre flöde) är också obeslutat: synken till § 6
-          // räknar bara stationer med avtal, så de fakturerades aldrig.
-          if (
-            r.is_addon &&
-            (r.addon_billing_model === 'per_year' || r.addon_billing_model === 'per_month') &&
-            (!r.addon_contract_mode || !r.addon_contract_id)
-          ) {
-            const key = `${r.customer_id}|${r.station_type_id ?? ''}|${r.addon_billing_model}`
-            const b = bricks.get(key) ?? {
-              unitId: r.customer_id,
-              stationTypeId: r.station_type_id,
-              stationTypeName: typeName(r.station_type),
-              model: r.addon_billing_model,
-              count: 0,
-              outdoorIds: [],
-              indoorIds: [],
-            }
-            b.count += 1
-            if (kind === 'outdoor') b.outdoorIds.push(r.id)
-            else b.indoorIds.push(r.id)
-            bricks.set(key, b)
-          }
-        }
-        for (const r of (outdoor ?? []) as unknown as Row[]) bump(r, 'outdoor')
-        for (const r of (indoor ?? []) as unknown as Array<Omit<Row, 'customer_id'> & { floor_plan: { customer_id: string } | { customer_id: string }[] | null }>) {
-          const fp = Array.isArray(r.floor_plan) ? r.floor_plan[0] : r.floor_plan
-          if (fp?.customer_id) bump({ ...r, customer_id: fp.customer_id }, 'indoor')
-        }
-        const byCustomer = new Map<string, AddonBrick[]>()
-        for (const b of bricks.values()) byCustomer.set(b.unitId, [...(byCustomer.get(b.unitId) ?? []), b])
-        setStationsByCustomer(map)
-        setAddonBricksByCustomer(byCustomer)
-      } catch (err) {
-        console.error('Kunde inte räkna stationer för avtalskartan:', err)
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [root.id, units, stationsKey])
 
   /** Brickor för de enheter avtalet täcker */
   const bricksFor = useCallback(
@@ -1597,87 +1519,27 @@ export default function ContractMapSection({ data, onChanged }: Props) {
     })
   }
 
-  /** Ett beslut per bricka: lägg till i avtalet (premien) eller tillägg utöver avtalet. Kastar vid fel. */
-  const confirmAddonBrick = async (
-    item: AddonPromptBrick,
-    input: { effectiveFrom: string; unitPriceAnnual: number; mode: AddonDecisionMode; billingGroupId: string | null }
-  ) => {
-    if (!addonPrompt) return
-    const { contract } = addonPrompt
-    const b = item.brick
-    if (input.mode === 'included') {
-      const r = await ContractScopeService.addAddonStationsToPremium(contract.id, {
-        unitId: b.unitId,
-        unitName: item.unitName,
-        stationTypeId: b.stationTypeId,
-        stationTypeName: b.stationTypeName,
-        model: b.model,
-        count: b.count,
-        outdoorIds: b.outdoorIds,
-        indoorIds: b.indoorIds,
-        unitPriceAnnual: input.unitPriceAnnual,
-        effectiveFrom: input.effectiveFrom,
-      })
-      addonSyncs.current.push(r.draftSync)
-    } else {
-      await ContractScopeService.addAddonStationsSeparate(contract.id, {
-        unitId: b.unitId,
-        unitName: item.unitName,
-        stationTypeName: b.stationTypeName,
-        model: b.model,
-        count: b.count,
-        outdoorIds: b.outdoorIds,
-        indoorIds: b.indoorIds,
-        unitPriceAnnual: input.unitPriceAnnual,
-        // Faktureringsgrupp vald: stationerna till gruppen före § 6-synken och pro rata
-        billingGroupId: input.billingGroupId,
-      })
-    }
-    setDecidedByContract((prev) => ({
-      ...prev,
-      [contract.id]: {
-        count: (prev[contract.id]?.count ?? 0) + b.count,
-        kr: (prev[contract.id]?.kr ?? 0) + input.unitPriceAnnual * b.count,
-      },
-    }))
-  }
-
-  /** Arbetstiden för att hantera tilläggen, per enhet, efter stationsbesluten. Kastar vid fel. */
-  const confirmAddonLabour = async (
-    unit: { unitId: string; unitName: string },
-    input: { hours: number; mode: AddonDecisionMode; effectiveFrom: string }
-  ) => {
-    if (!addonPrompt) return
-    const r = await ContractScopeService.decideAddonLabour(addonPrompt.contract.id, {
-      unitId: unit.unitId,
-      unitName: unit.unitName,
-      hours: input.hours,
-      mode: input.mode,
-      effectiveFrom: input.effectiveFrom,
-    })
-    addonSyncs.current.push(r.draftSync)
-  }
+  // Besluten i dialogen: samma kod som nya kundkortets modal (addonDecisionActions).
+  // En uppsättning per öppnad dialog; klarraden räknar beslutade stationer.
+  const addonActions = useMemo(() => {
+    if (!addonPrompt) return null
+    const contractId = addonPrompt.contract.id
+    return createAddonDecisionActions(
+      { id: contractId, name: contractDisplayName(addonPrompt.contract) },
+      {
+        onBrickDecided: (count, kr) =>
+          setDecidedByContract((prev) => ({
+            ...prev,
+            [contractId]: { count: (prev[contractId]?.count ?? 0) + count, kr: (prev[contractId]?.kr ?? 0) + kr },
+          })),
+      }
+    )
+  }, [addonPrompt])
 
   /** Allt i beslutsdialogen klart: en toast, en omladdning */
   const addonPromptDone = async (summary: AddonDecisionSummary) => {
-    if (!addonPrompt) return
-    const { contract } = addonPrompt
-    const name = contractDisplayName(contract)
-    // Omräkningarna från besluten i dialogen (tillägg i premien, arbetstid som ingår)
-    const sync = mergeDraftSyncs(addonSyncs.current)
-    addonSyncs.current = []
-    if (summary.mode === 'included') {
-      toastWithDraftSync(`${summary.stations} st tilläggsstationer tillagda i ${name}: årspremien höjs med ${formatKr(summary.annualKr)} per år.`, sync)
-    } else {
-      const faktura = summary.gapInvoices
-        ? ` Faktura ${summary.gapInvoices.invoiceNumbers.join(', ')} är skapad, ${formatKr(summary.gapInvoices.subtotal)} exkl. moms, och väntar på attest.`
-        : summary.openCaseNumbers?.length
-          ? ` Beloppet fram till avtalsåret läggs på ärende ${summary.openCaseNumbers.join(', ')}.`
-          : summary.gapError
-            ? ` Fakturan kunde inte skapas direkt (${summary.gapError}), nattens planering skapar den.`
-            : ''
-      toastWithDraftSync(`${summary.stations} st tilläggsstationer ligger nu som tillägg utöver ${name}, ${formatKr(summary.annualKr)} per år.${faktura}`, sync)
-    }
+    if (!addonPrompt || !addonActions) return
+    addonActions.finish(summary)
     setBusy(true)
     try {
       setStationsKey((k) => k + 1)
@@ -3648,12 +3510,12 @@ export default function ContractMapSection({ data, onChanged }: Props) {
       )}
 
       {/* Datum-popover */}
-      {addonPrompt && (
+      {addonPrompt && addonActions && (
         <AddonDropPrompt
           prompt={addonPrompt.state}
           onClose={() => setAddonPrompt(null)}
-          onConfirmBrick={confirmAddonBrick}
-          onConfirmLabour={confirmAddonLabour}
+          onConfirmBrick={addonActions.confirmBrick}
+          onConfirmLabour={addonActions.confirmLabour}
           onAllDone={addonPromptDone}
         />
       )}

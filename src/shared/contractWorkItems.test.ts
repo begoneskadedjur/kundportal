@@ -35,9 +35,15 @@ const item = (over: Partial<ContractWorkItem>): ContractWorkItem => ({
 })
 
 describe('buildWorkItemLink', () => {
-  it('bygger länken till kartan med uppgift, avtal och enhet', () => {
+  it('tillägg att besluta öppnar beslutsrutan i nya kundkortet', () => {
     expect(buildWorkItemLink('/koordinator', 'addon_decide', { rootId: 'r1', contractId: 'c1', unitId: 'u1' })).toBe(
-      '/koordinator/befintliga-kunder/r1?tab=avtalskarta&panel=innehall&todo=addon_decide&contract=c1&unit=u1'
+      '/koordinator/befintliga-kunder/r1?tab=oversikt&todo=addon_decide&contract=c1&unit=u1'
+    )
+  })
+
+  it('övriga uppgifter går till kartan med uppgift, avtal och enhet', () => {
+    expect(buildWorkItemLink('/koordinator', 'coverage_conflict', { rootId: 'r1', contractId: 'c1', unitId: 'u1' })).toBe(
+      '/koordinator/befintliga-kunder/r1?tab=avtalskarta&panel=innehall&todo=coverage_conflict&contract=c1&unit=u1'
     )
   })
 

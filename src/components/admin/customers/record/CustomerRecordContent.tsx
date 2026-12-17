@@ -8,9 +8,12 @@
 // avtal, delar, enheter, avrop) och flikar överst som alla filtreras på
 // urvalet i trädet. ?tab= och ?urval= ligger i URL:en. Gamla länkar med
 // ?tab=avtalskarta öppnar Översikt på avtalet med gamla avtalskartan, som
-// själv läser ?panel=, ?todo=, ?contract= och ?unit=.
+// själv läser ?panel=, ?todo=, ?contract= och ?unit=. Undantag: Tillägg att
+// besluta (?todo=addon_decide) öppnar beslutsrutan här i kundkortet
+// (AddonDecisionModal) och gamla kartan monteras inte.
 
 import { useCallback, useEffect, useMemo, useState } from 'react'
+import toast from 'react-hot-toast'
 import { Archive } from 'lucide-react'
 import {
   contractDisplayName,
@@ -51,7 +54,10 @@ import PaymentBlockSection, { PaymentBlockStrip } from './PaymentBlockSection'
 import { EmptyContractsIllustration } from './ContractGlyphs'
 import { contractState, isTerminatedButRunning, todayKey } from '../../../../utils/contractLifecycle'
 import { AngraUppsagningModal, SagUppAvtaletModal, angraUppsagningen, sagUppAvtalet } from './AvtalUppsagning'
-import { useContractWorkItems } from '../../../../hooks/useContractWorkItems'
+import { refreshContractWorkItems, useContractWorkItems } from '../../../../hooks/useContractWorkItems'
+import { addonUnitIdsForContract, bricksForUnits, useAddonBricks } from '../../../../hooks/useAddonBricks'
+import AddonDecisionModal from './AddonDecisionModal'
+import type { AddonDecisionPrompt } from './AddonDecisionCore'
 import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements'
 import { Icon } from '../../../icons/Icon'
 import type { SettingsGroup } from './contractCompleteness'
@@ -144,6 +150,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const [openCase, setOpenCase] = useState<RecordCase | null>(null)
   // Betalningsspärren (3.128.0): räknare som läser om raden och sektionen efter en åtgärd
   const [paymentBlockVersion, setPaymentBlockVersion] = useState(0)
+  /** Besluta tillägg: beslutet som ska öppnas (länken eller knappen), och rutan som är öppen */
+  // afterLoad: rutan öppnas först när brickorna lästs om efter begäran (färska stationer)
+  const [pendingDecide, setPendingDecide] = useState<{ contractId: string | null; unitId: string | null; afterLoad: number } | null>(
+    () => (onDataChanged && initialView.addonDecide ? { ...initialView.addonDecide, afterLoad: 0 } : null)
+  )
+  const [addonDecision, setAddonDecision] = useState<AddonDecisionPrompt | null>(null)
+  const [bricksKey, setBricksKey] = useState(0)
 
   const derived = useMemo(() => {
     const { customer, root, units, contracts, billingItems, additions, premiumEvents, contractSites, caseCounts } = data
@@ -300,6 +313,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const contractLines = useContractLines(treeContractIds, reloadKey)
   const addonData = useAddonData(familyIds, treeContractIds, full && activeTab === 'utrustning', reloadKey)
   const frameworks = useFrameworkAgreements(full ? root.id : null, liveContracts.map((c) => c.framework_id ?? null))
+  // Tilläggsstationer att besluta (samma läsning som gamla avtalskartan)
+  const { addonBricksByCustomer, loadCount: bricksLoadCount } = useAddonBricks(familyIds, bricksKey, full && !!onDataChanged)
   const allWorkItems = useContractWorkItems()
   const workItems = useMemo(() => allWorkItems.filter((w) => w.root_customer_id === root.id), [allWorkItems, root.id])
   const pendingAddonUnits = useMemo(
@@ -329,6 +344,44 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       }),
     [root, units, liveContracts, data.contractSites, partsByContract, stationInfo, data.schedules, pendingAddonUnits]
   )
+  // Besluta tillägg: när brickorna är lästa väljs avtalet (länkens, annars
+  // det första med tillägg på enheten eller över huvud taget) och rutan
+  // öppnas med brickorna för enheten, eller hela avtalets när enhet saknas.
+  // Rutans innehåll fryses när den öppnas, så omläsningen efter beslutet
+  // inte stänger kvittot.
+  useEffect(() => {
+    if (!pendingDecide || bricksLoadCount <= pendingDecide.afterLoad) return
+    const want = pendingDecide
+    setPendingDecide(null)
+    const today = todayKey()
+    const unitIdList = units.map((u) => u.id)
+    const candidates = liveContracts.filter((c) => !c.fromCustomerRow && !isImportedContract(c))
+    const bricksOf = (c: RecordContract) =>
+      bricksForUnits(addonBricksByCustomer, addonUnitIdsForContract(c, root.id, unitIdList, data.contractSites, today))
+    const contract =
+      (want.contractId ? candidates.find((c) => c.id === want.contractId) : undefined) ??
+      (want.unitId ? candidates.find((c) => bricksOf(c).some((b) => b.unitId === want.unitId)) : undefined) ??
+      candidates.find((c) => bricksOf(c).length > 0)
+    const all = contract ? bricksOf(contract) : []
+    const forUnit = want.unitId ? all.filter((b) => b.unitId === want.unitId) : []
+    const bricks = forUnit.length > 0 ? forUnit : all
+    if (!contract || bricks.length === 0) {
+      toast('Det finns inga tilläggsstationer att besluta just nu.')
+      return
+    }
+    const nameOf = (id: string) => {
+      const c = id === root.id ? root : units.find((u) => u.id === id)
+      return c ? customerRowName(c) : 'enhet'
+    }
+    setAddonDecision({
+      contractId: contract.id,
+      contractLabel: contractDisplayName(contract),
+      bricks: bricks.map((brick) => ({ brick, unitName: nameOf(brick.unitId) })),
+      zone: 'equipment',
+      annualInForce: contract.annual_value != null ? Number(contract.annual_value) : null,
+    })
+  }, [pendingDecide, bricksLoadCount, addonBricksByCustomer, liveContracts, root, units, data.contractSites])
+
   const selection = useMemo(() => parseSelection(rawUrval, model), [rawUrval, model])
   const scope = useMemo(() => resolveScope(selection, model), [selection, model])
 
@@ -501,9 +554,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     window.scrollTo({ top: 0, behavior: 'smooth' })
   }
   const openSettingsGroup = (contractId: string, group: SettingsGroup) => openOldMap({ panel: group, contract: contractId })
-  /** Besluta tillägg: samma väg som arbetslistans punkt (gamla avtalskartan öppnar beslutsrutan) */
-  const decideAddons = (contractId: string | null, unitId: string | null) =>
-    openOldMap({ panel: 'innehall', todo: 'addon_decide', contract: contractId, unit: unitId })
+  /** Besluta tillägg: beslutsrutan här i kundkortet (gamla avtalskartan monteras inte) */
+  const decideAddons = (contractId: string | null, unitId: string | null) => {
+    if (!onDataChanged) return
+    setShowOldMap(false)
+    setPendingDecide({ contractId, unitId, afterLoad: bricksLoadCount })
+    setBricksKey((k) => k + 1)
+  }
   const openAddons = () => {
     setShowOldMap(false)
     setActiveTab('utrustning')
@@ -519,6 +576,10 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const openTodo = (t: TodoItem) => {
     const w = t.workItem
+    if (w?.kind === 'addon_decide') {
+      decideAddons(w.contract_id, w.unit_id)
+      return
+    }
     if (w) {
       openOldMap({
         panel: w.kind === 'anchor_verify' ? 'fakturering' : 'innehall',
@@ -1175,6 +1236,18 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       </div>
 
       {openCase && <CaseDetailPanel caseRow={openCase} onClose={() => setOpenCase(null)} />}
+      {addonDecision && (
+        <AddonDecisionModal
+          key={addonDecision.contractId}
+          prompt={addonDecision}
+          onClose={() => setAddonDecision(null)}
+          onDecided={async () => {
+            setBricksKey((k) => k + 1)
+            refreshContractWorkItems()
+            await handleChanged()
+          }}
+        />
+      )}
       {uppsagningRuta}
       {angraFranTidslinje && (
         <AngraUppsagningModal

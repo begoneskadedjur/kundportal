@@ -950,7 +950,8 @@ export default function Customers() {
                         onOpenAddons={() => {
                           const a = addonFor(org)
                           if (a) {
-                            navigate(`${basePath}/${a.root_customer_id}?tab=avtalskarta&panel=innehall`)
+                            // Besluta tillägg i nya kundkortet (första avtalet med tillägg)
+                            navigate(buildWorkItemLink(basePath.replace(/\/befintliga-kunder$/, ''), 'addon_decide', { rootId: a.root_customer_id }))
                             return
                           }
                           const w = sortWorkItems(workFor(org))[0]

@@ -6,7 +6,11 @@
 
 import { useCallback, useEffect, useState } from 'react'
 import { supabase } from '../lib/supabase'
-import { VISIBLE_CONTRACT_STATUSES } from '../utils/contractLifecycle'
+import {
+  VISIBLE_CONTRACT_STATUSES,
+  isEndedContract as isEndedContractAt,
+  todayKey as localTodayKey,
+} from '../utils/contractLifecycle'
 import { rollingEndDate } from '../shared/contractPlanner'
 import type { Contract, Customer } from '../types/database'
 
@@ -730,7 +734,7 @@ export function useCustomerRecord(customerId: string | undefined) {
     // för varje familjerad med premie/avtalsdatum som saknar riktigt avtal, så
     // sidan visar enheter, avtal och årspremier tills riktiga rader backfyllts.
     const familyRows = [root, ...units]
-    const coveredCustomerIds = new Set(contracts.map((c) => c.customer_id))
+    const coveredCustomerIds = coveredByContracts(contracts, contractSites, familyRows.map((r) => r.id))
     for (const row of familyRows) {
       if (coveredCustomerIds.has(row.id)) continue
       const annual = Number(row.annual_value ?? 0)
@@ -1013,6 +1017,34 @@ export function useCustomerRecord(customerId: string | undefined) {
 // ---------------------------------------------------------------------------
 // Delade hjälpare för record-vyn
 // ---------------------------------------------------------------------------
+
+/**
+ * Kundrader som redan har ett riktigt avtal: raden äger en contracts-rad,
+ * ligger i ett levande avtals aktiva omfattning (contract_sites utan
+ * active_to eller med active_to i dag eller senare) eller täcks av ett
+ * levande avtal med covers_all_sites. Sådana rader får inget syntetiskt
+ * kundradsavtal, annars syns enheten två gånger i trädet och sidhuvudet.
+ */
+export function coveredByContracts(
+  contracts: RecordContract[],
+  contractSites: Pick<RecordContractSite, 'contract_id' | 'customer_id' | 'active_to'>[],
+  familyIds: string[],
+  today: string = localTodayKey()
+): Set<string> {
+  const covered = new Set<string>()
+  for (const c of contracts) if (c.customer_id) covered.add(c.customer_id)
+  const live = contracts.filter(
+    (c) => (c.status as string) !== 'trashed' && !isImportedContract(c) && !isEndedContractAt(c, today)
+  )
+  const liveIds = new Set(live.map((c) => c.id))
+  if (live.some((c) => c.covers_all_sites)) for (const id of familyIds) covered.add(id)
+  for (const cs of contractSites) {
+    if (!liveIds.has(cs.contract_id)) continue
+    if (cs.active_to && cs.active_to < today) continue
+    covered.add(cs.customer_id)
+  }
+  return covered
+}
 
 export function isImportedContract(c: RecordContract): boolean {
   return c.template_id === 'imported' || (c.oneflow_contract_id ?? '').startsWith('imported-')

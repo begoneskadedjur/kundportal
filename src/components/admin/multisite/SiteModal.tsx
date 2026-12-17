@@ -285,7 +285,7 @@ export default function SiteModal({
         // Huvudkontorets uppgifter behövs bara när enheten skapas.
         const { data: parentOrg, error: parentError } = await supabase
           .from('customers')
-          .select('organization_id, contract_type, contract_start_date, contract_end_date')
+          .select('organization_id, contract_type')
           .eq('id', parentCustomerId)
           .single()
 
@@ -293,8 +293,10 @@ export default function SiteModal({
           throw new Error('Kunde inte hämta organisationsinformation')
         }
 
-        // Startvärden för en ny enhet. Huvudkontoret är en rimlig gissning vid
-        // skapandet — därefter äger enheten sina egna värden.
+        // Startvärden för en ny enhet. Avtalsdatumen kopieras INTE från
+        // huvudkontoret: avtalet bor i contracts och enheten kommer in via
+        // § 1 Omfattning. Kopierade datum gav enheten ett eget låtsasavtal
+        // (kundradsavtal) i kundkortet bredvid det riktiga.
         const insertData = {
           ...formValues,
           organization_id: parentOrg.organization_id,
@@ -302,8 +304,6 @@ export default function SiteModal({
           is_multisite: true,
           site_type: 'enhet',
           contract_type: parentOrg.contract_type,
-          contract_start_date: parentOrg.contract_start_date || null,
-          contract_end_date: parentOrg.contract_end_date || null,
           contract_status: 'signed',
           is_active: true,
           source_type: 'oneflow' as const,

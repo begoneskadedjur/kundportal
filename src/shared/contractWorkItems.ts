@@ -91,14 +91,21 @@ export interface WorkItemLinkIds {
 }
 
 /**
- * Direktlänk till kartan på rätt ställe:
- * ?tab=avtalskarta&panel=innehall&todo=<kind>&contract=<id>&unit=<id>
+ * Direktlänk till kundkortet på rätt ställe.
+ * Tillägg att besluta öppnar beslutsrutan i nya kundkortet:
+ *   ?tab=oversikt&todo=addon_decide&contract=<id>&unit=<id>
+ * Övriga uppgifter går tills vidare till gamla avtalskartan:
+ *   ?tab=avtalskarta&panel=innehall&todo=<kind>&contract=<id>&unit=<id>
  * base = '/admin' eller '/koordinator'.
  */
 export function buildWorkItemLink(base: string, kind: WorkItemKind | null, ids: WorkItemLinkIds): string {
   const q = new URLSearchParams()
-  q.set('tab', 'avtalskarta')
-  q.set('panel', kind === 'anchor_verify' ? 'fakturering' : 'innehall')
+  if (kind === 'addon_decide') {
+    q.set('tab', 'oversikt')
+  } else {
+    q.set('tab', 'avtalskarta')
+    q.set('panel', kind === 'anchor_verify' ? 'fakturering' : 'innehall')
+  }
   if (kind) q.set('todo', kind)
   if (ids.contractId) q.set('contract', ids.contractId)
   if (ids.unitId) q.set('unit', ids.unitId)

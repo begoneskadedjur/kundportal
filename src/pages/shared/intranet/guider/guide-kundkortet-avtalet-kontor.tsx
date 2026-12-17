@@ -7,7 +7,9 @@
 // länken Gamla avtalskartan), ScopeOverview (enhetskortet med källa per fält), SettingsTab
 // (Inställningar för enheten, Ett tomt fält ärvs i ordningen enhet, del, avtal, kund), AttGora och
 // Anteckningar (3.148.0, egen flik sedan 2026-12-09: Ny anteckning, Viktigt, Uppföljning, Övrigt;
-// i Översikt en kompakt ruta med de viktiga och länken Visa alla).
+// i Översikt en kompakt ruta med de viktiga och länken Visa alla). Från 3.158.0 öppnar Besluta tillägg
+// i § 3 och raden Tillägg att besluta under Att göra beslutsrutan i kundkortet (AddonDecisionModal),
+// inte gamla avtalskartan.
 // Kund, enheter, belopp och namn är påhittade.
 
 import { useState, type ReactNode } from 'react'
@@ -93,7 +95,7 @@ function Avtalet({ tryck, markera, nr }: { tryck: (id: string) => void; markera?
           <FRad e="2 tilläggsstationer" v="faktureras per år" n="7 200 kr/år" />
           <div className="flex items-center justify-between pt-1">
             <Punkt farg="bg-amber-500" text="2 tilläggsstationer att besluta" />
-            <span className="text-[11.5px] text-[#20c58f]">Besluta tillägg</span>
+            <button type="button" onClick={() => tryck('besluta')} className="text-[11.5px] text-[#20c58f]">Besluta tillägg</button>
           </div>
         </Para>
         <Para nr={4} rubrik="Fakturering">
@@ -393,7 +395,7 @@ function Ovning() {
   const tryck = (id: string) => {
     if (klar) return
     if (id === 'gamla') return miss('Gamla avtalskartan behövs inte här. Enhetens inställningar står i kundkortet: välj enheten i trädet.')
-    if (id === 'attgora') return miss('Att göra visar det som ska göras. Välj Exempel AB Lager i trädet till vänster.')
+    if (id === 'attgora' || id === 'besluta') return miss('Att göra visar det som ska göras, och Besluta tillägg öppnar beslutsrutan här i kundkortet. Uppdraget gäller referensen: välj Exempel AB Lager i trädet till vänster.')
     if (id === 'anteckningar' || id === 'ny-anteckning') return miss('Anteckningar är det kontoret skrivit om kunden. Referensen står i enhetens inställningar: välj Exempel AB Lager i trädet.')
     let n = l
     if (id.startsWith('trad:')) {

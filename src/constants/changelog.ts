@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.158.0',
+    date: '2026-12-17',
+    title: 'Besluta tillägg direkt i kundkortet',
+    items: [
+      { kind: 'nyhet', text: 'Besluta tillägg öppnas som en ruta mitt i kundkortet. Gamla avtalskartan öppnas inte längre och lägger sig inte över trädet.' },
+      { kind: 'nyhet', text: 'När du har godkänt visar rutan vad som faktureras från utsättningsdagen, vad det blir per år och fakturans nummer. Tryck Öppna utkastet för att se fakturan.' },
+      { kind: 'andring', text: 'Notisen om tilläggsstationer, raden Tillägg att besluta under Att göra, Besluta tillägg i avtalet och Kräver åtgärd i kundlistan öppnar alla samma ruta i kundkortet.' },
+      { kind: 'buggfix', text: 'En enhet som redan ingår i ett avtal visas inte längre en gång till som ett eget avtal i kundkortet. Nya enheter får inte längre huvudkontorets avtalsdatum.' },
+    ],
+  },
+  {
     version: '3.157.0',
     date: '2026-12-17',
     title: 'Rapporter till flera mottagare',

@@ -494,24 +494,43 @@ export interface InitialView {
   urval: string | null
   /** Öppna gamla avtalskartan direkt (gamla länkar med ?tab=avtalskarta) */
   oldMap: boolean
+  /**
+   * Öppna Besluta tillägg i kundkortet (arbetslistans, notisens och
+   * kundlistans länkar). contractId/unitId null = första avtalet med tillägg.
+   */
+  addonDecide: { contractId: string | null; unitId: string | null } | null
 }
 
 /**
- * Läser ?tab= och ?urval=. Gamla flikar: avtalskarta blir Översikt på avtalet
- * med gamla avtalskartan öppen (panelen och arbetslistan läser själva ?panel=,
- * ?todo=, ?contract= och ?unit=), avtal blir Översikt, enheter Inställningar
- * och atkomst Åtkomst.
+ * Läser ?tab= och ?urval=. Tillägg att besluta (?todo=addon_decide, även i
+ * gamla länkar med ?tab=avtalskarta, och kundlistans gamla
+ * ?tab=avtalskarta&panel=innehall) blir Översikt med beslutsrutan öppen.
+ * Övriga gamla flikar: avtalskarta blir Översikt på avtalet med gamla
+ * avtalskartan öppen (panelen och arbetslistan läser själva ?panel=, ?todo=,
+ * ?contract= och ?unit=), avtal blir Översikt, enheter Inställningar och
+ * atkomst Åtkomst.
  */
 export function readInitialView(search: string): InitialView {
   const q = new URLSearchParams(search)
   const tab = q.get('tab')
   const urval = q.get('urval')
-  if (tab === 'avtalskarta') {
-    const contract = q.get('contract')
-    return { tab: 'oversikt', urval: urval ?? (contract ? `avtal:${contract}` : null), oldMap: true }
+  const todo = q.get('todo')
+  const contract = q.get('contract')
+  const addonLink =
+    todo === 'addon_decide' || (tab === 'avtalskarta' && q.get('panel') === 'innehall' && !todo && !contract && !q.get('unit'))
+  if (addonLink) {
+    return {
+      tab: 'oversikt',
+      urval: urval ?? (contract ? `avtal:${contract}` : null),
+      oldMap: false,
+      addonDecide: { contractId: contract || null, unitId: q.get('unit') || null },
+    }
   }
-  if (tab === 'avtal') return { tab: 'oversikt', urval, oldMap: false }
-  if (tab === 'enheter') return { tab: 'installningar', urval, oldMap: false }
+  if (tab === 'avtalskarta') {
+    return { tab: 'oversikt', urval: urval ?? (contract ? `avtal:${contract}` : null), oldMap: true, addonDecide: null }
+  }
+  if (tab === 'avtal') return { tab: 'oversikt', urval, oldMap: false, addonDecide: null }
+  if (tab === 'enheter') return { tab: 'installningar', urval, oldMap: false, addonDecide: null }
   const known = RECORD_TABS.some((t) => t.id === tab)
-  return { tab: known ? (tab as RecordTab) : 'oversikt', urval, oldMap: false }
+  return { tab: known ? (tab as RecordTab) : 'oversikt', urval, oldMap: false, addonDecide: null }
 }
