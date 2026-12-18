@@ -21,13 +21,33 @@ const FORTNOX_API = 'https://api.fortnox.se/3'
 
 // Premiesteg: index = nytt indexsteg från periodstart, rattaIndex = befintligt indexsteg får
 // Fortnox belopp, andring = prisändring från datumet (månadsavtal: månadsbelopp x 12).
+// Körda 2026-12-18 (omgång 1): INV-202610-13136 ← 1261 (index), INV-202610-0040 ← 1263 (rattaIndex),
+// INV-202610-13171 ← 1280 (andring 2026-10-04, 1 063 kr/mån).
+// Omgång 2 (2026-12-18, beslut Christian):
+//   INV-202611-0054 indexeras 3 % till 17 924. INV-202610-0001: premien är det fakturerade beloppet.
+//   INV-202612-0033: kunden har sagt upp avtalet, 1295 krediterad helt med 1317, ersatt av 1318 för
+//   2026-12-15 t.o.m. 2027-05-14. Kredit = noteringen på den krediterade fakturan (portalens sätt).
+// periodSlut: fakturans period slutar tidigare än utkastets. kreditNot: notering på en
+// redan makulerad faktura (fakturanummer → text).
 const KOPPLINGAR = [
-  { inv: 'INV-202610-13136', fortnox: '1261', premie: { typ: 'index' } },
-  { inv: 'INV-202610-0040', fortnox: '1263', premie: { typ: 'rattaIndex' } },
   {
-    inv: 'INV-202610-13171',
-    fortnox: '1280',
-    premie: { typ: 'andring', fran: '2026-10-04', manadsvis: true, text: 'Prisändring enligt Fortnox avtalsfaktura 1129 och 1280: 1 063 kr per månad från oktober 2026' },
+    inv: 'INV-202611-0054',
+    fortnox: '1124',
+    premie: { typ: 'index', procent: 3, text: 'Indexerat 3 % enligt Fortnox 1124 (17 402 → 17 924 kr/år)' },
+  },
+  {
+    inv: 'INV-202610-0001',
+    fortnox: '1107',
+    premie: { typ: 'andring', fran: '2026-11-14', text: 'Årspremien är det fakturerade beloppet enligt Fortnox 1107 (beslut Christian 2026-12-18). Tätningsarbetet ingick i första årets 9 090 kr' },
+  },
+  {
+    inv: 'INV-202612-0033',
+    fortnox: '1318',
+    periodSlut: '2027-05-14',
+    premie: null,
+    kreditNot: {
+      'INV-202609-0358': 'Krediterad i sin helhet i Fortnox med kreditfaktura 1317 (2026-12-09) och ersatt av Fortnox 1318 (INV-202612-0033) för 2026-12-15 t.o.m. 2027-05-14. Kunden har sagt upp avtalet.',
+    },
   },
 ]
 
@@ -108,6 +128,7 @@ for (const k of KOPPLINGAR) {
       discount_percent: tal(fr.Discount),
     }
 
+    if (k.periodSlut && k.periodSlut >= inv.billing_period_end) throw new Error('periodSlut ska vara före utkastets periodslut')
     const status = beslut.status ?? 'draft'
     const fakturadag = kl12(fx.InvoiceDate)
     const uppdatering = {
@@ -125,6 +146,7 @@ for (const k of KOPPLINGAR) {
       paid_at: status === 'paid' ? beslut.timestamp ?? kl12(fx.FinalPayDate) : null,
       overdue_at: status === 'overdue' ? beslut.timestamp : null,
       ...sync.fortnoxMirrorFields(beslut),
+      ...(k.periodSlut ? { billing_period_end: k.periodSlut } : {}),
       notes: [
         inv.notes,
         `Skickad manuellt från Fortnox ${fx.DocumentNumber} ${fx.InvoiceDate} och kopplad ${idag} (${kr(inv.subtotal)} kr i utkastet, ${kr(netto)} kr i Fortnox).`,
@@ -140,10 +162,12 @@ for (const k of KOPPLINGAR) {
     const { data: avtal } = await sb.from('contracts').select('id, billing_frequency, annual_value').eq('id', inv.contract_id).single()
     const { data: trappaFore } = await sb.from('contract_premium_events').select('*').eq('contract_id', inv.contract_id).order('effective_from')
     const gammal = tal(avtal.annual_value)
-    if (k.premie.typ === 'index') {
+    if (!k.premie) {
+      // Ingen ändring av premien
+    } else if (k.premie.typ === 'index') {
       if (avtal.billing_frequency !== 'annual') throw new Error('Indexsteg bara på årsavtal')
       const ny = Math.round(netto)
-      steg = { slag: 'nytt', rad: { contract_id: avtal.id, effective_from: inv.billing_period_start, annual_value: ny, event_type: 'indexation', source: 'index', percent: ore((ny / gammal - 1) * 100), note: `Indexerat belopp enligt Fortnox ${fx.DocumentNumber}` } }
+      steg = { slag: 'nytt', rad: { contract_id: avtal.id, effective_from: inv.billing_period_start, annual_value: ny, event_type: 'indexation', source: 'index', percent: k.premie.procent ?? ore((ny / gammal - 1) * 100), note: k.premie.text ?? `Indexerat belopp enligt Fortnox ${fx.DocumentNumber}` } }
     } else if (k.premie.typ === 'rattaIndex') {
       const befintligt = (trappaFore ?? []).find((s) => s.event_type === 'indexation' && s.effective_from === inv.billing_period_start)
       if (!befintligt) throw new Error('Inget indexsteg att rätta')
@@ -156,6 +180,17 @@ for (const k of KOPPLINGAR) {
     }
     if (steg?.slag === 'nytt') console.log(`  Premietrappan: nytt ${steg.rad.event_type}-steg från ${steg.rad.effective_from}: ${kr(gammal)} → ${kr(steg.rad.annual_value)} kr/år (${kr(steg.rad.percent)} %)`)
     if (steg?.slag === 'ratta') console.log(`  Premietrappan: indexsteget ${inv.billing_period_start} ${kr(steg.fran)} → ${kr(steg.rad.annual_value)} kr/år (${kr(steg.rad.percent)} %)`)
+
+    if (k.periodSlut) console.log(`  Period: ${inv.billing_period_start} t.o.m. ${inv.billing_period_end} → t.o.m. ${k.periodSlut}`)
+    for (const [nr, text] of Object.entries(k.kreditNot ?? {})) {
+      const { data: kr0 } = await sb.from('invoices').select('id, status, notes, fortnox_document_number').eq('invoice_number', nr).single()
+      if (!kr0 || kr0.status !== 'cancelled') throw new Error(`${nr} är inte makulerad i portalen`)
+      console.log(`  ${nr} (Fortnox ${kr0.fortnox_document_number}, makulerad): notering "${text}"`)
+      if (KOR && !(kr0.notes ?? '').includes(text)) {
+        const { error: nErr } = await sb.from('invoices').update({ notes: [kr0.notes, text].filter(Boolean).join(' · ') }).eq('id', kr0.id)
+        if (nErr) throw new Error(`Noteringen på ${nr}: ${nErr.message}`)
+      }
+    }
 
     if (!KOR) {
       // Utkasten som skulle räknas om (trappan i minnet går inte att visa här; körs skarpt efter steget)
