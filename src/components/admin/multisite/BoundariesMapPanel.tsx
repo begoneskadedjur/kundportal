@@ -169,42 +169,83 @@ export default function BoundariesMapPanel({
     regions.forEach(r => {
       const poly = drawnPolygonsRef.current.get(r.tempId)
       if (poly) {
+        const active = activeRegionId === r.tempId
         poly.setOptions({
           strokeColor: r.color,
           fillColor: r.color,
-          strokeOpacity: activeRegionId === r.tempId ? 1 : 0.5,
-          fillOpacity: activeRegionId === r.tempId ? 0.35 : 0.15,
+          strokeOpacity: active ? 1 : 0.5,
+          fillOpacity: active ? 0.35 : 0.15,
+          editable: active,
+          draggable: active,
+          zIndex: active ? 3 : 2,
         })
       }
     })
   }, [activeRegionId, regions])
 
-  const commitPolygon = useCallback((path: Array<{ lat: number; lng: number }>, regionId: string, color: string) => {
+  // Lägger en region på kartan. Den aktiva regionen går att redigera: dra i
+  // punkterna, dra i mittpunkterna för nya punkter, högerklicka på en punkt för
+  // att ta bort den och dra hela ytan för att flytta den. Klick väljer regionen.
+  const attachPolygon = useCallback((path: Array<{ lat: number; lng: number }>, regionId: string, color: string, notify: boolean) => {
     if (!mapRef.current || path.length < 3) return
     const old = drawnPolygonsRef.current.get(regionId)
     if (old) old.setMap(null)
 
+    const isActive = activeRegionIdRef.current === regionId
     const polygon = new google.maps.Polygon({
       paths: path,
       strokeColor: color,
       strokeWeight: 2,
-      strokeOpacity: 0.9,
+      strokeOpacity: isActive ? 1 : 0.6,
       fillColor: color,
-      fillOpacity: 0.3,
-      editable: true,
-      zIndex: 2,
+      fillOpacity: isActive ? 0.35 : 0.18,
+      editable: isActive,
+      draggable: isActive,
+      zIndex: isActive ? 3 : 2,
       map: mapRef.current,
     })
     drawnPolygonsRef.current.set(regionId, polygon)
-    onPolygonSaved(regionId, path)
+    if (notify) onPolygonSaved(regionId, path)
 
     const updatePath = () => {
-      const newPath = polygon.getPath().getArray().map((ll: any) => ({ lat: ll.lat(), lng: ll.lng() }))
+      const newPath = polygon.getPath().getArray().map((ll: google.maps.LatLng) => ({ lat: ll.lat(), lng: ll.lng() }))
       onPolygonSaved(regionId, newPath)
     }
     google.maps.event.addListener(polygon.getPath(), 'set_at', updatePath)
     google.maps.event.addListener(polygon.getPath(), 'insert_at', updatePath)
+    google.maps.event.addListener(polygon.getPath(), 'remove_at', updatePath)
+    polygon.addListener('dragend', updatePath)
+    polygon.addListener('rightclick', (e: google.maps.PolyMouseEvent) => {
+      if (e.vertex == null) return
+      const p = polygon.getPath()
+      if (p.getLength() > 3) p.removeAt(e.vertex)
+    })
+    polygon.addListener('click', () => {
+      if (activeRegionIdRef.current !== regionId) setActiveRegionId(regionId)
+    })
   }, [onPolygonSaved])
+
+  const commitPolygon = useCallback((path: Array<{ lat: number; lng: number }>, regionId: string, color: string) => {
+    attachPolygon(path, regionId, color, true)
+  }, [attachPolygon])
+
+  // Visa sparade gränser när kartan öppnas och zooma in på dem
+  const fittedRef = useRef(false)
+  useEffect(() => {
+    if (!mapRef.current || !isLoaded) return
+    const bounds = new google.maps.LatLngBounds()
+    let any = false
+    regions.forEach(r => {
+      if (!r.polygon || r.polygon.length < 3) return
+      if (!drawnPolygonsRef.current.has(r.tempId)) attachPolygon(r.polygon, r.tempId, r.color, false)
+      r.polygon.forEach(p => bounds.extend(p))
+      any = true
+    })
+    if (any && !fittedRef.current) {
+      fittedRef.current = true
+      mapRef.current.fitBounds(bounds, 40)
+    }
+  }, [isLoaded, regions, attachPolygon])
 
   const applyKommunPolygon = useCallback((geometry: any, regionId: string, color: string) => {
     if (!mapRef.current) return
@@ -584,14 +625,14 @@ export default function BoundariesMapPanel({
           ) : (
             <p className="text-xs text-slate-500 flex items-center gap-1.5">
               <MapPin className="w-3.5 h-3.5" />
-              Sök en kommun ovan eller välj en region i listan och rita manuellt
+              Välj en region i listan eller klicka på den på kartan för att ändra gränsen
             </p>
           )}
         </div>
       </div>
 
       <p className="text-xs text-slate-600">
-        Sök ett område, stadsdel eller kommun för att hämta gränsen automatiskt. Polygonen kan sedan justeras manuellt — dra i punkterna för att anpassa.
+        Välj en region för att ändra den: dra ytan för att flytta den, dra i en punkt för att ändra formen, dra i en mittpunkt för en ny punkt och högerklicka på en punkt för att ta bort den. Sök ett område för att hämta en färdig gräns, eller rita manuellt för en ny.
       </p>
     </div>
   )

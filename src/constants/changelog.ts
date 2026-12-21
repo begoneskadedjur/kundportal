@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.163.1',
+    date: '2026-12-21',
+    title: 'Ändra befintliga regiongränser',
+    items: [
+      { kind: 'buggfix', text: 'Hantera regioner visar de sparade gränserna på kartan direkt och zoomar in på dem, i stället för att börja om från en tom karta' },
+      { kind: 'nyhet', text: 'Välj en region i listan eller klicka på den på kartan för att ändra den: dra ytan för att flytta den, dra i punkterna för att ändra formen och högerklicka på en punkt för att ta bort den' },
+    ],
+  },
+  {
     version: '3.163.0',
     date: '2026-12-21',
     title: 'Regioner: säker borttagning, tillägg följer stationen, åtkomst via region',

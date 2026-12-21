@@ -133,7 +133,12 @@ export default function ManageRegionsModal({
           polyData.forEach(p => {
             const coords: number[][] = p.geojson_polygon?.coordinates?.[0] || []
             // GeoJSON is [lng, lat] — convert to {lat, lng}
-            polygonMap[p.customer_id] = coords.map(([lng, lat]) => ({ lat, lng }))
+            const ring = coords.map(([lng, lat]) => ({ lat, lng }))
+            // GeoJSON-ringen är stängd (första punkten upprepas sist). Kartan vill
+            // ha den öppen, annars dubbleras slutpunkten vid varje sparning.
+            const first = ring[0], last = ring[ring.length - 1]
+            if (ring.length > 3 && first && last && first.lat === last.lat && first.lng === last.lng) ring.pop()
+            polygonMap[p.customer_id] = ring
             colorMap[p.customer_id] = p.color
           })
         }
