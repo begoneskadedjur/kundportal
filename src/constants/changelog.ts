@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.164.0',
+    date: '2026-12-21',
+    title: 'Kortare enhetslista i kundkortet',
+    items: [
+      { kind: 'nyhet', text: 'Hos en regionskund visar kundkortet regionerna med antal enheter och stationer. Pilen fäller ut regionens enheter, och enheter utan region ligger sist under Utan region' },
+      { kind: 'nyhet', text: 'Kunder med fler än fem enheter visar de tre med flest stationer först och Visa alla för resten. Hela listan går att fälla ihop med pilen på avtalet, och kundkortet kommer ihåg valet' },
+      { kind: 'andring', text: 'Paragraf 1 Omfattning och pris grupperar enheterna på samma sätt, under sina regioner' },
+    ],
+  },
+  {
     version: '3.163.1',
     date: '2026-12-21',
     title: 'Ändra befintliga regiongränser',

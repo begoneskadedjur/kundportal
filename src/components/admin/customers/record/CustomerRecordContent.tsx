@@ -73,6 +73,7 @@ import type { SettingsGroup } from './contractCompleteness'
 import ContractTree from './kundkort2/ContractTree'
 import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 import { partLabel } from './kundkort2/agreement'
+import { buildRegionLookup } from './kundkort2/unitGroups'
 import AgreementDocument from './kundkort2/AgreementDocument'
 import AvtalsTidslinje from './kundkort2/AvtalsTidslinje'
 import AttGora from './kundkort2/AttGora'
@@ -342,6 +343,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   }, [root, units])
   const partsByContract = useContractPartsFor(treeContractIds, reloadKey)
   const stationInfo = useStationInfo(familyIds)
+  // Regionskund: enheterna grupperas per region i trädet och i § 1
+  const regionLookup = useMemo(() => buildRegionLookup(root, units, stationInfo?.total ?? null), [root, units, stationInfo])
   const contractLines = useContractLines(treeContractIds, reloadKey)
   const addonData = useAddonData(familyIds, treeContractIds, full && activeTab === 'utrustning', reloadKey)
   const frameworks = useFrameworkAgreements(full ? root.id : null, liveContracts.map((c) => c.framework_id ?? null))
@@ -873,6 +876,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           beyond={beyond}
           adhocGrouping={customer.adhoc_invoice_grouping}
           pendingAddonStations={pendingStationsFor(tc.contract.id, null)}
+          regions={regionLookup}
           onSelect={select}
           onTab={setActiveTab}
           onOpenSettings={(g) => openSettingsGroup(tc.contract.id, g)}
@@ -1289,7 +1293,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-5 items-start">
         <div className="lg:sticky lg:top-4">
-          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} noteFlag={noteFlag} unitKind={unitKind} />
+          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} noteFlag={noteFlag} unitKind={unitKind} regions={regionLookup} customerId={root.id} />
         </div>
 
         <main className="min-w-0">

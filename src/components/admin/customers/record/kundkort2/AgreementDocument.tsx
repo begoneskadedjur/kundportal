@@ -6,6 +6,7 @@
 // till avtalets inställningar (fliken Inställningar, AvtalsInstallningar).
 // Inga skrivningar här.
 
+import { useState, type ReactNode } from 'react'
 import { Icon } from '../../../../icons/Icon'
 import {
   BILLING_FREQUENCY_LABEL,
@@ -21,7 +22,8 @@ import type { BillingPlanEntry } from '../../../../../services/contractInvoiceGe
 import type { BeyondPeriod } from '../useUpcomingInvoices'
 import type { SettingsGroup } from '../contractCompleteness'
 import { addonSummary, antal, includedServices, isoDate, kr, partLabel, taktText } from './agreement'
-import type { RecordTab, Selection, TreeContract } from './selection'
+import type { RecordTab, Selection, TreeContract, TreeUnit } from './selection'
+import { expandedRowCount, layoutUnits, type RegionLookup } from './unitGroups'
 import type { ContractLine } from './useKundkortData'
 import { LANK } from './styles'
 import { nastaSistaUppsagningsdag } from '../../../../../shared/avtalsTidslinje'
@@ -40,6 +42,8 @@ export interface AgreementDocumentProps {
   adhocGrouping: string | null | undefined
   /** Obeslutade tilläggsstationer i avtalet (ur arbetslistan) */
   pendingAddonStations: number
+  /** Regionskundens regioner: § 1 grupperar enheterna per region */
+  regions?: RegionLookup | null
   onSelect: (sel: Selection) => void
   onTab: (tab: RecordTab) => void
   onOpenSettings: (group: SettingsGroup) => void
@@ -86,6 +90,28 @@ const ADHOC_TEXT: Record<string, string> = {
   monthly_batch: 'samlat per månad',
 }
 
+/** § 1: fler rader än så börjar hopfällda per region */
+const OMFATTNING_OPEN_MAX = 10
+
+/** Rubrikrad i § 1 (region eller Utan region) med pil som fäller ut och ihop */
+function GruppRad({ open, namn, onToggle, children }: { open: boolean; namn: string; onToggle: () => void; children: ReactNode }) {
+  return (
+    <div className="flex items-center gap-3 border-b border-slate-800/70 last:border-b-0">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-label={`${open ? 'Fäll ihop' : 'Fäll ut'} ${namn}`}
+        title={open ? 'Fäll ihop' : 'Fäll ut'}
+        className="flex-shrink-0 w-8 min-h-[44px] -ml-2 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+      >
+        <Icon name={open ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
+      </button>
+      <div className="flex-1 min-w-0">{children}</div>
+    </div>
+  )
+}
+
 export default function AgreementDocument(p: AgreementDocumentProps) {
   const { tc, owner } = p
   const c = tc.contract
@@ -126,6 +152,37 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
   const index = indexText(c)
 
   const siteFor = (unitId: string) => p.contractSites.find((cs) => cs.contract_id === c.id && cs.customer_id === unitId && !cs.active_to)
+
+  // § 1: regionskund per region (utfällt när allt ryms på tio rader), annars
+  // tre enheter och Visa alla när fler än fem
+  const regions = p.regions ?? null
+  const [omfToggled, setOmfToggled] = useState<Set<string>>(() => new Set())
+  const [omfShowAll, setOmfShowAll] = useState(false)
+  const omfDefaultOpen = expandedRowCount(tc.units, regions) <= OMFATTNING_OPEN_MAX
+  const omfIsOpen = (key: string) => (omfToggled.has(key) ? !omfDefaultOpen : omfDefaultOpen)
+  const omfToggle = (key: string) =>
+    setOmfToggled((prev) => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  const omfRows = layoutUnits(tc.units, { regions, isOpen: omfIsOpen, showAll: omfShowAll })
+  const stationsText = (n: number | null) => (n == null ? '' : antal(n, 'station', 'stationer'))
+  const unitFakta = (u: TreeUnit) => {
+    const cs = siteFor(u.unitId)
+    return (
+      <FaktaRad
+        key={u.unitId}
+        etikett={u.name}
+        varde={[u.reference ? `Er ref. ${u.reference}` : null, taktText(cs?.visit_frequency ?? c.visit_frequency, cs?.visits_per_year ?? c.visits_per_year, u.serviceMode === 'on_demand')]
+          .filter(Boolean)
+          .join(' · ')}
+        not={u.stations == null ? '' : antal(u.stations, 'station', 'stationer')}
+        onClick={() => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: u.unitId })}
+      />
+    )
+  }
 
   return (
     <article aria-label={contractDisplayName(c)} className="rounded-2xl bg-slate-900 border border-slate-700/60 overflow-hidden">
@@ -178,18 +235,48 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
       ) : (
         <Paragraf nr={1} rubrik="Omfattning och pris" lank="Ändra" onLank={() => p.onOpenSettings('omfattning')}>
           {tc.units.length === 0 && <TomText>Avtalet gäller {owner.site_name || owner.company_name}.</TomText>}
-          {tc.units.map((u) => {
-            const cs = siteFor(u.unitId)
+          {omfRows.map((r) => {
+            if (r.type === 'unit') {
+              if (!r.indent) return unitFakta(r.unit)
+              return (
+                <div key={r.key} className="pl-11 border-b border-slate-800/70 last:border-b-0">
+                  {unitFakta(r.unit)}
+                </div>
+              )
+            }
+            if (r.type === 'region') {
+              const g = r.group
+              const region = g.region
+              return (
+                <GruppRad key={r.key} open={r.open} namn={g.name} onToggle={() => omfToggle(r.key)}>
+                  <FaktaRad
+                    etikett={g.name}
+                    varde={`Region · ${antal(g.units.length, 'enhet', 'enheter')}`}
+                    not={stationsText(g.stations)}
+                    onClick={region ? () => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: region.unitId }) : () => omfToggle(r.key)}
+                  />
+                </GruppRad>
+              )
+            }
+            if (r.type === 'utan-region') {
+              return (
+                <GruppRad key={r.key} open={r.open} namn="Utan region" onToggle={() => omfToggle(r.key)}>
+                  <FaktaRad
+                    etikett="Utan region"
+                    varde={antal(r.units.length, 'enhet', 'enheter')}
+                    not={stationsText(r.stations)}
+                    onClick={() => omfToggle(r.key)}
+                  />
+                </GruppRad>
+              )
+            }
             return (
-              <FaktaRad
-                key={u.unitId}
-                etikett={u.name}
-                varde={[u.reference ? `Er ref. ${u.reference}` : null, taktText(cs?.visit_frequency ?? c.visit_frequency, cs?.visits_per_year ?? c.visits_per_year, u.serviceMode === 'on_demand')]
-                  .filter(Boolean)
-                  .join(' · ')}
-                not={u.stations == null ? '' : antal(u.stations, 'station', 'stationer')}
-                onClick={() => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: u.unitId })}
-              />
+              <div key={r.key} className="border-b border-slate-800/70 last:border-b-0">
+                <button type="button" className={`${LANK} gap-1.5`} aria-expanded={r.showingAll} onClick={() => setOmfShowAll((v) => !v)}>
+                  <Icon name={r.showingAll ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
+                  {r.showingAll ? 'Visa färre' : `Visa alla ${r.total} enheter`}
+                </button>
+              </div>
             )
           })}
           {tc.units.length === 0 && (
