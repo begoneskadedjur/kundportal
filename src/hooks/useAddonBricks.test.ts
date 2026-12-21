@@ -54,9 +54,12 @@ describe('addonUnitIdsForContract', () => {
   it('ägaren plus aktiv och framtida omfattning', () => {
     expect(addonUnitIdsForContract({ id: 'c1', customer_id: 'hk' }, 'hk', ['e1', 'e2', 'e3', 'e4'], sites, '2026-12-17')).toEqual(['hk', 'e1', 'e3'])
   })
-  it('täcker alla ger alla enheter, kunden själv utan enheter', () => {
-    expect(addonUnitIdsForContract({ id: 'c1', customer_id: 'hk', covers_all_sites: true }, 'hk', ['e1', 'e2'], sites, '2026-12-17')).toEqual(['e1', 'e2'])
+  it('täcker alla ger huvudkunden plus alla enheter, kunden själv utan enheter', () => {
+    expect(addonUnitIdsForContract({ id: 'c1', customer_id: 'hk', covers_all_sites: true }, 'hk', ['e1', 'e2'], sites, '2026-12-17')).toEqual(['hk', 'e1', 'e2'])
     expect(addonUnitIdsForContract({ id: 'c9', customer_id: 'hk', covers_all_sites: true }, 'hk', [], [], '2026-12-17')).toEqual(['hk'])
+  })
+  it('täcker alla på en enhets avtal omfattar bara enheten och dess omfattning (som SQL)', () => {
+    expect(addonUnitIdsForContract({ id: 'c2', customer_id: 'e4', covers_all_sites: true }, 'hk', ['e1', 'e4'], sites, '2026-12-17')).toEqual(['e4'])
   })
   it('bricksForUnits tar brickorna för kundraderna', () => {
     const b = { unitId: 'e1', stationTypeId: null, stationTypeName: 'A', model: 'per_year' as const, count: 1, outdoorIds: [], indoorIds: [] }

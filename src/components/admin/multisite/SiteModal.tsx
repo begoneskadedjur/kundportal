@@ -40,7 +40,17 @@ interface SiteModalProps {
     /** Enhetens eget Fortnox-kundnummer (null = ärver/delar) */
     customer_number?: number | null
     customer_group_id?: string | null
+    /** Regionskund: raden är en region (true) eller en vanlig enhet (false) */
+    is_regional?: boolean | null
+    /** Regionskund: regionen en vanlig enhet ligger i */
+    region_customer_id?: string | null
   } | null
+}
+
+interface RegionOption {
+  id: string
+  site_name: string | null
+  company_name: string
 }
 
 interface ParentData {
@@ -97,6 +107,13 @@ export default function SiteModal({
   const [billingReference, setBillingReference] = useState('')
   const [useSameBilling, setUseSameBilling] = useState(false)
 
+  // Regionskund: vilken region en vanlig enhet ligger i (customers.region_customer_id)
+  const [regions, setRegions] = useState<RegionOption[]>([])
+  const [regionCustomerId, setRegionCustomerId] = useState('')
+  // Är raden en region, och är regionvalet läst från databasen? Läses alltid
+  // om, så att en anropare som inte skickar fälten inte nollar regionen.
+  const [siteFlags, setSiteFlags] = useState<{ isRegion: boolean; loaded: boolean }>({ isRegion: false, loaded: false })
+
   // Senaste ort som adressvalet självt skrev in i Region. Låter oss skilja
   // "regionen står kvar från ett tidigare autofyll" från "någon har skrivit
   // något eget här" — bara det förra får skrivas över. Se handleAddressChange.
@@ -104,6 +121,7 @@ export default function SiteModal({
 
   useEffect(() => {
     if (isOpen) {
+      setSiteFlags({ isRegion: !!existingSite?.is_regional, loaded: !existingSite })
       fetchParentData()
       CustomerGroupService.getActiveGroups().then(setCustomerGroups).catch(() => setCustomerGroups([]))
 
@@ -120,6 +138,7 @@ export default function SiteModal({
         setBillingAddress(existingSite.billing_address || '')
         setBillingReference(existingSite.billing_reference || '')
         setCustomerGroupId(existingSite.customer_group_id || '')
+        setRegionCustomerId(existingSite.region_customer_id || '')
         // Sparad region räknas som användarens egen — aldrig som autofyll.
         autofilledRegionRef.current = null
       } else {
@@ -143,6 +162,28 @@ export default function SiteModal({
       setParentData(parent)
       // Kundgrupp för ett eget bolag: enhetens egen, annars huvudkontorets som start
       setCustomerGroupId(prev => prev || existingSite?.customer_group_id || parent.customer_group_id || '')
+      // Regionskund: organisationens regioner att välja bland för en vanlig enhet
+      if (parent.is_regional) {
+        const { data: regionRows } = await supabase
+          .from('customers')
+          .select('id, site_name, company_name')
+          .eq('parent_customer_id', parentCustomerId)
+          .eq('is_regional', true)
+          .order('site_name')
+        setRegions(((regionRows ?? []) as unknown as RegionOption[]).filter(r => r.id !== existingSite?.id))
+        if (existingSite) {
+          const { data: own } = await supabase
+            .from('customers')
+            .select('is_regional, region_customer_id')
+            .eq('id', existingSite.id)
+            .maybeSingle()
+          const row = own as unknown as { is_regional: boolean | null; region_customer_id: string | null } | null
+          setRegionCustomerId(row?.region_customer_id ?? '')
+          setSiteFlags({ isRegion: row?.is_regional === true, loaded: !!row })
+        }
+      } else {
+        setRegions([])
+      }
     } catch (error) {
       console.error('Error fetching parent data:', error)
     }
@@ -161,6 +202,7 @@ export default function SiteModal({
     setBillingReference('')
     setUseSameBilling(false)
     setCustomerGroupId('')
+    setRegionCustomerId('')
     setFortnox(EMPTY_FORTNOX_RESOLUTION)
     autofilledRegionRef.current = null
   }
@@ -185,6 +227,11 @@ export default function SiteModal({
    * än att gissa fel på en regionalkund.
    */
   const regionFollowsCity = parentData !== null && !parentData.is_regional
+
+  // Regionskund: raden är en region (från ManageRegionsModal) eller en vanlig
+  // enhet. Bara vanliga enheter väljer region; nya enheter blir alltid vanliga.
+  const isRegionRow = siteFlags.isRegion
+  const choosesRegion = !!parentData?.is_regional && !isRegionRow && siteFlags.loaded
 
   // Enheten är ett eget bolag när den har ett org.nr skilt från huvudkontorets.
   // Då äger den sitt Fortnox-nummer och sin kundgrupp; annars ärvs båda.
@@ -237,7 +284,8 @@ export default function SiteModal({
       // mitt i avtalsperioden eller teckna eget avtal — dess datum ska bevaras,
       // aldrig harmoniseras mot huvudkontoret.
       const formValues: Record<string, unknown> = {
-        company_name: `${organizationName} - ${siteName}`,
+        // Regioner namnges som i ManageRegionsModal, enheter som förut
+        company_name: isRegionRow ? `${organizationName} — ${siteName}` : `${organizationName} - ${siteName}`,
         site_name: siteName,
         // Enhetens kod ÄR fakturamärkningen (billing_reference). Den gamla
         // kolumnen site_code lämnas orörd och skrivs inte längre härifrån.
@@ -258,6 +306,8 @@ export default function SiteModal({
           : {}),
         // Kundgruppen syns bara för ett eget bolag, och skrivs bara då
         ...(ownCompany ? { customer_group_id: customerGroupId || null } : {}),
+        // Regionskund: regionen enheten ligger i (bara vanliga enheter)
+        ...(choosesRegion ? { region_customer_id: regionCustomerId || null } : {}),
       }
 
       const describeError = (error: { code?: string; message?: string }) => {
@@ -280,7 +330,7 @@ export default function SiteModal({
 
         if (error) throw describeError(error)
         savedId = existingSite.id
-        toast.success('Enhet uppdaterad')
+        toast.success(isRegionRow ? 'Region uppdaterad' : 'Enhet uppdaterad')
       } else {
         // Huvudkontorets uppgifter behövs bara när enheten skapas.
         const { data: parentOrg, error: parentError } = await supabase
@@ -303,6 +353,8 @@ export default function SiteModal({
           parent_customer_id: parentCustomerId,
           is_multisite: true,
           site_type: 'enhet',
+          // Under en regionskund är en ny enhet alltid en vanlig enhet, aldrig en region
+          ...(parentData?.is_regional ? { is_regional: false } : {}),
           contract_type: parentOrg.contract_type,
           contract_status: 'signed',
           is_active: true,
@@ -380,7 +432,7 @@ export default function SiteModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title={existingSite ? 'Redigera enhet' : 'Lägg till ny enhet'}
+      title={existingSite ? (isRegionRow ? 'Redigera region' : 'Redigera enhet') : 'Lägg till ny enhet'}
       subtitle={organizationName}
       size="lg"
       preventClose={loading}
@@ -427,6 +479,24 @@ export default function SiteModal({
                 </p>
               )}
             </div>
+            {choosesRegion && (
+              <div className="md:col-span-2">
+                <Select
+                  label="Ligger i region"
+                  value={regionCustomerId}
+                  onChange={setRegionCustomerId}
+                  placeholder={regions.length === 0 ? 'Organisationen har inga regioner ännu' : 'Välj region'}
+                  disabled={regions.length === 0}
+                  options={[
+                    { value: '', label: 'Ingen region' },
+                    ...regions.map(r => ({ value: r.id, label: r.site_name || r.company_name })),
+                  ]}
+                />
+                <p className="text-xs text-slate-500 mt-1">
+                  Märkningen på fakturan: enhetens kod, annars regionens, annars huvudkundens.
+                </p>
+              </div>
+            )}
             <div>
               <Input
                 label="Organisationsnummer"

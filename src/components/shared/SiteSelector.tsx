@@ -4,6 +4,10 @@ import { OrganizationSite } from '../../types/multisite'
 import { getCustomerDisplayName } from '../../utils/multisiteHelpers'
 import { Icon } from '../icons/Icon'
 import toast from 'react-hot-toast'
+import { siteKind, siteKindLabel } from '../../shared/siteHierarchy'
+
+/** Siten med regionskundens uppdelning: region eller vanlig enhet, och enhetens region */
+type SiteOption = OrganizationSite & { is_regional?: boolean; region_customer_id?: string | null }
 
 interface SiteSelectorProps {
   organizationId: string | null
@@ -14,6 +18,8 @@ interface SiteSelectorProps {
   className?: string
   showRegion?: boolean
   placeholder?: string
+  /** Bara regioner (is_regional=true), för rondering och egenkontroll hos regionskunder */
+  onlyRegions?: boolean
 }
 
 export default function SiteSelector({
@@ -24,9 +30,10 @@ export default function SiteSelector({
   required = false,
   className = '',
   showRegion = true,
-  placeholder = 'Välj anläggning...'
+  placeholder = 'Välj anläggning...',
+  onlyRegions = false
 }: SiteSelectorProps) {
-  const [sites, setSites] = useState<OrganizationSite[]>([])
+  const [sites, setSites] = useState<SiteOption[]>([])
   const [loading, setLoading] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
   const [isOpen, setIsOpen] = useState(false)
@@ -37,7 +44,7 @@ export default function SiteSelector({
     } else {
       setSites([])
     }
-  }, [organizationId])
+  }, [organizationId, onlyRegions])
 
   const fetchSites = async () => {
     if (!organizationId) return
@@ -57,7 +64,8 @@ export default function SiteSelector({
       if (error) throw error
       
       // Map customer data to OrganizationSite structure
-      const sites = (data || []).map(customer => ({
+      const rows = onlyRegions ? (data || []).filter(customer => (customer as { is_regional?: boolean | null }).is_regional === true) : (data || [])
+      const sites: SiteOption[] = rows.map(customer => ({
         id: customer.id,
         organization_id: customer.organization_id,
         site_name: customer.site_name || customer.company_name,
@@ -71,7 +79,9 @@ export default function SiteSelector({
         is_primary: false,
         is_active: customer.is_active,
         created_at: customer.created_at,
-        updated_at: customer.updated_at
+        updated_at: customer.updated_at,
+        is_regional: (customer as { is_regional?: boolean | null }).is_regional === true,
+        region_customer_id: customer.region_customer_id ?? null
       }))
       
       setSites(sites)
@@ -101,9 +111,18 @@ export default function SiteSelector({
     }
     acc[region].push(site)
     return acc
-  }, {} as Record<string, OrganizationSite[]>)
+  }, {} as Record<string, SiteOption[]>)
 
   const selectedSite = sites.find(s => s.id === value)
+
+  // Regionskund: visa om raden är en region eller en enhet, och enhetens region
+  const isRegionalOrg = sites.some(s => s.is_regional)
+  const kindText = (site: SiteOption): string | null => {
+    if (!isRegionalOrg) return null
+    const label = siteKindLabel(siteKind({ site_type: 'enhet', is_regional: site.is_regional, parent_customer_id: null }))
+    const region = !site.is_regional && site.region_customer_id ? sites.find(s => s.id === site.region_customer_id) : null
+    return region ? `${label} i ${region.site_name}` : label
+  }
 
   if (!organizationId) {
     return null
@@ -161,6 +180,7 @@ export default function SiteSelector({
             {selectedSite.site_code && (
               <span className="text-slate-500">({selectedSite.site_code})</span>
             )}
+            {kindText(selectedSite) && <span className="text-xs text-slate-400">{kindText(selectedSite)}</span>}
           </div>
         ) : (
           <span className="text-slate-500">{placeholder}</span>
@@ -217,6 +237,7 @@ export default function SiteSelector({
                         {site.site_code && (
                           <span className="text-sm text-slate-500">({site.site_code})</span>
                         )}
+                        {kindText(site) && <span className="text-xs text-slate-400">{kindText(site)}</span>}
                         {site.is_primary && (
                           <span className="px-2 py-0.5 bg-purple-500/20 text-purple-300 text-xs rounded-full">
                             Primär

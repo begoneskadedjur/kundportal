@@ -25,7 +25,14 @@ export interface AddonV2Inputs {
   groupSplit: boolean
 }
 
-type Cust = { id: string; company_name: string | null; site_name: string | null; billing_reference: string | null; parent_customer_id: string | null }
+type Cust = {
+  id: string
+  company_name: string | null
+  site_name: string | null
+  billing_reference: string | null
+  parent_customer_id: string | null
+  region_customer_id: string | null
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type AnyClient = SupabaseClient<any, any, any>
@@ -39,10 +46,13 @@ export async function loadAddonV2Inputs(
 
   const ids = new Set<string>([args.contractCustomerId])
   for (const l of args.lines) if (l.site_customer_id) ids.add(l.site_customer_id)
-  const cols = 'id, company_name, site_name, billing_reference, parent_customer_id'
+  const cols = 'id, company_name, site_name, billing_reference, parent_customer_id, region_customer_id'
   const { data: custRows } = await sb.from('customers').select(cols).in('id', [...ids])
   const custs = new Map(((custRows ?? []) as Cust[]).map((c) => [c.id, c]))
-  const parentIds = [...custs.values()].map((c) => c.parent_customer_id).filter((x): x is string => !!x && !custs.has(x))
+  // Huvudkontor och regioner (region_customer_id på vanliga enheter hos en regionskund)
+  const parentIds = [
+    ...new Set([...custs.values()].flatMap((c) => [c.parent_customer_id, c.region_customer_id]).filter((x): x is string => !!x && !custs.has(x))),
+  ]
   if (parentIds.length) {
     const { data: parents } = await sb.from('customers').select(cols).in('id', parentIds)
     for (const p of (parents ?? []) as Cust[]) custs.set(p.id, p)
@@ -74,6 +84,9 @@ export async function loadAddonV2Inputs(
     const unit = l.site_customer_id ? (custs.get(l.site_customer_id) ?? null) : null
     // Huvudkontoret: enhetens förälder, annars avtalskundens förälder, annars avtalskunden
     const root = custs.get(unit?.parent_customer_id ?? owner?.parent_customer_id ?? args.contractCustomerId) ?? null
+    // Regionen: en vanlig enhets region_customer_id. En regionrad är sin egen
+    // region och täcks redan av enhetens referens (SQL: addon_marking_key_for_unit).
+    const region = unit?.region_customer_id ? (custs.get(unit.region_customer_id) ?? null) : null
     // Grupp på raden bara om den hör till avtalet. En station utan egen grupp
     // ärver radens (SQL: addon_station_billing_group); en station med egen
     // grupp hör bara till rader i den gruppen.
@@ -87,7 +100,7 @@ export async function loadAddonV2Inputs(
       ...(gid ? { billing_group_id: gid } : {}),
       ...(stationIds !== l.station_ids ? { station_ids: stationIds } : {}),
       unit_name: unitDisplayName(unit),
-      marking: addonMarkingFor(unit, { invoice_reference: args.invoiceReference }, root),
+      marking: addonMarkingFor(unit, { invoice_reference: args.invoiceReference }, root, region),
     }
   })
 

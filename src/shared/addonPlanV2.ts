@@ -765,9 +765,10 @@ export function buildGapDiff(planned: GapGroup[], existing: Array<MarkedInvoice 
 export function markingForUnit(
   unit: { billing_reference?: string | null } | null | undefined,
   contract: { invoice_reference?: string | null },
-  root: { billing_reference?: string | null } | null | undefined
+  root: { billing_reference?: string | null } | null | undefined,
+  region?: { billing_reference?: string | null } | null
 ): string | null {
-  return addonMarkingFor(unit, contract, root)
+  return addonMarkingFor(unit, contract, root, region)
 }
 
 // ─── Faktureringsgrupper och gamla unika indexet ───────────────────────────

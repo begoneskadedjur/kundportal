@@ -21,6 +21,8 @@ export type RecordCustomer = Customer & {
   addon_invoice_mode?: 'with_contract' | 'separate_per_contract' | null
   fortnox_verified_at?: string | null
   notice_period_months?: number | null
+  /** Regionskund: huvudkunden och regionerna har true, vanliga enheter false */
+  is_regional?: boolean | null
 }
 
 // contracts.label är ny, backfylld kolumn — används som avtalsnamn.

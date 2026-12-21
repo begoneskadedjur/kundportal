@@ -1,6 +1,7 @@
 // src/pages/organisation/RegionalPortal.tsx - Portal för regionalkunder med kartvy
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useMemo } from 'react'
 import { useMultisite } from '../../contexts/MultisiteContext'
+import { supabase } from '../../lib/supabase'
 import { useImpersonation } from '../../contexts/ImpersonationContext'
 import LoadingSpinner from '../../components/shared/LoadingSpinner'
 
@@ -10,6 +11,7 @@ import MultisitePortalLayout, { MultisitePortalView } from '../../components/org
 // Views
 import MultisiteDashboardView from '../../components/organisation/MultisiteDashboardView'
 import RegionalMapView from '../../components/organisation/RegionalMapView'
+import MultisiteStationsView from '../../components/organisation/MultisiteStationsView'
 import MultisiteInspectionsView from '../../components/organisation/MultisiteInspectionsView'
 import MultisiteEgenkontrollView from '../../components/organisation/MultisiteEgenkontrollView'
 import MultisiteCasesView from '../../components/organisation/MultisiteCasesView'
@@ -36,8 +38,13 @@ const RegionalPortal: React.FC = () => {
   const [currentView, setCurrentView] = useState<MultisitePortalView>('dashboard')
   const [selectedSiteId, setSelectedSiteId] = useState<string | 'all'>('all')
 
-  // Navigering från inspektioner → stationer (bara outdoor för regionalkunder)
+  // Navigering från inspektioner → stationer (utomhus i regioner, även inomhus i vanliga enheter)
   const [highlightedStationId, setHighlightedStationId] = useState<string | null>(null)
+  const [highlightedStationType, setHighlightedStationType] = useState<'outdoor' | 'indoor' | null>(null)
+  const [highlightedFloorPlanId, setHighlightedFloorPlanId] = useState<string | null>(null)
+
+  // Namn på regioner som vanliga enheter ligger i men som användaren inte har i sin sitelista
+  const [extraRegionNames, setExtraRegionNames] = useState<Record<string, string>>({})
 
   const availableSites = userRole?.role_type === 'verksamhetschef'
     ? sites
@@ -61,18 +68,96 @@ const RegionalPortal: React.FC = () => {
 
   const showSiteSelector = !(userRole?.role_type === 'platsansvarig' && availableSites.length <= 1)
 
-  const handleNavigateToStation = (stationId: string, _type: 'outdoor' | 'indoor', _floorPlanId?: string, siteId?: string) => {
+  const handleNavigateToStation = (stationId: string, type: 'outdoor' | 'indoor', floorPlanId?: string, siteId?: string) => {
     if (siteId) setSelectedSiteId(siteId)
     setHighlightedStationId(stationId)
+    setHighlightedStationType(type)
+    setHighlightedFloorPlanId(floorPlanId || null)
     setCurrentView('stations')
-    setTimeout(() => setHighlightedStationId(null), 5000)
+    setTimeout(() => {
+      setHighlightedStationId(null)
+      setHighlightedStationType(null)
+      setHighlightedFloorPlanId(null)
+    }, 5000)
   }
 
-  const siteOptions = availableSites.map(s => ({
-    id: s.id,
-    site_name: s.site_name || s.company_name || 'Okänd region',
-    region: s.region
-  }))
+  const isRegionalOrg = organization?.is_regional ?? false
+
+  // accessibleSites är en ny array vid varje rendering; nyckla på innehållet så vyerna inte laddar om i onödan
+  const availableSitesKey = availableSites
+    .map(s => `${s.id}:${s.site_name}:${s.is_regional ? 1 : 0}:${s.region_customer_id ?? ''}`)
+    .join('|')
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const stableSites = useMemo(() => availableSites, [availableSitesKey])
+
+  // Regionnamn för enheter vars region inte finns bland användarens siter (t.ex. platsansvarig för en skola)
+  const missingRegionKey = useMemo(() => {
+    if (!isRegionalOrg) return ''
+    const known = new Set(stableSites.map(s => s.id))
+    return Array.from(new Set(
+      stableSites
+        .map(s => s.region_customer_id)
+        .filter((id): id is string => !!id && !known.has(id))
+    )).sort().join(',')
+  }, [isRegionalOrg, stableSites])
+
+  useEffect(() => {
+    if (!missingRegionKey) return
+    let cancelled = false
+    supabase
+      .from('customers')
+      .select('id, site_name, company_name')
+      .in('id', missingRegionKey.split(','))
+      .then(({ data }) => {
+        if (cancelled || !data) return
+        const names: Record<string, string> = {}
+        for (const r of data) names[r.id] = r.site_name || r.company_name
+        setExtraRegionNames(names)
+      })
+    return () => { cancelled = true }
+  }, [missingRegionKey])
+
+  const siteOptions = useMemo(() => {
+    const nameById = new Map(stableSites.map(s => [s.id, s.site_name || s.company_name || '']))
+    return stableSites.map(s => {
+      const base: {
+        id: string
+        site_name: string
+        region: string | null
+        kind?: 'region' | 'enhet'
+        region_customer_id?: string | null
+        region_name?: string | null
+      } = {
+        id: s.id,
+        site_name: s.site_name || s.company_name || 'Okänd region',
+        region: s.region
+      }
+      if (!isRegionalOrg) return base
+      // Regionskund: märk region/enhet och koppla enheten till sin region
+      const regionId = s.is_regional ? null : (s.region_customer_id ?? null)
+      base.kind = s.is_regional ? 'region' : 'enhet'
+      base.region_customer_id = regionId
+      base.region_name = regionId ? (nameById.get(regionId) || extraRegionNames[regionId] || null) : null
+      return base
+    })
+  }, [stableSites, isRegionalOrg, extraRegionNames])
+
+  // Vald site är en vanlig enhet (inte region) hos en regionskund
+  const selectedSiteOption = selectedSiteId === 'all' ? null : siteOptions.find(s => s.id === selectedSiteId) || null
+  const selectedIsEnhet = isRegionalOrg && selectedSiteOption?.kind === 'enhet'
+
+  // Kartan respekterar vald site; i helhetsläget visas alla siter
+  const mapSites = useMemo(
+    () => (selectedSiteId === 'all' ? siteOptions : siteOptions.filter(s => s.id === selectedSiteId)),
+    [siteOptions, selectedSiteId]
+  )
+
+  // Egenkontroll görs per region; vanliga enheter har ingen egenkontroll
+  const egenkontrollSites = useMemo(() => {
+    if (!isRegionalOrg) return siteOptions
+    const regions = siteOptions.filter(s => s.kind === 'region')
+    return regions.length > 0 ? regions : siteOptions
+  }, [siteOptions, isRegionalOrg])
 
   if (loading) {
     return (
@@ -138,11 +223,30 @@ const RegionalPortal: React.FC = () => {
         )}
 
         {currentView === 'stations' && (
-          <RegionalMapView
-            sites={siteOptions}
-            organizationName={organization.organization_name}
-            highlightedStationId={highlightedStationId}
-          />
+          selectedIsEnhet ? (
+            // Vanlig enhet (t.ex. en skola): samma stationsvy som /organisation, med inomhusstationer och planritningar
+            <MultisiteStationsView
+              selectedSiteId={selectedSiteId}
+              sites={siteOptions}
+              organizationName={organization.organization_name}
+              userRoleType={userRole.role_type}
+              highlightedStationId={highlightedStationId}
+              highlightedStationType={highlightedStationType}
+              highlightedFloorPlanId={highlightedFloorPlanId}
+            />
+          ) : (
+            <RegionalMapView
+              sites={mapSites}
+              organizationName={organization.organization_name}
+              highlightedStationId={highlightedStationId}
+              headquartersId={
+                // Stationer på huvudkontoret (utanför alla regioner): bara verksamhetschef, bara helhetsläget
+                isRegionalOrg && selectedSiteId === 'all' && userRole.role_type === 'verksamhetschef'
+                  ? organization.id
+                  : null
+              }
+            />
+          )
         )}
 
         {currentView === 'inspections' && (
@@ -156,11 +260,22 @@ const RegionalPortal: React.FC = () => {
         )}
 
         {currentView === 'egenkontroll' && (
-          <MultisiteEgenkontrollView
-            selectedSiteId={selectedSiteId}
-            sites={siteOptions}
-            organizationName={organization.organization_name}
-          />
+          selectedIsEnhet ? (
+            <div className="p-3 bg-slate-800/30 border border-slate-700 rounded-xl text-sm text-slate-300">
+              <span className="text-white font-medium">{selectedSiteOption?.site_name}</span> är en enhet.
+              {' '}Egenkontroll görs per region
+              {selectedSiteOption?.region_name
+                ? <> och redovisas under <span className="text-white">{selectedSiteOption.region_name}</span>.</>
+                : '.'}
+              {' '}Enhetens stationer och kontroller finns under Fällor & stationer och Genomförda kontroller.
+            </div>
+          ) : (
+            <MultisiteEgenkontrollView
+              selectedSiteId={selectedSiteId}
+              sites={egenkontrollSites}
+              organizationName={organization.organization_name}
+            />
+          )
         )}
 
         {currentView === 'cases' && (

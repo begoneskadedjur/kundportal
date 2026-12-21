@@ -12,6 +12,7 @@ import { fetchAllRows } from '../../../../lib/fetchAllRows'
 import { addDaysIso, daysBetween, swedishDay } from '../../../../shared/invoiceSchedule'
 import { isRotRutAwaitingTaxAgency } from '../../../../shared/fortnoxInvoiceSync'
 import { Icon } from '../../../icons/Icon'
+import { ownerDisplayName, ownerMatches, ownerSiteText, useSiteOwners } from '../../../../hooks/useSiteOwners'
 import InvoiceDetailModal from '../InvoiceDetailModal'
 import { KpiRow, StatusText, type Kpi } from './QueueParts'
 import { fakturor, fmtKr, fmtNum, type Tone } from './queueUtils'
@@ -23,6 +24,7 @@ interface ArchiveInvoice {
   invoice_number: string | null
   fortnox_document_number: string | null
   customer_name: string
+  customer_id: string | null
   case_id: string | null
   case_type: string | null
   billing_period_start: string | null
@@ -74,7 +76,7 @@ const KIND_LABEL: Record<string, string> = {
 }
 
 const SELECT =
-  'id, invoice_number, fortnox_document_number, customer_name, case_id, case_type, billing_period_start, billing_period_end, invoice_marking, subtotal, vat_amount, total_amount, due_date, status, paid_at, sent_at, booked_at, created_at, is_historical, balance_due, rot_rut_fortnox_amount, rot_rut_claim_status'
+  'id, invoice_number, fortnox_document_number, customer_name, customer_id, case_id, case_type, billing_period_start, billing_period_end, invoice_marking, subtotal, vat_amount, total_amount, due_date, status, paid_at, sent_at, booked_at, created_at, is_historical, balance_due, rot_rut_fortnox_amount, rot_rut_claim_status'
 
 const chunks = <T,>(list: T[], size = 100): T[][] => {
   const out: T[][] = []
@@ -126,6 +128,8 @@ const csvCell = (v: string) => (/[;"\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"
 
 export default function InvoiceArchive({ kind }: { kind: ArchiveKind }) {
   const [invoices, setInvoices] = useState<ArchiveInvoice[]>([])
+  // Regionskunder: regionens och enhetens fakturor visas under huvudkunden
+  const owners = useSiteOwners(invoices.map((i) => i.customer_id))
   const [caseNumbers, setCaseNumbers] = useState<Map<string, string>>(new Map())
   const [loading, setLoading] = useState(true)
   const [openId, setOpenId] = useState<string | null>(null)
@@ -219,13 +223,13 @@ export default function InvoiceArchive({ kind }: { kind: ArchiveKind }) {
     const q = search.trim().toLowerCase()
     if (!q) return true
     return (
-      r.inv.customer_name.toLowerCase().includes(q) ||
+      ownerMatches(q, r.inv.customer_name, r.inv.customer_id, owners) ||
       (r.inv.invoice_number ?? '').toLowerCase().includes(q) ||
       (r.inv.fortnox_document_number ?? '').toLowerCase().includes(q) ||
       (r.caseNumber ?? '').toLowerCase().includes(q) ||
       (r.inv.invoice_marking ?? '').toLowerCase().includes(q)
     )
-  }, [search])
+  }, [search, owners])
 
   const searched = inPeriod.filter(matchesSearch)
   const cancelledCount = searched.filter((r) => r.state === 'cancelled').length
@@ -450,7 +454,8 @@ export default function InvoiceArchive({ kind }: { kind: ArchiveKind }) {
                         <span className="text-slate-500 truncate">{r.inv.invoice_number ?? ''}</span>
                       </span>
                       <span className="flex flex-col gap-0.5 min-w-0">
-                        <span className="text-sm font-medium text-white truncate">{r.inv.customer_name}</span>
+                        <span className="text-sm font-medium text-white truncate">{ownerDisplayName(r.inv.customer_name, r.inv.customer_id, owners)}</span>
+                        {ownerSiteText(r.inv.customer_id, owners) && <span className="text-xs text-slate-400 truncate">{ownerSiteText(r.inv.customer_id, owners)}</span>}
                         {subText(r) && <span className={`text-xs text-slate-500 truncate ${kind === 'adhoc' ? 'font-mono' : ''}`}>{subText(r)}</span>}
                       </span>
                       <span className="text-xs text-slate-300 font-mono truncate">{col4Text(r)}</span>

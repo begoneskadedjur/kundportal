@@ -26,6 +26,27 @@ interface Site {
   id: string
   site_name: string
   region: string
+  /** Bara regionskunder: region (polygon) eller vanlig enhet */
+  kind?: 'region' | 'enhet'
+  /** Bara regionskunder: namnet på regionen en vanlig enhet ligger i */
+  regionName?: string | null
+}
+
+/** Regionskund: platsansvarig heter efter vad som valts (region, enhet eller båda) */
+function regionalSiteRoleLabel(sites: Site[], selectedIds: string[]): string {
+  const hasEnheter = sites.some(s => s.kind === 'enhet')
+  const chosen = sites.filter(s => selectedIds.includes(s.id))
+  const regions = chosen.filter(s => s.kind === 'region').length
+  const enheter = chosen.filter(s => s.kind === 'enhet').length
+  if (regions > 0 && enheter === 0) return 'Regionansvarig'
+  if (enheter > 0 && regions === 0) return 'Platsansvarig'
+  return hasEnheter ? 'Region- eller platsansvarig' : 'Regionansvarig'
+}
+
+/** "Region" eller "Enhet · Centrum" */
+function regionalSiteKindLabel(site: Site): string {
+  if (site.kind === 'region') return 'Region'
+  return site.regionName ? `Enhet · ${site.regionName}` : 'Enhet'
 }
 
 function getRoles(isRegional: boolean) {
@@ -105,7 +126,31 @@ export default function UserModal({
   const [loadingSites, setLoadingSites] = useState(false)
   const [sendInviteEmail, setSendInviteEmail] = useState(true)
 
-  const ROLES = getRoles(is_regional ?? false)
+  const BASE_ROLES = getRoles(is_regional ?? false)
+  // Regionskund med vanliga enheter: platsansvarig-valet beskriver både regioner och enheter
+  const regionalHasEnheter = !!is_regional && sites.some(s => s.kind === 'enhet')
+  const ROLES = is_regional
+    ? BASE_ROLES.map(role => {
+        if (role.value === 'platsansvarig') {
+          return {
+            ...role,
+            label: regionalSiteRoleLabel(sites, roleType === 'platsansvarig' ? selectedSites : []),
+            desc: regionalHasEnheter
+              ? 'Ansvarar för specifika regioner eller enheter. Kan begära service och se rapporter.'
+              : role.desc,
+            portalDesc: regionalHasEnheter
+              ? 'Ser enbart sina tilldelade regioner och enheter i portalen.'
+              : role.portalDesc
+          }
+        }
+        if (role.value === 'regionchef' && regionalHasEnheter) {
+          return { ...role, portalDesc: 'Ser enbart sina tilldelade regioner och enheter i portalen.' }
+        }
+        return role
+      })
+    : BASE_ROLES
+  // Ord för det som väljs: "region", "enhet" eller båda hos en regionskund med enheter
+  const siteNounSingular = is_regional ? (regionalHasEnheter ? 'region eller enhet' : 'region') : 'enhet'
 
   useEffect(() => {
     if (isOpen) {
@@ -148,11 +193,36 @@ export default function UserModal({
 
       if (sitesError) throw sitesError
 
-      setSites((sitesData || []).map(site => ({
+      const mapped: Site[] = (sitesData || []).map(site => ({
         id: site.id,
         site_name: site.site_name || site.company_name,
         region: site.region || 'Okänd region'
-      })))
+      }))
+
+      // Regionskund: hämta vad som är region resp. vanlig enhet och enhetens region
+      if (is_regional && mapped.length > 0) {
+        const { data: kindRows, error: kindError } = await supabase
+          .from('customers')
+          .select('id, is_regional, region_customer_id')
+          .in('id', mapped.map(m => m.id))
+        if (kindError) throw kindError
+        const kindById = new Map(
+          ((kindRows || []) as Array<{ id: string; is_regional: boolean | null; region_customer_id: string | null }>)
+            .map(r => [r.id, r])
+        )
+        const nameById = new Map(mapped.map(m => [m.id, m.site_name]))
+        for (const m of mapped) {
+          const row = kindById.get(m.id)
+          m.kind = row?.is_regional ? 'region' : 'enhet'
+          m.regionName = !row?.is_regional && row?.region_customer_id
+            ? nameById.get(row.region_customer_id) || null
+            : null
+        }
+        // Regioner först, sedan enheter
+        mapped.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'region' ? -1 : 1))
+      }
+
+      setSites(mapped)
     } catch (error) {
       console.error('Error fetching sites:', error)
       toast.error(is_regional ? 'Kunde inte hämta regioner' : 'Kunde inte hämta enheter')
@@ -177,7 +247,7 @@ export default function UserModal({
 
     const currentRole = ROLES.find(r => r.value === roleType)
     if (currentRole?.needsSites && selectedSites.length === 0) {
-      toast.error(`Vänligen välj minst en ${is_regional ? 'region' : 'enhet'} för ${currentRole.label.toLowerCase()}`)
+      toast.error(`Vänligen välj minst en ${siteNounSingular} för ${currentRole.label.toLowerCase()}`)
       return
     }
 
@@ -385,7 +455,7 @@ export default function UserModal({
             <div className="p-3 bg-slate-800/30 border border-slate-700 rounded-xl">
               <label className="text-xs font-medium text-slate-400 mb-2 flex items-center gap-1.5">
                 <MapPin className="w-3.5 h-3.5" />
-                {is_regional ? 'Välj regioner *' : 'Välj enheter *'}
+                {is_regional ? (regionalHasEnheter ? 'Välj regioner och enheter *' : 'Välj regioner *') : 'Välj enheter *'}
               </label>
               {loadingSites ? (
                 <div className="flex items-center justify-center py-4">
@@ -393,9 +463,14 @@ export default function UserModal({
                 </div>
               ) : sites.length > 0 ? (
                 <div className="max-h-40 overflow-y-auto border border-slate-700/50 rounded-lg">
-                  {sites.map(site => (
+                  {sites.map((site, index) => (
+                    <React.Fragment key={site.id}>
+                    {is_regional && site.kind && site.kind !== sites[index - 1]?.kind && (
+                      <p className="px-3 pt-2 pb-1 text-xs font-medium text-slate-500">
+                        {site.kind === 'region' ? 'Regioner' : 'Enheter'}
+                      </p>
+                    )}
                     <label
-                      key={site.id}
                       className="flex items-center px-3 py-2 hover:bg-slate-800/50 cursor-pointer transition-colors"
                     >
                       <input
@@ -413,9 +488,10 @@ export default function UserModal({
                       />
                       <div>
                         <p className="text-sm text-white font-medium">{site.site_name}</p>
-                        <p className="text-xs text-slate-400">{site.region}</p>
+                        <p className="text-xs text-slate-400">{is_regional && site.kind ? regionalSiteKindLabel(site) : site.region}</p>
                       </div>
                     </label>
+                    </React.Fragment>
                   ))}
                 </div>
               ) : (
@@ -425,7 +501,7 @@ export default function UserModal({
               )}
               {selectedSites.length > 0 && (
                 <p className="text-xs text-[#20c58f] mt-1.5">
-                  {selectedSites.length} {is_regional ? 'region(er)' : 'enhet(er)'} valda
+                  {selectedSites.length} {is_regional ? (regionalHasEnheter ? 'region(er)/enhet(er)' : 'region(er)') : 'enhet(er)'} valda
                 </p>
               )}
             </div>
@@ -440,7 +516,11 @@ export default function UserModal({
               </h4>
               <div className="text-xs text-slate-300">
                 {roleType === 'verksamhetschef' ? (
-                  <p>Alla {sites.length} {is_regional ? 'regioner' : 'enheter'} i {organizationName} — full översikt med alla rapporter, ärenden och statistik.</p>
+                  <p>
+                    {is_regional && regionalHasEnheter
+                      ? `Alla ${sites.filter(s => s.kind === 'region').length} regioner och ${sites.filter(s => s.kind === 'enhet').length} enheter`
+                      : `Alla ${sites.length} ${is_regional ? 'regioner' : 'enheter'}`} i {organizationName} — full översikt med alla rapporter, ärenden och statistik.
+                  </p>
                 ) : (
                   <div>
                     <p className="mb-1">{selectedRole?.portalDesc}</p>
@@ -450,7 +530,7 @@ export default function UserModal({
                         return site ? (
                           <li key={siteId} className="flex items-center gap-1.5">
                             <MapPin className="w-3 h-3 text-[#20c58f]" />
-                            {site.site_name} <span className="text-slate-500">({site.region})</span>
+                            {site.site_name} <span className="text-slate-500">({is_regional && site.kind ? regionalSiteKindLabel(site) : site.region})</span>
                           </li>
                         ) : null
                       })}

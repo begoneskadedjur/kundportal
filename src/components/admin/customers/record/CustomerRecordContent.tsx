@@ -71,6 +71,7 @@ import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements
 import { Icon } from '../../../icons/Icon'
 import type { SettingsGroup } from './contractCompleteness'
 import ContractTree from './kundkort2/ContractTree'
+import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 import { partLabel } from './kundkort2/agreement'
 import AgreementDocument from './kundkort2/AgreementDocument'
 import AvtalsTidslinje from './kundkort2/AvtalsTidslinje'
@@ -330,6 +331,15 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const full = density === 'full'
   const treeContractIds = useMemo(() => (full ? liveContracts.map((c) => c.id) : []), [full, liveContracts])
   const familyIds = useMemo(() => (full ? [root.id, ...units.map((u) => u.id)] : []), [full, root.id, units])
+  // Regionskund: "Region" eller "Enhet" per kundrad i trädet. Vanliga kunder: ingen etikett.
+  const unitKind = useMemo(() => {
+    if (!root.is_regional) return undefined
+    const byId = new Map(units.map((u) => [u.id, u]))
+    return (unitId: string) => {
+      const u = byId.get(unitId)
+      return u ? regionalKindLabel(u, root) : null
+    }
+  }, [root, units])
   const partsByContract = useContractPartsFor(treeContractIds, reloadKey)
   const stationInfo = useStationInfo(familyIds)
   const contractLines = useContractLines(treeContractIds, reloadKey)
@@ -541,11 +551,17 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       )
     })
 
+  // Regionskund: antal regioner och regionen en vanlig enhet ligger i
+  const regionRow = root.is_regional && !customer.is_regional && customer.region_customer_id
+    ? units.find((u) => u.id === customer.region_customer_id)
+    : undefined
   const header = (
     <RecordHeader
       customer={customer}
       root={root}
       unitsCount={units.length}
+      regionsCount={root.is_regional ? units.filter((u) => u.is_regional).length : 0}
+      regionName={regionRow ? customerRowName(regionRow) : null}
       familyAnnualValue={familyAnnualValue}
       activeContractsCount={activeContracts.length}
       contractDistribution={contractDistribution}
@@ -1194,7 +1210,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       <AdhocGroupingRow customerId={customer.id} value={customer.adhoc_invoice_grouping} canEdit={canEdit} onSaved={() => onDataChanged?.()} />
       {showUnitsSection && (
         <section>
-          <h2 className="text-sm font-semibold text-slate-300 mb-3">Enheter ({units.length})</h2>
+          <h2 className="text-sm font-semibold text-slate-300 mb-3">{root.is_regional ? 'Regioner och enheter' : 'Enheter'} ({units.length})</h2>
           <UnitsSection
             root={root}
             units={units}
@@ -1273,7 +1289,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
       <div className="mt-6 grid grid-cols-1 lg:grid-cols-[300px_minmax(0,1fr)] gap-5 items-start">
         <div className="lg:sticky lg:top-4">
-          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} noteFlag={noteFlag} />
+          <ContractTree model={model} customerName={customerName} looseUnits={looseUnits} selection={selection} onSelect={select} noteFlag={noteFlag} unitKind={unitKind} />
         </div>
 
         <main className="min-w-0">

@@ -27,6 +27,7 @@ import FortnoxBatchDialog from './FortnoxBatchDialog'
 import AddonDecisionGroup from './AddonDecisionGroup'
 import { addonDecisionKpi } from './addonDecisionParts'
 import { useAddonDecisionQueue } from '../../../../hooks/useAddonDecisionQueue'
+import { ownerDisplayName, ownerSiteText, useSiteOwners } from '../../../../hooks/useSiteOwners'
 
 interface CaseInfo {
   case_number: string | null
@@ -128,6 +129,8 @@ export default function AdhocQueue({ onShowArchive, focusAddons = false }: { onS
   const [batch, setBatch] = useState<BatchInvoice[]>([])
 
   const today = swedishDay(new Date())
+  // Regionskunder: regionens och enhetens fakturor visas under huvudkunden
+  const owners = useSiteOwners([...invoices.map((i) => i.customer_id), ...orphans.map((o) => o.customerId)])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -382,7 +385,8 @@ export default function AdhocQueue({ onShowArchive, focusAddons = false }: { onS
         >
           {doneCell(done, status[0], status[1])}
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm font-medium text-white truncate">{inv.customer_name}</span>
+            <span className="text-sm font-medium text-white truncate">{ownerDisplayName(inv.customer_name, inv.customer_id, owners)}</span>
+            {ownerSiteText(inv.customer_id, owners) && <span className="text-xs text-slate-400 truncate">{ownerSiteText(inv.customer_id, owners)}</span>}
             <span className="text-xs text-slate-500 truncate">
               <span className="font-mono">{c?.case_number ?? inv.invoice_number ?? '-'}</span>
               {(c?.title || c?.service_type) && <> · {c?.title ?? c?.service_type}</>}
@@ -408,7 +412,8 @@ export default function AdhocQueue({ onShowArchive, focusAddons = false }: { onS
         <div className={`flex-1 min-w-0 ${GRID} py-2.5 pr-4`}>
           {doneCell(done ?? '-', 'red', age === null ? 'Utfört' : age <= 0 ? 'Utfört idag' : `Utfört för ${dagar(age)} sedan`)}
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm font-medium text-white truncate">{o.customerName}</span>
+            <span className="text-sm font-medium text-white truncate">{ownerDisplayName(o.customerName, o.customerId, owners)}</span>
+            {ownerSiteText(o.customerId, owners) && <span className="text-xs text-slate-400 truncate">{ownerSiteText(o.customerId, owners)}</span>}
             <span className="text-xs text-slate-500 truncate">
               <span className="font-mono">{c?.case_number ?? '-'}</span>
               {(c?.title || c?.service_type) && <> · {c?.title ?? c?.service_type}</>}

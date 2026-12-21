@@ -45,6 +45,20 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.162.0',
+    date: '2026-12-21',
+    title: 'Regionskunder med enheter i regionerna',
+    items: [
+      { kind: 'nyhet', text: 'En regionskund kan ha både regioner och vanliga enheter, som skolor och boenden, och en enhet kan ligga i en region' },
+      { kind: 'nyhet', text: 'Kundkortet visar Region och Enhet, vilken region en enhet ligger i, och har knappen Hantera regioner' },
+      { kind: 'nyhet', text: 'Nya stationer hos en regionskund hamnar automatiskt i den region där de placeras på kartan' },
+      { kind: 'andring', text: 'Fakturamärkning: enhetens märkning gäller, annars regionens, annars huvudkundens. Saknar ärendet märkning används samma ordning' },
+      { kind: 'andring', text: 'Merförsäljning på en region eller enhet faktureras på huvudkunden, visas under huvudkunden i Fakturering och skickas aldrig till en intern regionadress' },
+      { kind: 'nyhet', text: 'Kundens regionportal visar enheternas stationer med planritningar, stationer utanför regionerna som Övriga platser och skiljer på regioner och enheter' },
+      { kind: 'buggfix', text: 'När en station byter region eller enhet räknas tilläggen om direkt, så samma station räknas aldrig två gånger' },
+    ],
+  },
+  {
     version: '3.161.1',
     date: '2026-12-21',
     title: 'Hantera regioner rör inte vanliga enheter',

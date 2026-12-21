@@ -31,6 +31,8 @@ import { ContractInvoiceImportService } from './contractInvoiceImportService'
 import { ContractScopeService } from './contractScopeService'
 import { ContractService, isSyntheticContract } from './contractService'
 import { resolveOrganizationNumber } from '../utils/multisiteHelpers'
+import { SiteHierarchyService } from './siteHierarchyService'
+import { adhocInvoiceParty, resolveSiteMarking } from '../shared/siteHierarchy'
 import {
   buildConsolidatedInvoiceNotes,
   buildContractInvoiceNotes,
@@ -1767,9 +1769,18 @@ export class ContractInvoiceGenerator {
     completedAt: Date | string
     grouping: 'per_case' | 'monthly_batch'
   }): Promise<string | null> {
-    const { customerId, caseId, completedAt, grouping } = params
+    const { customerId, caseId, completedAt } = params
 
     const customer = await this.loadCustomer(customerId)
+    // Region eller enhet hos en regionskund utan eget kundnummer faktureras på
+    // huvudkundens Fortnox-kort: huvudkundens namn och gruppering, sitens
+    // fakturaadress om den finns, aldrig en intern region-adress, och siten
+    // syns i fakturans anteckning. Övriga kunder som förut (src/shared/siteHierarchy.ts).
+    const chain = await SiteHierarchyService.loadChain(customerId)
+    const party = chain ? adhocInvoiceParty(chain.site, chain.hq) : null
+    const grouping = party?.grouping ?? params.grouping
+    // Märkningskedjan enhet -> region -> huvudkund, reserv när ärendet saknar märkning
+    const chainMarking = chain ? resolveSiteMarking(chain.site, chain.region, chain.hq).marking : customer.billing_reference?.trim() || null
 
     const completedDate = typeof completedAt === 'string' ? new Date(completedAt) : completedAt
     const y = completedDate.getFullYear()
@@ -1817,12 +1828,14 @@ export class ContractInvoiceGenerator {
 
     // Fakturamärkning ("Er referens" i Fortnox): ärendets vid per_case, annars
     // enhetens fasta kod (månadsbatchen är per enhet, så koden gäller alla rader).
+    // Saknar ärendet märkning (t.ex. skapat i kundportalen) eller enheten kod
+    // gäller kedjan enhet -> region -> huvudkund.
     let invoiceMarking: string | null = null
     if (grouping === 'per_case') {
       const { data: caseRow } = await supabase.from('cases').select('invoice_marking').eq('id', caseId).maybeSingle()
-      invoiceMarking = caseRow?.invoice_marking?.trim() || null
+      invoiceMarking = caseRow?.invoice_marking?.trim() || chainMarking
     } else {
-      invoiceMarking = customer.billing_reference?.trim() || null
+      invoiceMarking = chainMarking
     }
 
     // Besökskoppling: bara vid per_case OCH när samtliga rader hör till samma besök.
@@ -1856,11 +1869,12 @@ export class ContractInvoiceGenerator {
           case_id: grouping === 'per_case' ? caseId : null,
           case_type: null,
           visit_id: invoiceVisitId,
-          customer_name: customer.company_name,
-          customer_email: customer.billing_email ?? customer.contact_email,
+          customer_name: party?.name || customer.company_name,
+          customer_email: party ? party.email : customer.billing_email ?? customer.contact_email,
           customer_phone: customer.contact_phone,
-          customer_address: customer.billing_address ?? customer.contact_address,
+          customer_address: party ? party.address : customer.billing_address ?? customer.contact_address,
           organization_number: customer.organization_number,
+          ...(party?.siteCaption ? { notes: `Avser ${party.siteCaption}` } : {}),
           subtotal: Math.round(subtotal),
           vat_amount: Math.round(vatAmount),
           total_amount: Math.round(total),

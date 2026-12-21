@@ -1,5 +1,6 @@
 // src/services/equipmentService.ts - Service för utrustningsplacering
 import { supabase } from '../lib/supabase'
+import { siteCaption } from '../shared/siteHierarchy'
 import { fetchAllRows } from '../lib/fetchAllRows'
 import { isImageFile, prepareImageUpload } from '../utils/imageUtils'
 import { canonicalTypeCode } from '../utils/stationTaxonomy'
@@ -581,7 +582,7 @@ export class EquipmentService {
     try {
       const { data, error } = await supabase
         .from('customers')
-        .select('id, company_name, contact_address, organization_number')
+        .select('id, company_name, contact_address, organization_number, site_name, site_type, is_regional, parent_customer_id')
         .eq('is_active', true)
         .order('company_name', { ascending: true })
 
@@ -590,7 +591,21 @@ export class EquipmentService {
         return []
       }
 
-      return data || []
+      // Regionskunder: regioner och enheter visas som "Huvudkund › Region X"
+      // respektive "Huvudkund › Enhet Y" så att rätt rad väljs. Övriga kunder
+      // visas som förut.
+      type Row = { id: string; company_name: string; contact_address: string | null; organization_number: string | null; site_name: string | null; site_type: string | null; is_regional: boolean | null; parent_customer_id: string | null }
+      const rows = (data || []) as unknown as Row[]
+      const regionalHq = new Map(rows.filter(r => r.is_regional && !r.parent_customer_id).map(r => [r.id, r.company_name]))
+      return rows.map(r => {
+        const hqName = r.parent_customer_id ? regionalHq.get(r.parent_customer_id) : undefined
+        return {
+          id: r.id,
+          company_name: hqName ? hqName + ' › ' + siteCaption(r) : r.company_name,
+          contact_address: r.contact_address,
+          organization_number: r.organization_number,
+        }
+      })
 
     } catch (error) {
       console.error('EquipmentService.getCustomersForDropdown fel:', error)

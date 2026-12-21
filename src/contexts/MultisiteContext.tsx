@@ -18,10 +18,20 @@ import {
 } from '../utils/multisiteHelpers'
 import toast from 'react-hot-toast'
 
+/**
+ * Site med regionsmärkning. is_regional=true betyder region (polygon i customer_regions),
+ * false en vanlig enhet. region_customer_id = regionen en vanlig enhet ligger i.
+ * Fälten läses bara när organization.is_regional är satt.
+ */
+export type MultisiteSite = OrganizationSite & {
+  is_regional?: boolean
+  region_customer_id?: string | null
+}
+
 interface MultisiteContextType {
   // Organization data
   organization: MultisiteOrganization | null
-  sites: OrganizationSite[]
+  sites: MultisiteSite[]
   userRole: MultisiteUserRole | null
   permissions: MultisitePermissions
   
@@ -33,7 +43,7 @@ interface MultisiteContextType {
   currentCustomer: any | null
   
   // Access control
-  accessibleSites: OrganizationSite[]
+  accessibleSites: MultisiteSite[]
   canAccessSite: (siteId: string) => boolean
   canManageUsers: () => boolean
   canInviteRole: (roleType: MultisiteUserRoleType) => boolean
@@ -94,7 +104,7 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
     impersonatedSiteIds
   } = useImpersonation()
   const [organization, setOrganization] = useState<MultisiteOrganization | null>(null)
-  const [sites, setSites] = useState<OrganizationSite[]>([])
+  const [sites, setSites] = useState<MultisiteSite[]>([])
   const [userRole, setUserRole] = useState<MultisiteUserRole | null>(null)
   const [currentSite, setCurrentSite] = useState<OrganizationSite | null>(null)
   const [currentCustomer, setCurrentCustomer] = useState<any | null>(null)
@@ -186,7 +196,10 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
         updated_at: customer.updated_at,
         is_multisite: customer.is_multisite,
         site_type: customer.site_type,
-        company_name: customer.company_name
+        company_name: customer.company_name,
+        // Regionskund: skiljer region (polygon) från vanlig enhet; ignoreras av icke-regionala vyer
+        is_regional: (customer as { is_regional?: boolean | null }).is_regional ?? false,
+        region_customer_id: customer.region_customer_id ?? null
       }))
 
       setSites(mappedSites)
@@ -333,9 +346,12 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
         // Lägg till nödvändiga fält för getCustomerDisplayName
         is_multisite: customer.is_multisite,
         site_type: customer.site_type,
-        company_name: customer.company_name
+        company_name: customer.company_name,
+        // Regionskund: skiljer region (polygon) från vanlig enhet; ignoreras av icke-regionala vyer
+        is_regional: (customer as { is_regional?: boolean | null }).is_regional ?? false,
+        region_customer_id: customer.region_customer_id ?? null
       }))
-      
+
       setSites(sites)
 
       // Set default current site if only one available

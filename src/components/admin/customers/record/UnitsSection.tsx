@@ -14,6 +14,9 @@ import { ChevronRight, Loader2, MapPin, Plus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../../lib/supabase'
 import SiteModal from '../../multisite/SiteModal'
+import ManageRegionsModal from '../../multisite/ManageRegionsModal'
+import { Icon } from '../../../icons/Icon'
+import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 import ConfirmModal from '../../../ui/ConfirmModal'
 import { FortnoxStatusDot } from '../FortnoxNumberField'
 import { unitFortnoxState } from '../../../../shared/fortnoxCustomerNumbers'
@@ -55,6 +58,8 @@ function toExistingSite(unit: RecordCustomer) {
     billing_reference: unit.billing_reference ?? undefined,
     customer_number: unit.customer_number ?? null,
     customer_group_id: unit.customer_group_id ?? null,
+    is_regional: unit.is_regional ?? null,
+    region_customer_id: unit.region_customer_id ?? null,
   }
 }
 
@@ -66,9 +71,13 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
   const [siteModal, setSiteModal] = useState<{ site: ReturnType<typeof toExistingSite> | null } | null>(null)
   const [confirmUnit, setConfirmUnit] = useState<RecordCustomer | null>(null)
   const [busy, setBusy] = useState(false)
+  const [regionsOpen, setRegionsOpen] = useState(false)
 
   const canManage = !!onChanged
   const family: RecordCustomer[] = [root, ...units]
+  // Regionskund: regioner (gränserna ritas i ManageRegionsModal) och vanliga enheter
+  const isRegional = !!root.is_regional
+  const unitById = new Map(units.map((u) => [u.id, u]))
 
   // "Lägg till enhet": uppgradera HK till multisite först om det behövs,
   // annars skriver SiteModal organization_id = null och enheten tappas av
@@ -117,7 +126,9 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
       {canManage && (
         <div className="mb-3 flex items-center gap-3">
           <p className="text-xs text-slate-500">
-            Enheter skapas och ändras här. Användarkonton och regioner hanteras under Användarkonton kund.
+            {isRegional
+              ? 'Enheter skapas och ändras här. Regionernas gränser ritas under Hantera regioner, användarkonton under Användarkonton kund.'
+              : 'Enheter skapas och ändras här. Användarkonton och regioner hanteras under Användarkonton kund.'}
           </p>
           <button
             type="button"
@@ -128,6 +139,17 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
             Lägg till enhet
           </button>
+          {isRegional && root.organization_id && (
+            <button
+              type="button"
+              onClick={() => setRegionsOpen(true)}
+              disabled={busy}
+              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 rounded-lg transition-colors disabled:opacity-50 shrink-0"
+            >
+              <Icon name="rapport.karta" size={16} />
+              Hantera regioner
+            </button>
+          )}
         </div>
       )}
 
@@ -160,6 +182,14 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
                     <span className="text-sm font-medium text-slate-100 truncate group-hover:underline decoration-dotted underline-offset-2">
                       {customerRowName(unit)}
                     </span>
+                    {isRegional && (
+                      <span className="text-xs text-slate-400 shrink-0">
+                        {regionalKindLabel(unit, root)}
+                        {!unit.is_regional && unit.region_customer_id && unitById.get(unit.region_customer_id)
+                          ? ` i ${customerRowName(unitById.get(unit.region_customer_id) as RecordCustomer)}`
+                          : ''}
+                      </span>
+                    )}
                     {isCurrent && <span className="text-[10px] uppercase tracking-wide text-[#20c58f] shrink-0">Visas nu</span>}
                     {inactive && <span className="text-[10px] uppercase tracking-wide text-slate-500 shrink-0">Avaktiverad</span>}
                   </div>
@@ -247,6 +277,32 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
           organizationName={root.company_name}
           parentCustomerId={root.id}
           existingSite={siteModal.site}
+        />
+      )}
+
+      {regionsOpen && (
+        <ManageRegionsModal
+          organization={{
+            id: root.id,
+            name: root.company_name,
+            customers: [
+              { id: root.id, name: root.company_name, site_type: 'huvudkontor', organization_id: root.organization_id },
+              ...units.filter((u) => u.is_active !== false).map((u) => ({
+                id: u.id,
+                name: u.site_name ?? u.company_name,
+                site_name: u.site_name,
+                region: u.region,
+                site_type: 'enhet',
+                organization_id: root.organization_id,
+              })),
+            ],
+          }}
+          isOpen
+          onClose={() => setRegionsOpen(false)}
+          onSuccess={() => {
+            setRegionsOpen(false)
+            void onChanged?.()
+          }}
         />
       )}
 

@@ -25,6 +25,17 @@ interface SiteOption {
   id: string
   site_name: string
   region?: string | null
+  /** Regionskund: 'region' eller 'enhet'; 'hq' = huvudkontorets stationer ("Övriga platser") */
+  kind?: 'region' | 'enhet' | 'hq'
+  /** Regionskund: regionen en vanlig enhet ligger i */
+  region_name?: string | null
+}
+
+const HQ_LABEL = 'Övriga platser'
+const HQ_COLOR = '#94a3b8'
+
+function siteLabel(site: SiteOption): string {
+  return site.kind === 'enhet' && site.region_name ? `${site.region_name} · ${site.site_name}` : site.site_name
 }
 
 interface RegionData {
@@ -46,6 +57,8 @@ interface RegionalMapViewProps {
   sites: SiteOption[]
   organizationName?: string
   highlightedStationId?: string | null
+  /** Regionskund: visa stationer som ligger direkt på huvudkontoret som "Övriga platser" */
+  headquartersId?: string | null
 }
 
 function geoJsonToLatLngs(geojson: any): Array<{ lat: number; lng: number }> | null {
@@ -74,12 +87,24 @@ export default function RegionalMapView({
   sites,
   organizationName,
   highlightedStationId,
+  headquartersId,
 }: RegionalMapViewProps) {
   const { organization } = useMultisite()
   const isRegional = organization?.is_regional ?? false
+
+  // Siter som visas: valda regioner/enheter + ev. huvudkontorets stationer som "Övriga platser"
+  const sitesKey = sites.map(s => `${s.id}:${s.site_name}:${s.kind ?? ''}:${s.region_name ?? ''}`).join('|')
+  const allSites = useMemo<SiteOption[]>(
+    () => headquartersId
+      ? [...sites.filter(s => s.id !== headquartersId), { id: headquartersId, site_name: HQ_LABEL, kind: 'hq' }]
+      : sites,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [sitesKey, headquartersId]
+  )
+
   const [regionData, setRegionData] = useState<RegionData[]>([])
   const [loading, setLoading] = useState(true)
-  const [activeRegions, setActiveRegions] = useState<Set<string>>(new Set(sites.map(s => s.id)))
+  const [activeRegions, setActiveRegions] = useState<Set<string>>(new Set(allSites.map(s => s.id)))
   const [selectedStation, setSelectedStation] = useState<EquipmentPlacementWithRelations | null>(null)
   const [downloadingOverview, setDownloadingOverview] = useState(false)
 
@@ -118,13 +143,15 @@ export default function RegionalMapView({
   const [showAll, setShowAll] = useState(false)
 
   const loadData = useCallback(async () => {
-    if (sites.length === 0) { setLoading(false); return }
+    if (allSites.length === 0) { setRegionData([]); setLoading(false); return }
     setLoading(true)
     try {
-      const siteIds = sites.map(s => s.id)
+      const siteIds = allSites.map(s => s.id)
+      // Rondering görs per region; huvudkontorets stationer ingår inte
+      const ronderingSiteIds = allSites.filter(s => s.kind !== 'hq').map(s => s.id)
 
       const [stationsResults, { data: regionRows }] = await Promise.all([
-        Promise.all(sites.map(site =>
+        Promise.all(allSites.map(site =>
           EquipmentService.getEquipmentByCustomer(site.id)
             .then(stations => ({ siteId: site.id, stations }))
         )),
@@ -138,10 +165,12 @@ export default function RegionalMapView({
         (regionRows || []).map(r => [r.customer_id, r])
       )
 
-      const results: RegionData[] = sites.map((site, index) => {
+      const results: RegionData[] = allSites.map((site, index) => {
         const regionRow = regionMap.get(site.id)
         const FALLBACK_COLORS = ['#20c58f', '#3b82f6', '#f59e0b', '#ef4444', '#8b5cf6', '#ec4899', '#14b8a6', '#f97316']
-        const color = regionRow?.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length]
+        const color = site.kind === 'hq'
+          ? HQ_COLOR
+          : regionRow?.color || FALLBACK_COLORS[index % FALLBACK_COLORS.length]
         const stationsData = stationsResults.find(r => r.siteId === site.id)?.stations || []
         const stations = stationsData.filter(s => s.status === 'active' && s.latitude && s.longitude)
         const polygon = regionRow?.geojson_polygon ? geoJsonToLatLngs(regionRow.geojson_polygon) : null
@@ -152,11 +181,12 @@ export default function RegionalMapView({
 
       // Hämta senaste rondering-ärende per region
       try {
+        if (ronderingSiteIds.length === 0) { setLatestRondering(new Map()); return }
         const { data: ronderingCases } = await supabase
           .from('cases')
           .select('id, customer_id, scheduled_start')
           .eq('service_type', 'rondering_trafikkontoret')
-          .in('customer_id', siteIds)
+          .in('customer_id', ronderingSiteIds)
           .order('scheduled_start', { ascending: false })
 
         if (ronderingCases && ronderingCases.length > 0) {
@@ -190,13 +220,13 @@ export default function RegionalMapView({
     } finally {
       setLoading(false)
     }
-  }, [sites])
+  }, [allSites])
 
   useEffect(() => { loadData() }, [loadData])
 
   useEffect(() => {
-    setActiveRegions(new Set(sites.map(s => s.id)))
-  }, [sites])
+    setActiveRegions(new Set(allSites.map(s => s.id)))
+  }, [allSites])
 
   const toggleRegion = (siteId: string) => {
     setActiveRegions(prev => {
@@ -211,6 +241,27 @@ export default function RegionalMapView({
     .flatMap(r => r.stations)
 
   const totalStations = regionData.reduce((sum, r) => sum + r.stations.length, 0)
+
+  // Plats per station för tabellen (region, enhet eller Övriga platser)
+  const siteByStation = useMemo(() => {
+    const map = new Map<string, SiteOption>()
+    regionData.forEach(r => r.stations.forEach(st => map.set(st.id, r.site)))
+    return map
+  }, [regionData])
+
+  // Rubrikrad: regioner, enheter och Övriga platser räknas var för sig hos regionskunder
+  const regionCount = sites.filter(s => s.kind === 'region').length
+  const enhetCount = sites.filter(s => s.kind === 'enhet').length
+  const hasKinds = sites.some(s => s.kind)
+  // Platskolumnen bara i /regional (där siterna är märkta), aldrig i /organisation
+  const showPlaceColumn = hasKinds && regionData.length > 1
+  const siteSummary = hasKinds
+    ? [
+        regionCount > 0 ? `${regionCount} ${regionCount === 1 ? 'region' : 'regioner'}` : null,
+        enhetCount > 0 ? `${enhetCount} ${enhetCount === 1 ? 'enhet' : 'enheter'}` : null,
+        headquartersId ? HQ_LABEL.toLowerCase() : null,
+      ].filter(Boolean).join(' · ')
+    : `${sites.length} regioner`
 
   const regionPolygons = regionData
     .filter(r => activeRegions.has(r.site.id) && r.polygon)
@@ -270,7 +321,7 @@ export default function RegionalMapView({
             <div>
               <h1 className="text-2xl font-bold text-white">{organizationName || 'Organisation'}</h1>
               <p className="text-sm text-slate-400 mt-0.5">
-                {sites.length} regioner · {totalStations} aktiva stationer
+                {siteSummary} · {totalStations} aktiva stationer
               </p>
             </div>
             <div className="flex items-center gap-3">
@@ -307,7 +358,8 @@ export default function RegionalMapView({
                 }`}
               >
                 <span className="w-2 h-2 rounded-full flex-shrink-0 transition-opacity" style={{ backgroundColor: r.color, opacity: active ? 1 : 0.4 }} />
-                {r.site.site_name}
+                {siteLabel(r.site)}
+                {r.site.kind === 'enhet' && <span className="text-[11px] text-slate-500">Enhet</span>}
                 <span className={`text-[11px] font-mono ${active ? 'text-slate-400' : 'text-slate-600'}`}>{r.stations.length}</span>
                 {latestRondering.has(r.site.id) && (() => {
                   const ron = latestRondering.get(r.site.id)!
@@ -327,9 +379,9 @@ export default function RegionalMapView({
               </button>
             )
           })}
-          {activeRegions.size < sites.length && (
+          {activeRegions.size < allSites.length && (
             <button
-              onClick={() => setActiveRegions(new Set(sites.map(s => s.id)))}
+              onClick={() => setActiveRegions(new Set(allSites.map(s => s.id)))}
               className="text-xs text-[#20c58f] hover:text-[#20c58f]/80 transition-colors"
             >
               Visa alla
@@ -433,6 +485,9 @@ export default function RegionalMapView({
                     <thead>
                       <tr className="bg-slate-900/30 border-b border-slate-700">
                         <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-500 uppercase tracking-wider">Nr</th>
+                        {showPlaceColumn && (
+                          <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-500 uppercase tracking-wider">Plats</th>
+                        )}
                         <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-500 uppercase tracking-wider">Typ</th>
                         <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-500 uppercase tracking-wider">Status</th>
                         <th className="text-left px-4 py-2.5 text-xs font-medium text-slate-500 uppercase tracking-wider">Placerad</th>
@@ -451,6 +506,11 @@ export default function RegionalMapView({
                             onClick={() => setSelectedStation(item)}
                           >
                             <td className="px-4 py-2 text-white font-medium text-sm">{index + 1}</td>
+                            {showPlaceColumn && (
+                              <td className="px-4 py-2 text-slate-400 text-sm whitespace-nowrap">
+                                {siteByStation.get(item.id) ? siteLabel(siteByStation.get(item.id)!) : '—'}
+                              </td>
+                            )}
                             <td className="px-4 py-2">
                               <div className="flex items-center gap-1.5">
                                 <div className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: item.station_type_data?.color || '#6b7280' }} />

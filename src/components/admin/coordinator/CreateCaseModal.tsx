@@ -26,6 +26,7 @@ import { resolveContractCandidates } from '../../../services/contractResolver';
 import type { ContractCandidateInfo } from '../../../services/contractResolver';
 import ContractCandidateSelector from '../../shared/ContractCandidateSelector';
 import { resolveSiteContact } from '../../../utils/multisiteHelpers';
+import { regionIdOf, resolveSiteMarking } from '../../../shared/siteHierarchy';
 import { ContractPartsService } from '../../../services/contractPartsService';
 import { ContractCoverageService } from '../../../services/contractCoverageService';
 import type { ContractPart } from '../../../types/contractParts';
@@ -628,7 +629,12 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
       if (selectedSiteId) {
         // Rondering/egenkontroll: kontaktinfo alltid från HK (customer), inte region-siten
         if (caseType === 'rondering' || caseType === 'egenkontroll') {
-          // dataSource förblir customer (HK) — inget att göra
+          // dataSource förblir customer (HK), utom märkningen: regionens kod
+          // före huvudkundens (kedjan enhet -> region -> huvudkund)
+          const regionSite = contractCustomers.find(c => c.id === selectedSiteId);
+          if (regionSite && customer) {
+            dataSource = { ...customer, billing_reference: resolveSiteMarking(regionSite, regionSite, customer).marking };
+          }
         } else {
         const site = contractCustomers.find(c => c.id === selectedSiteId);
         if (!site) {
@@ -647,6 +653,14 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
         const sitePart = selectedPart?.unitId === selectedSiteId ? selectedPart.part : null;
         const resolved = resolveSiteContact(site, customer, sitePart);
         addressInherited = resolved.inheritedFields.includes('contact_address');
+        // Märkningen: enhetens eller avtalsdelens kod först, sedan kedjan
+        // region -> huvudkund (regionskunder; utan region blir det huvudkunden som förut)
+        const regionId = regionIdOf(site);
+        const regionRow = regionId ? contractCustomers.find(c => c.id === regionId) : null;
+        const siteMarking =
+          resolved.sources.billing_reference === 'enhet' || resolved.sources.billing_reference === 'del'
+            ? resolved.billing_reference
+            : resolveSiteMarking(site, regionRow, customer).marking;
 
         // VIKTIGT: Använd SITE som bas, inte customer
         // Detta säkerställer att vi får rätt kontaktinfo från enheten
@@ -658,7 +672,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
           contact_email: siteManager?.user_email || resolved.contact_email,
           billing_email: resolved.billing_email,
           billing_address: resolved.billing_address,
-          billing_reference: resolved.billing_reference,
+          billing_reference: siteMarking,
           // Sitens egna uppgifter, fallback till huvudkund (HK)
           company_name: site.company_name,
           organization_number: site.organization_number || customer?.organization_number || parentCustomer?.organization_number,
@@ -2076,6 +2090,7 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
                           onChange={setSelectedSiteId}
                           required={true}
                           placeholder="Välj region..."
+                          onlyRegions={true}
                           className="w-full"
                         />
                         <p className="text-xs text-slate-500 mt-1">

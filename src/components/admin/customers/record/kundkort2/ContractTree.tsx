@@ -27,6 +27,8 @@ interface Props {
   onSelect: (sel: Selection) => void
   /** Urvalet har en viktig anteckning eller förfallen uppföljning (Anteckningar) */
   noteFlag?: (sel: Selection) => boolean
+  /** Regionskund: "Region" eller "Enhet" per kundrad, null för vanliga kunder */
+  unitKind?: (unitId: string) => string | null
 }
 
 interface Node {
@@ -49,8 +51,9 @@ function unitMeta(u: TreeUnit): string {
 }
 
 const NO_FLAG = () => false
+const NO_KIND = () => null
 
-export default function ContractTree({ model, customerName, looseUnits, selection, onSelect, noteFlag = NO_FLAG }: Props) {
+export default function ContractTree({ model, customerName, looseUnits, selection, onSelect, noteFlag = NO_FLAG, unitKind = NO_KIND }: Props) {
   const totalUnits = useMemo(() => new Set(model.contracts.flatMap((c) => c.units.map((u) => u.unitId))).size + looseUnits.length, [model, looseUnits])
   const searchable = totalUnits > 15
   const [query, setQuery] = useState('')
@@ -81,7 +84,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
         depth,
         icon: 'avtalskarta.enhet',
         name: u.name,
-        meta: unitMeta(u),
+        meta: [unitKind(u.unitId), unitMeta(u)].filter(Boolean).join(' · '),
         todo: u.todos.length > 0 || noteFlag(sel),
       }
     }
@@ -177,7 +180,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
         depth: 1,
         icon: 'avtalskarta.enhet',
         name: u.name,
-        meta: 'utan avtal',
+        meta: [unitKind(u.unitId), 'utan avtal'].filter(Boolean).join(' · '),
         todo: noteFlag({ kind: 'enhet', contractId: null, unitId: u.unitId }),
       })
     }
@@ -185,7 +188,7 @@ export default function ContractTree({ model, customerName, looseUnits, selectio
     }
     return { nodes: build(false), allNodes: build(true) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model, customerName, looseUnits, q, toggled, single, noteFlag])
+  }, [model, customerName, looseUnits, q, toggled, single, noteFlag, unitKind])
 
   const onRow = (n: Node) => {
     if (n.branch && sameSelection(n.sel, selection)) toggle(n.key)

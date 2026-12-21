@@ -86,10 +86,11 @@ export function buildAddonBricks(
 }
 
 /**
- * Kundraderna ett avtal omfattar, för brickorna (samma regel som gamla
- * avtalskartans pappret): täcker alla = alla enheter (kunden själv utan
- * enheter), annars avtalets ägare plus den aktiva omfattningen
- * (contract_sites utan active_to eller med active_to i dag eller senare).
+ * Kundraderna ett avtal omfattar, för brickorna och stationsräkningen (samma
+ * regel som tilläggsmotorn i SQL): avtalets ägare plus den aktiva
+ * omfattningen (contract_sites utan active_to eller med active_to i dag eller
+ * senare). Täcker alla på huvudkundens avtal = huvudkunden själv plus alla
+ * enheter, så huvudkontorets egna stationer räknas med.
  */
 export function addonUnitIdsForContract(
   contract: { id: string; customer_id: string | null; covers_all_sites?: boolean | null },
@@ -98,7 +99,7 @@ export function addonUnitIdsForContract(
   contractSites: { contract_id: string; customer_id: string; active_to: string | null }[],
   today: string
 ): string[] {
-  if (contract.covers_all_sites) return unitIds.length === 0 ? [rootId] : [...unitIds]
+  if (contract.covers_all_sites && (contract.customer_id ?? rootId) === rootId) return [...new Set([rootId, ...unitIds])]
   const ids = [
     contract.customer_id ?? '',
     ...contractSites

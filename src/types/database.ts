@@ -90,6 +90,8 @@ export type Database = {
           billing_frequency: 'monthly' | 'quarterly' | 'semi_annual' | 'annual' | 'on_demand' | null
           billing_type: 'consolidated' | 'per_site' | null
           billing_reference: string | null
+          /** Vanlig enhet hos regionskund: regionen enheten ligger i (märkning enhet -> region -> huvudkund) */
+          region_customer_id?: string | null
           cost_center: string | null
           billing_recipient: string | null
 

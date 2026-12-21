@@ -15,6 +15,7 @@ import { PaymentTermsService } from '../../../../services/paymentTermsService'
 import { ContractReviewService, type InvoiceReviewInfo } from '../../../../services/contractReviewService'
 import type { Invoice } from '../../../../types/invoice'
 import { Icon } from '../../../icons/Icon'
+import { ownerDisplayName, ownerMatches, ownerSiteText, useSiteOwners } from '../../../../hooks/useSiteOwners'
 import InvoiceDetailModal from '../InvoiceDetailModal'
 import { ContractReviewMark } from '../ContractReviewMark'
 import {
@@ -159,6 +160,8 @@ export default function ContractSchedule({ onShowArchive, focusAddons = false }:
   const [batch, setBatch] = useState<BatchInvoice[]>([])
 
   const today = swedishDay(new Date())
+  // Regionskunder: regionens och enhetens fakturor visas under huvudkunden
+  const owners = useSiteOwners(unsent.map((i) => i.customer_id))
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -257,12 +260,12 @@ export default function ContractSchedule({ onShowArchive, focusAddons = false }:
       if (reviewFilter === 'ej' && isReviewedOk(r.inv.id)) return false
       if (!q) return true
       return (
-        r.inv.customer_name.toLowerCase().includes(q) ||
+        ownerMatches(q, r.inv.customer_name, r.inv.customer_id, owners) ||
         (r.inv.invoice_number ?? '').toLowerCase().includes(q) ||
         (r.customerNumber ?? '').includes(q)
       )
     })
-  }, [rows, search, reviewFilter, isReviewedOk])
+  }, [rows, search, reviewFilter, isReviewedOk, owners])
 
   // Markeringar som inte längre syns släpps
   useEffect(() => {
@@ -410,7 +413,8 @@ export default function ContractSchedule({ onShowArchive, focusAddons = false }:
             {inv.status === 'ready' && <span className="text-[11px] text-slate-400">Godkänd</span>}
           </div>
           <div className="flex flex-col gap-0.5 min-w-0">
-            <span className="text-sm font-medium text-white truncate">{inv.customer_name}</span>
+            <span className="text-sm font-medium text-white truncate">{ownerDisplayName(inv.customer_name, inv.customer_id, owners)}</span>
+            {ownerSiteText(inv.customer_id, owners) && <span className="text-xs text-slate-400 truncate">{ownerSiteText(inv.customer_id, owners)}</span>}
             <span className="text-xs text-slate-500 truncate">
               {r.customerNumber && <>{r.customerNumber} · </>}
               <span className="font-mono">{inv.invoice_number ?? '-'}</span>

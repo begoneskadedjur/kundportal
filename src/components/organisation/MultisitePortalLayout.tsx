@@ -88,6 +88,19 @@ interface SiteOption {
   id: string
   site_name: string
   region?: string | null
+  /** Bara regionskunder: 'region' (polygon) eller 'enhet' (vanlig enhet, t.ex. en skola) */
+  kind?: 'region' | 'enhet'
+  /** Bara regionskunder: namnet på regionen en vanlig enhet ligger i */
+  region_name?: string | null
+  /** Bara regionskunder: regionen en vanlig enhet ligger i */
+  region_customer_id?: string | null
+}
+
+/** "Centrum · Alléskolan" för en enhet som ligger i en region, annars sitenamnet */
+function siteDisplayName(site: SiteOption): string {
+  return site.kind === 'enhet' && site.region_name
+    ? `${site.region_name} · ${site.site_name}`
+    : site.site_name
 }
 
 interface MultisitePortalLayoutProps {
@@ -128,9 +141,16 @@ export default function MultisitePortalLayout({
     await signOut()
   }
 
+  // Regionskund: siterna är märkta region/enhet (sätts bara av RegionalPortal)
+  const regionalMode = sites.some(s => s.kind)
+  const allSitesLabel = regionalMode ? 'Hela organisationen' : 'Alla enheter'
+
+  const selectedSite = sites.find(s => s.id === selectedSiteId)
   const selectedSiteName = selectedSiteId === 'all'
-    ? 'Alla enheter'
-    : sites.find(s => s.id === selectedSiteId)?.site_name || 'Okänd enhet'
+    ? allSitesLabel
+    : selectedSite
+      ? (regionalMode ? siteDisplayName(selectedSite) : selectedSite.site_name)
+      : 'Okänd enhet'
 
   // Gruppera sites per region
   const sitesByRegion = sites.reduce<Record<string, SiteOption[]>>((acc, site) => {
@@ -140,6 +160,42 @@ export default function MultisitePortalLayout({
     return acc
   }, {})
   const regionKeys = Object.keys(sitesByRegion).sort()
+
+  // Regionskund: regioner med sina enheter under sig, enheter utan region för sig
+  const regionSites = regionalMode ? sites.filter(s => s.kind === 'region') : []
+  const regionSiteIds = new Set(regionSites.map(s => s.id))
+  const enheterByRegion = new Map<string, SiteOption[]>()
+  const looseEnheter: SiteOption[] = []
+  if (regionalMode) {
+    for (const s of sites) {
+      if (s.kind !== 'enhet') continue
+      const parentId = s.region_customer_id
+      if (parentId && regionSiteIds.has(parentId)) {
+        const list = enheterByRegion.get(parentId) || []
+        list.push(s)
+        enheterByRegion.set(parentId, list)
+      } else {
+        looseEnheter.push(s)
+      }
+    }
+  }
+
+  const renderSiteButton = (site: SiteOption, opts: { indent?: boolean; label?: string } = {}) => (
+    <button
+      key={site.id}
+      onClick={() => { onSiteChange(site.id); setSiteDropdownOpen(false) }}
+      className={`w-full flex items-center gap-2 text-left ${opts.indent ? 'pl-6 pr-3' : 'px-3'} py-2 text-sm hover:bg-slate-700/50 transition-colors ${
+        selectedSiteId === site.id ? 'text-emerald-400 bg-emerald-500/10' : 'text-white'
+      }`}
+    >
+      <span className="flex-1 truncate">{opts.label ?? site.site_name}</span>
+      {regionalMode && (
+        <span className="text-[11px] text-slate-500 flex-shrink-0">
+          {site.kind === 'region' ? 'Region' : 'Enhet'}
+        </span>
+      )}
+    </button>
+  )
 
   return (
     <div className="min-h-screen bg-gradient-to-br from-slate-950 via-slate-900 to-slate-950">
@@ -200,10 +256,30 @@ export default function MultisitePortalLayout({
                           selectedSiteId === 'all' ? 'text-emerald-400 bg-emerald-500/10' : 'text-white'
                         }`}
                       >
-                        Alla enheter (ackumulerat)
+                        {allSitesLabel} (ackumulerat)
                       </button>
                       <div className="h-px bg-slate-700/50" />
-                      {regionKeys.map(region => (
+                      {regionalMode ? (
+                        <>
+                          {regionSites.length > 0 && (
+                            <div>
+                              <p className="px-3 py-1 text-xs text-slate-500 font-medium uppercase">Regioner</p>
+                              {regionSites.map(region => (
+                                <React.Fragment key={region.id}>
+                                  {renderSiteButton(region)}
+                                  {(enheterByRegion.get(region.id) || []).map(enhet => renderSiteButton(enhet, { indent: true }))}
+                                </React.Fragment>
+                              ))}
+                            </div>
+                          )}
+                          {looseEnheter.length > 0 && (
+                            <div>
+                              <p className="px-3 py-1 text-xs text-slate-500 font-medium uppercase">Enheter</p>
+                              {looseEnheter.map(enhet => renderSiteButton(enhet, { label: siteDisplayName(enhet) }))}
+                            </div>
+                          )}
+                        </>
+                      ) : regionKeys.map(region => (
                         <div key={region}>
                           {regionKeys.length > 1 && (
                             <p className="px-3 py-1 text-xs text-slate-500 font-medium uppercase">{region}</p>
@@ -338,8 +414,13 @@ export default function MultisitePortalLayout({
               value={selectedSiteId}
               onChange={(v) => onSiteChange(v as string | 'all')}
               options={[
-                { value: 'all', label: 'Alla enheter' },
-                ...sites.map(site => ({ value: site.id, label: site.site_name })),
+                { value: 'all', label: allSitesLabel },
+                ...sites.map(site => ({
+                  value: site.id,
+                  label: regionalMode
+                    ? `${siteDisplayName(site)} (${site.kind === 'region' ? 'region' : 'enhet'})`
+                    : site.site_name
+                })),
               ]}
               className="w-36"
             />

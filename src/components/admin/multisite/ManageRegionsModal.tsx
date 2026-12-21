@@ -389,6 +389,15 @@ export default function ManageRegionsModal({
         const deleteIds = toDelete.map(r => r.dbId!)
         // case_billing_items.customer_id har NO ACTION FK — flytta till huvudkontoret innan DELETE
         await supabase.from('case_billing_items').update({ customer_id: hoofdkontorId }).in('customer_id', deleteIds)
+        // Tilläggsrader på regionen (site_customer_id) flyttas också till huvudkontoret,
+        // annars nollas enheten av FK:n och raden tappar sin enhet. Rad för rad: finns
+        // redan en aktiv rad med samma nyckel på huvudkontoret stoppar unika indexet
+        // flytten och raden (antal 0 efter stationsflytten) får FK:ns NULL.
+        const { data: siteLines } = await supabase.from('case_billing_items').select('id').in('site_customer_id', deleteIds)
+        for (const line of siteLines ?? []) {
+          const { error: lineErr } = await supabase.from('case_billing_items').update({ site_customer_id: hoofdkontorId }).eq('id', line.id)
+          if (lineErr) console.warn('Tilläggsrad kunde inte flyttas till huvudkontoret:', line.id, lineErr.message)
+        }
         await supabase.from('customer_regions').delete().in('customer_id', deleteIds)
         await supabase.from('customers').delete().in('id', deleteIds)
       }

@@ -14,12 +14,17 @@ import {
   type RecordCustomer,
 } from '../../../../hooks/useCustomerRecord'
 import type { RecordTimelineEvent } from './ContractTimelineList'
+import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 
 interface Props {
   /** Raden som visas (org eller enhet) */
   customer: RecordCustomer
   root: RecordCustomer
   unitsCount: number
+  /** Regionskund: antal regioner bland enheterna (resten är vanliga enheter) */
+  regionsCount?: number
+  /** Regionskund: regionen en vanlig enhet ligger i */
+  regionName?: string | null
   /** Summa av familjens aktiva avtals annual_value */
   familyAnnualValue: number
   activeContractsCount: number
@@ -71,6 +76,8 @@ export default function RecordHeader({
   customer,
   root,
   unitsCount,
+  regionsCount = 0,
+  regionName = null,
   familyAnnualValue,
   activeContractsCount,
   contractDistribution,
@@ -85,7 +92,21 @@ export default function RecordHeader({
   const metaSegments: React.ReactNode[] = []
   metaSegments.push(<FortnoxStatus key="fortnox" customer={customer} root={root} />)
   if (orgNumber) metaSegments.push(<span key="orgnr">Org.nr {orgNumber}</span>)
-  if (isMultisite) {
+  if (isMultisite && root.is_regional) {
+    // Regionskund: regioner och vanliga enheter räknas var för sig
+    const plainUnits = unitsCount - regionsCount
+    metaSegments.push(<span key="multisite">Regionskund</span>)
+    metaSegments.push(
+      <span key="regions" className="tabular-nums">
+        {regionsCount} {regionsCount === 1 ? 'region' : 'regioner'}
+      </span>
+    )
+    metaSegments.push(
+      <span key="units" className="tabular-nums">
+        {plainUnits} {plainUnits === 1 ? 'enhet' : 'enheter'}
+      </span>
+    )
+  } else if (isMultisite) {
     metaSegments.push(<span key="multisite">Multisite</span>)
     metaSegments.push(
       <span key="units" className="tabular-nums">
@@ -93,6 +114,7 @@ export default function RecordHeader({
       </span>
     )
   }
+  if (isUnit && regionName) metaSegments.push(<span key="region">Ligger i region {regionName}</span>)
   const salesPerson = customer.sales_person ?? root.sales_person
   if (salesPerson) metaSegments.push(<span key="sales">Säljare: {salesPerson}</span>)
 
@@ -112,7 +134,11 @@ export default function RecordHeader({
       <div className="flex items-start justify-between gap-4">
         <h1 className="text-2xl font-semibold text-slate-100 truncate">
           {customerRowName(customer)}
-          {isUnit && <span className="text-slate-500 text-lg font-normal ml-2">enhet</span>}
+          {isUnit && (
+            <span className="text-slate-500 text-lg font-normal ml-2">
+              {regionalKindLabel(customer, root)?.toLowerCase() ?? 'enhet'}
+            </span>
+          )}
         </h1>
         <button
           onClick={() => navigate(`${basePath}?edit=${(root ?? customer).id}`)}

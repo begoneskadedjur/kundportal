@@ -11,6 +11,16 @@ describe('märkning av tilläggsfakturor (A4)', () => {
   it('enhet utan kod och avtal utan referens: huvudkontorets', () => {
     expect(addonMarkingFor({ billing_reference: null }, { invoice_reference: null }, { billing_reference: '8315' })).toBe('8315')
   })
+  it('regionskund: enhetens kod före regionens', () => {
+    expect(addonMarkingFor({ billing_reference: 'E1' }, { invoice_reference: 'AVT' }, { billing_reference: 'HK' }, { billing_reference: 'R1' })).toBe('E1')
+  })
+  it('regionskund: enhet utan kod får regionens före avtalets och huvudkundens', () => {
+    expect(addonMarkingFor({ billing_reference: ' ' }, { invoice_reference: 'AVT' }, { billing_reference: 'HK' }, { billing_reference: 'R1' })).toBe('R1')
+  })
+  it('regionskund: region utan kod faller till avtalet och sedan huvudkunden', () => {
+    expect(addonMarkingFor({ billing_reference: null }, { invoice_reference: 'AVT' }, { billing_reference: 'HK' }, { billing_reference: '' })).toBe('AVT')
+    expect(addonMarkingFor({ billing_reference: null }, { invoice_reference: null }, { billing_reference: 'HK' }, null)).toBe('HK')
+  })
   it('ingenting: null', () => {
     expect(addonMarkingFor(null, {}, null)).toBeNull()
   })
