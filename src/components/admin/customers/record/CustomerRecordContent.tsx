@@ -22,12 +22,15 @@ import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Archive } from 'lucide-react'
 import {
+  DATAMANGD_TEXT,
   contractDisplayName,
   contractEffectiveAnnualValue,
   customerRowName,
   isEndedContract,
   isImportedContract,
   type CustomerRecordData,
+  type Datamangd,
+  type RecordInvoice,
   type RecordAddition,
   type RecordBillingItem,
   type RecordCase,
@@ -59,8 +62,11 @@ import PaymentBlockSection, { PaymentBlockStrip } from './PaymentBlockSection'
 import { EmptyContractsIllustration } from './ContractGlyphs'
 import { contractState, isTerminatedButRunning, todayKey } from '../../../../utils/contractLifecycle'
 import { AngraUppsagningModal, SagUppAvtaletModal, angraUppsagningen, sagUppAvtalet } from './AvtalUppsagning'
-import { fetchContractWorkItems, refreshContractWorkItems, useContractWorkItems } from '../../../../hooks/useContractWorkItems'
-import { addonUnitIdsForContract, bricksForUnits, useAddonBricks } from '../../../../hooks/useAddonBricks'
+import { fetchContractWorkItems, refreshContractWorkItems } from '../../../../hooks/useContractWorkItems'
+import { addonBricksFromStationer, addonUnitIdsForContract, bricksForUnits } from '../../../../hooks/useAddonBricks'
+import { supabase } from '../../../../lib/supabase'
+import { inomhusPerAgare, stationInfoFran, useStationer } from './kundkort2/useStationer'
+import { Felruta, Laddar } from './kundkort3/Felruta'
 import type { ContractWorkItem } from '../../../../shared/contractWorkItems'
 import type { AddonBrick } from '../../../../types/addonStations'
 import { ContractScopeService } from '../../../../services/contractScopeService'
@@ -82,7 +88,7 @@ import AttGora from './kundkort2/AttGora'
 import { buildTodos, type TodoItem } from './kundkort2/todos'
 import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard, type RegionUnitRow } from './kundkort2/ScopeOverview'
 import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
-import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useCustomerNotes, useStationInfo } from './kundkort2/useKundkortData'
+import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useCustomerNotes } from './kundkort2/useKundkortData'
 import Anteckningar, { AnteckningarKort } from './kundkort2/Anteckningar'
 import { filterNotes, isFlagged, noteTarget, noteTodos, noteWhere, openNoteCount } from './kundkort2/notes'
 import type { CustomerNote } from '../../../../types/customerNotes'
@@ -128,6 +134,26 @@ function WhisperHeader({ children }: { children: React.ReactNode }) {
   return <h2 className="text-xs uppercase tracking-wide text-slate-500 mb-3">{children}</h2>
 }
 
+/**
+ * Datamängderna varje flik visar (etapp 2). Laddar någon av dem visas en
+ * laddrad i stället för fliken, har någon felat visas felrutan med Försök
+ * igen i stället för en tom lista. Översikten och Inställningar visar sitt
+ * innehåll med felrutorna överst, eftersom de bara delvis bygger på mängderna.
+ */
+const FLIKENS_MANGDER: Record<RecordTab, Datamangd[]> = {
+  oversikt: [],
+  anteckningar: [],
+  arenden: ['arenden', 'kontroller', 'scheman', 'fakturor', 'omfattning'],
+  utrustning: ['kontroller'],
+  fakturering: ['fakturor', 'arenden', 'underlag'],
+  intakter: ['fakturor', 'tillagg', 'arenden', 'underlag', 'arbetsrader'],
+  installningar: ['premie', 'omfattning', 'arenden', 'kontroller', 'scheman', 'handelser', 'tillagg', 'underlag'],
+  atkomst: ['atkomst'],
+}
+
+/** Kortets arbetslista läses om så här ofta även utan realtidshändelse (samma som arbetslistans sida) */
+const ARBETSLISTA_INTERVALL_MS = 120000
+
 interface Props {
   data: CustomerRecordData
   /** T.ex. "/admin/befintliga-kunder" */
@@ -136,14 +162,20 @@ interface Props {
   density: 'peek' | 'full'
   /** Refetch efter mutation (Avtalskartan). Saknas den göms kartfliken. */
   onDataChanged?: () => void | Promise<void>
+  /** Försök igen för en datamängd som inte gick att hämta (useCustomerRecord.retry) */
+  onRetry?: (m: Datamangd) => void | Promise<void>
 }
 
-export default function CustomerRecordContent({ data, basePath, density, onDataChanged }: Props) {
+export default function CustomerRecordContent({ data, basePath, density, onDataChanged, onRetry }: Props) {
   // ?tab= och ?urval= öppnar rätt flik och urval direkt. Gamla länkar
   // (?tab=avtalskarta, ?panel=, ?todo= från notiser, kundlistan och
   // fakturorna) leder till rätt ställe här (readInitialView).
   const [initialView] = useState(() => readInitialView(typeof window !== 'undefined' ? window.location.search : ''))
   const [activeTab, setActiveTab] = useState<RecordTab>(initialView.tab)
+  // Flikpanelerna monteras vid första besöket och göms sedan med hidden
+  // (avmonteras aldrig). Förut monterades alla dolda flikar direkt vid start.
+  const [besokta, setBesokta] = useState<ReadonlySet<RecordTab>>(() => new Set([initialView.tab]))
+  if (!besokta.has(activeTab)) setBesokta(new Set([...besokta, activeTab]))
   const navigate = useNavigate()
   /** Avtalets inställningsgrupp som är öppen under Inställningar (contractId null = första avtalet) */
   const [settingsOpen, setSettingsOpen] = useState<{ contractId: string | null; group: SettingsGroup; focusAnchor: boolean; jump?: number } | null>(
@@ -323,7 +355,12 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   // Kommande fakturor ur planeraren: utkast som väntar, perioder som skapas
   // längre fram och första perioden efter horisonten. Samma källa som
   // Fakturering-flikens "Kommande fakturor", så tidslinjen och listan stämmer.
-  const { upcoming, error: upcomingError, beyond } = useUpcomingInvoices(root.id, liveContracts, data.invoices.length)
+  // Planen räknas om när antalet fakturor ändras efter en skrivning. Första
+  // gången fakturorna kommer (de hämtas efter kärnan) räknas den inte om.
+  const [fakturaBas, setFakturaBas] = useState<RecordInvoice[] | null>(null)
+  if (fakturaBas === null && data.lage.fakturor !== 'laddar') setFakturaBas(data.invoices)
+  const planTrigger = fakturaBas === null || fakturaBas === data.invoices ? 0 : data.invoices.length + 1
+  const { upcoming, error: upcomingError, beyond, retry: retryPlan } = useUpcomingInvoices(root.id, liveContracts, planTrigger)
   const sharedUpcoming = useMemo(() => ({ upcoming, error: upcomingError }), [upcoming, upcomingError])
   const timelineEvents = useMemo(
     () => [...baseTimelineEvents, ...buildUpcomingInvoiceEvents(upcoming, beyond, liveContracts)],
@@ -345,14 +382,22 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     }
   }, [root, units])
   const partsByContract = useContractPartsFor(treeContractIds, reloadKey)
-  const stationInfo = useStationInfo(familyIds)
+  // Stationerna läses EN gång (useStationer) och räknas om till trädets antal,
+  // Tillägg och utfall, Besluta tillägg och regionkartan. Läses om efter
+  // skrivningar i kortet och efter ett beslut om tillägg.
+  const stationer = useStationer(familyIds, `${reloadKey}|${bricksKey}`, full)
+  const stationInfo = useMemo(() => (stationer.rader ? stationInfoFran(stationer.rader) : null), [stationer.rader])
+  const indoorByOwner = useMemo(() => (stationer.rader ? inomhusPerAgare(stationer.rader) : null), [stationer.rader])
   // Regionskund: enheterna grupperas per region i trädet och i § 1
   const regionLookup = useMemo(() => buildRegionLookup(root, units, stationInfo?.total ?? null), [root, units, stationInfo])
   const contractLines = useContractLines(treeContractIds, reloadKey)
-  const addonData = useAddonData(familyIds, treeContractIds, full && activeTab === 'utrustning', reloadKey)
+  const addonData = useAddonData(familyIds, treeContractIds, full && activeTab === 'utrustning', reloadKey, stationer.rader)
   const frameworks = useFrameworkAgreements(full ? root.id : null, liveContracts.map((c) => c.framework_id ?? null))
-  // Tilläggsstationer att besluta (samma läsning som gamla avtalskartan)
-  const { addonBricksByCustomer, stationsByCustomer, loadCount: bricksLoadCount } = useAddonBricks(familyIds, bricksKey, full && !!onDataChanged)
+  // Tilläggsstationer att besluta (samma regel som gamla avtalskartan), ur samma stationsrader
+  const { addonBricksByCustomer, stationsByCustomer, loadCount: bricksLoadCount } = useMemo(
+    () => addonBricksFromStationer(stationer),
+    [stationer.rader, stationer.laddningar] // eslint-disable-line react-hooks/exhaustive-deps
+  )
   // Kontrollera fakturorna (Faktura att skapa, Planera fakturor, kundens inställningar)
   const refreshRecord = useCallback(async () => {
     setReloadKey((k) => k + 1)
@@ -388,8 +433,61 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       })
       .catch(() => toast.error('Arbetslistan kunde inte läsas.'))
   }, [pendingWorkItem, root.id, openPlanCheck])
-  const allWorkItems = useContractWorkItems()
-  const workItems = useMemo(() => allWorkItems.filter((w) => w.root_customer_id === root.id), [allWorkItems, root.id])
+  // Arbetslistan för just den här kunden (förut hämtades hela listan för
+  // alla kunder och filtrerades här). Samma regel som arbetslistans sida:
+  // bara faktureringsansvariga får uppgifter. Läses om vid ändringar i
+  // stationstabellerna (samma realtidshändelser som den globala listan),
+  // efter skrivningar i kortet och med intervall som reserv.
+  const workAllowed = full && !!profile?.can_approve_invoices
+  const [workItems, setWorkItems] = useState<ContractWorkItem[]>([])
+  const [workKey, setWorkKey] = useState(0)
+  const refreshWorkItems = useCallback(() => {
+    // Den globala listan (sidomenyns plupp, arbetslistans sida) följer med
+    refreshContractWorkItems()
+    setWorkKey((k) => k + 1)
+  }, [])
+  useEffect(() => {
+    if (!workAllowed) {
+      setWorkItems([])
+      return
+    }
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
+    const t0 = performance.now()
+    let matt = false
+    const las = () => {
+      fetchContractWorkItems(root.id)
+        .then((rows) => {
+          if (cancelled) return
+          setWorkItems(rows)
+          if (matt) return
+          matt = true
+          try {
+            performance.measure('kundkort:arbetslista', { start: t0, end: performance.now() })
+          } catch {
+            // ingen mätning
+          }
+        })
+        .catch((err) => console.error('Kunde inte läsa kundens arbetslista:', err))
+    }
+    const lasSnart = () => {
+      if (timer) clearTimeout(timer)
+      timer = setTimeout(las, 800)
+    }
+    las()
+    const channel = supabase
+      .channel(`kundkort-arbetslista-${root.id}-${workKey}`)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment_placements' }, lasSnart)
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'indoor_stations' }, lasSnart)
+      .subscribe()
+    const interval = setInterval(las, ARBETSLISTA_INTERVALL_MS)
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+      clearInterval(interval)
+      void supabase.removeChannel(channel)
+    }
+  }, [workAllowed, root.id, workKey, reloadKey])
   const pendingAddonUnits = useMemo(
     () => new Set(workItems.filter((w) => w.kind === 'addon_decide' && w.unit_id).map((w) => w.unit_id as string)),
     [workItems]
@@ -618,6 +716,53 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   // ---- Hela sidan: träd, brödsmulor, flikar ----
   const canEdit = profile?.role === 'admin' || profile?.role === 'koordinator' || !!profile?.is_admin
   const isAdmin = profile?.role === 'admin' || !!profile?.is_admin
+
+  // ---- Laddläge och felrutor per datamängd (etapp 2) ----
+  const felrutor = (mangder: Datamangd[]) => {
+    const fel = mangder.filter((m) => data.lage[m] === 'fel')
+    if (fel.length === 0) return null
+    return (
+      <div className="flex flex-col gap-2 mb-4">
+        {fel.map((m) => (
+          <Felruta key={m} mangd={DATAMANGD_TEXT[m]} detalj={data.fel[m]} onForsokIgen={onRetry ? () => onRetry(m) : undefined} />
+        ))}
+      </div>
+    )
+  }
+  const laddarText = (mangder: Datamangd[]) => {
+    const laddar = mangder.filter((m) => data.lage[m] === 'laddar')
+    return laddar.length > 0 ? `Hämtar ${laddar.map((m) => DATAMANGD_TEXT[m]).join(', ')}` : null
+  }
+  /**
+   * En fliks innehåll: laddrad medan fliken mängder hämtas, felrutor när någon
+   * felat. visaVidFel = innehållet visas ändå under felrutorna (fliken bygger
+   * bara delvis på mängderna).
+   */
+  const flik = (tab: RecordTab, innehall: () => ReactNode, visaVidFel = false) => {
+    const mangder = FLIKENS_MANGDER[tab]
+    const rutor = felrutor(mangder)
+    const laddar = laddarText(mangder)
+    if (laddar) {
+      return (
+        <>
+          {rutor}
+          <Laddar text={laddar} />
+        </>
+      )
+    }
+    if (rutor && !visaVidFel) return rutor
+    return (
+      <>
+        {rutor}
+        {innehall()}
+      </>
+    )
+  }
+  const planFelruta = upcomingError ? (
+    <div className="mb-4">
+      <Felruta mangd="kommande fakturor" detalj={upcomingError} onForsokIgen={retryPlan} />
+    </div>
+  ) : null
 
   /** Start på avtalets nästa premieperiod som inte gått till Fortnox (planeraren, annars nästa förlängning) */
   const nextPeriodStartFor = (contractId: string): string | null => {
@@ -991,7 +1136,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const renderOverview = () => {
     if (selection.kind === 'kund') {
-      const pulse = (
+      // Läget bygger på fakturor, ärenden och kontroller: visas först när de
+      // finns. Har någon felat står felrutan överst i Översikt i stället.
+      const pulsMangder: Datamangd[] = ['fakturor', 'arenden', 'kontroller']
+      const pulsLaddar = laddarText(pulsMangder)
+      const pulse = pulsLaddar ? (
+        <Laddar text={pulsLaddar} />
+      ) : pulsMangder.some((m) => data.lage[m] === 'fel') ? null : (
         <CustomerPulseRow
           contracts={realContracts}
           annualValue={familyAnnualValue}
@@ -1000,6 +1151,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           invoices={data.invoices}
         />
       )
+      const tidslinjeLaddar = laddarText(['tillagg', 'underlag'])
       return (
         <div className="space-y-10">
           {model.contracts.length === 0 ? (
@@ -1039,13 +1191,18 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           {contractHistory}
           <section aria-label="Tidslinje">
             <SektionsRubrik rubrik="Tidslinje" />
+            {planFelruta}
             {upcoming === null && !upcomingError && liveContracts.length > 0 && (
               <p role="status" className="flex items-center gap-2 mb-3 text-sm text-slate-400">
                 <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
                 Kommande fakturor räknas fram ur avtalen
               </p>
             )}
-            <ContractTimeline events={timelineEvents} emptyText="Inga avtalshändelser ännu." />
+            {tidslinjeLaddar ? (
+              <Laddar text={tidslinjeLaddar} />
+            ) : (
+              <ContractTimeline events={timelineEvents} emptyText="Inga avtalshändelser ännu." />
+            )}
           </section>
         </div>
       )
@@ -1141,6 +1298,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
                 regionName={crumbs[crumbs.length - 1].label}
                 shape={regionShapes === null ? undefined : regionShapes.get(selectedRegionId) ?? null}
                 units={regionMapUnits}
+                indoorByOwner={stationer.fel && !stationer.rader ? undefined : indoorByOwner}
               />
             </div>
           ) : (
@@ -1324,6 +1482,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           root={root}
           units={units}
           contracts={realContracts}
+          contractSites={data.contractSites}
           caseCounts={caseCounts}
           basePath={basePath}
           currentCustomerId={customer.id}
@@ -1435,7 +1594,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             {RECORD_TABS.filter((t) => t.id !== 'anteckningar' || isOffice).map((tab) => {
               const active = activeTab === tab.id
               const label =
-                tab.id === 'arenden'
+                tab.id === 'arenden' && data.lage.arenden === 'klar'
                   ? `${tab.label} (${casesF.length})`
                   : tab.id === 'anteckningar' && notesInSelection
                     ? `${tab.label} (${openNoteCount(notesInSelection)})`
@@ -1458,12 +1617,17 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           </div>
           </div>
 
-          {/* Flikpaneler: göms med hidden, avmonteras aldrig (utom Utrustning) */}
-          <div hidden={activeTab !== 'oversikt'} className="pt-5">
-            {renderOverview()}
-          </div>
+          {/* Flikpaneler: monteras vid första besöket, göms sedan med hidden och
+              avmonteras aldrig (utom Utrustning) */}
+          {besokta.has('oversikt') && (
+            <div hidden={activeTab !== 'oversikt'} className="pt-5">
+              {felrutor(['premie', 'omfattning', 'fakturor', 'arenden', 'kontroller', 'scheman', 'tillagg', 'underlag'])}
+              {stationer.fel && <div className="mb-4"><Felruta mangd="stationerna" detalj={stationer.fel} onForsokIgen={stationer.lasOm} /></div>}
+              {renderOverview()}
+            </div>
+          )}
 
-          {isOffice && (
+          {isOffice && besokta.has('anteckningar') && (
             <div hidden={activeTab !== 'anteckningar'} className="pt-5">
               <Anteckningar
                 key={serializeSelection(selection)}
@@ -1480,20 +1644,24 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             </div>
           )}
 
-          <div hidden={activeTab !== 'arenden'} className="pt-5">
-            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-            <CustomerCasesSection
-              root={root}
-              units={unitsF}
-              cases={casesF}
-              inspections={inspectionsF}
-              schedules={schedulesF}
-              contracts={contractsF}
-              contractSites={sitesF}
-              invoices={invoicesF}
-              onOpenCase={setOpenCase}
-            />
-          </div>
+          {besokta.has('arenden') && (
+            <div hidden={activeTab !== 'arenden'} className="pt-5">
+              <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+              {flik('arenden', () => (
+                <CustomerCasesSection
+                  root={root}
+                  units={unitsF}
+                  cases={casesF}
+                  inspections={inspectionsF}
+                  schedules={schedulesF}
+                  contracts={contractsF}
+                  contractSites={sitesF}
+                  invoices={invoicesF}
+                  onOpenCase={setOpenCase}
+                />
+              ))}
+            </div>
+          )}
 
           {/* Utrustning hör till KUNDEN. På multisite ligger stationerna på
               enheterna, så familjen i urvalet skickas in. Renderas bara när
@@ -1501,58 +1669,81 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           {activeTab === 'utrustning' && (
             <div className="pt-5">
               <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-              {equipmentFamily ? (
-                <CustomerEquipmentSection
-                  key={serializeSelection(selection)}
-                  root={equipmentFamily.root}
-                  units={equipmentFamily.units}
-                  inspections={inspectionsF}
-                />
-              ) : (
-                <p className="text-sm text-slate-500">Inga enheter i urvalet.</p>
-              )}
-              <div className="mt-6">
-                <TillaggUtfall
-                  data={addonData}
-                  model={model}
-                  scope={scope}
-                  unitName={(id) => {
-                    const c = customerById.get(id)
-                    return c ? customerRowName(c) : 'Okänd enhet'
-                  }}
-                  nextPeriodStart={nextPeriodStartFor}
-                  onDecide={decideAddons}
-                />
-              </div>
+              {flik('utrustning', () => (
+                <>
+                  {equipmentFamily ? (
+                    <CustomerEquipmentSection
+                      key={serializeSelection(selection)}
+                      root={equipmentFamily.root}
+                      units={equipmentFamily.units}
+                      inspections={inspectionsF}
+                    />
+                  ) : (
+                    <p className="text-sm text-slate-500">Inga enheter i urvalet.</p>
+                  )}
+                  <div className="mt-6">
+                    {stationer.fel && !stationer.rader ? (
+                      <Felruta mangd="tilläggsstationerna" detalj={stationer.fel} onForsokIgen={stationer.lasOm} />
+                    ) : (
+                      <TillaggUtfall
+                        data={addonData}
+                        model={model}
+                        scope={scope}
+                        unitName={(id) => {
+                          const c = customerById.get(id)
+                          return c ? customerRowName(c) : 'Okänd enhet'
+                        }}
+                        nextPeriodStart={nextPeriodStartFor}
+                        onDecide={decideAddons}
+                      />
+                    )}
+                  </div>
+                </>
+              ))}
             </div>
           )}
 
-          <div hidden={activeTab !== 'fakturering'} className="pt-5">
-            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-            <BillingChainSection root={root} units={unitsF} contracts={contractsF} invoices={invoicesF} cases={casesF} billingItems={billingF} sharedUpcoming={sharedUpcoming} />
-          </div>
+          {besokta.has('fakturering') && (
+            <div hidden={activeTab !== 'fakturering'} className="pt-5">
+              <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+              {planFelruta}
+              {flik('fakturering', () => (
+                <BillingChainSection root={root} units={unitsF} contracts={contractsF} invoices={invoicesF} cases={casesF} billingItems={billingF} sharedUpcoming={sharedUpcoming} />
+              ))}
+            </div>
+          )}
 
-          <div hidden={activeTab !== 'intakter'} className="pt-5">
-            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-            <RevenueSection
-              root={root}
-              units={unitsF}
-              invoices={invoicesF}
-              additions={additionsF}
-              cases={casesF}
-              billingItems={billingF}
-              workItems={workF}
-            />
-          </div>
+          {besokta.has('intakter') && (
+            <div hidden={activeTab !== 'intakter'} className="pt-5">
+              <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+              {flik('intakter', () => (
+                <RevenueSection
+                  root={root}
+                  units={unitsF}
+                  invoices={invoicesF}
+                  additions={additionsF}
+                  cases={casesF}
+                  billingItems={billingF}
+                  workItems={workF}
+                />
+              ))}
+            </div>
+          )}
 
-          <div hidden={activeTab !== 'installningar'} className="pt-5">
-            {renderSettings()}
-          </div>
+          {besokta.has('installningar') && (
+            <div hidden={activeTab !== 'installningar'} className="pt-5">
+              {flik('installningar', renderSettings, true)}
+            </div>
+          )}
 
-          <div hidden={activeTab !== 'atkomst'} className="pt-5">
-            <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
-            <AccessAccountsSection access={accessF} customerById={customerById} units={unitsF} />
-          </div>
+          {besokta.has('atkomst') && (
+            <div hidden={activeTab !== 'atkomst'} className="pt-5">
+              <p className="text-sm text-slate-500 mb-3">{scopeText}</p>
+              {flik('atkomst', () => (
+                <AccessAccountsSection access={accessF} customerById={customerById} units={unitsF} />
+              ))}
+            </div>
+          )}
         </main>
       </div>
 
@@ -1564,7 +1755,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           onClose={() => setAddonDecision(null)}
           onDecided={async () => {
             setBricksKey((k) => k + 1)
-            refreshContractWorkItems()
+            refreshWorkItems()
             await handleChanged()
           }}
         />
@@ -1581,7 +1772,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           canApprove={!!profile?.can_approve_invoices}
           onClose={() => setOpenWorkItem(null)}
           onDone={async () => {
-            refreshContractWorkItems()
+            refreshWorkItems()
             await handleChanged()
           }}
         />

@@ -15,6 +15,7 @@ import { Sektion, Siffra, Siffror, StatusPunkt } from './ui'
 import { avtalsTidslinje, dagarMellan, position, type Tidslinje, type TidslinjeAvetablering } from '../../../../../shared/avtalsTidslinje'
 import { addDaysIso } from '../../../../../shared/contractPlanner'
 import { oneflowContractUrl, type RecordContract } from '../../../../../hooks/useCustomerRecord'
+import { avtalsaretBorjar } from '../../../../../shared/kundkortTal'
 
 const MANAD = ['jan', 'feb', 'mar', 'apr', 'maj', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dec']
 const idagSv = () => new Date().toLocaleDateString('sv-SE', { timeZone: 'Europe/Stockholm' })
@@ -202,7 +203,9 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
   const signeratFakta = (
     <Fakta etikett="Signerat" varde={t.signerat ?? 'Saknas'} not={t.signerat ? (oneflow ? 'Oneflow' : 'Portalen') : 'Signeringsdatum saknas'} />
   )
-  const startFakta = <Fakta etikett="Startade" varde={t.start ?? 'Saknas'} not={t.start ? `Avtalsåret börjar ${dagOchManad(t.start)}` : null} />
+  // Avtalsåret följer fakturorna: ankarmånaden, eller avtalsdagen i exakt läge
+  const aretBorjar = avtalsaretBorjar(contract, today)
+  const startFakta = <Fakta etikett="Startade" varde={t.start ?? 'Saknas'} not={aretBorjar ? `Avtalsåret börjar ${dagOchManad(aretBorjar)}` : null} />
 
   return (
     <Sektion

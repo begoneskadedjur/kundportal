@@ -7,12 +7,10 @@ import { useMemo } from 'react'
 import { rollingEndDate } from '../../../../shared/contractPlanner'
 import {
   contractDisplayName,
-  formatDateSv,
   formatKr,
   formatMonthSv,
   isEndedContract,
   isImportedContract,
-  lastNoticeDate,
   PREMIUM_EVENT_LABEL,
   type RecordAddition,
   type RecordBillingItem,
@@ -22,6 +20,7 @@ import {
   type RecordInspectionSession,
   type RecordPremiumEvent,
 } from '../../../../hooks/useCustomerRecord'
+import { beslutOmOptionSenast, datum, idag, sistaUppsagningsdag } from '../../../../shared/kundkortTal'
 
 export interface RecordTimelineEvent {
   /** YYYY-MM-DD (eller full ISO) — används för sortering och datumkolumn */
@@ -91,7 +90,7 @@ export function buildContractEvents(contract: RecordContract, tag?: string): Rec
       title: 'Avtalet uppsagt',
       detail: [
         contract.termination_reason ?? null,
-        eventDate !== registered ? `registrerat ${formatDateSv(registered)}` : null,
+        eventDate !== registered ? `registrerat ${datum(registered)}` : null,
       ]
         .filter(Boolean)
         .join(' · ') || undefined,
@@ -99,15 +98,21 @@ export function buildContractEvents(contract: RecordContract, tag?: string): Rec
     })
   }
 
-  const notice = lastNoticeDate(contract)
-  if (notice && !contract.terminated_at) {
+  // Sista uppsägningsdag: samma källa som Löptid och uppsägningsrutan
+  // (kundkortTal.sistaUppsagningsdag). Optionsavtal har ingen; där visas
+  // sista dag att besluta om optionen när den finns.
+  const notice = sistaUppsagningsdag(contract)
+  if (notice) {
     events.push({
-      date: notice.toISOString().slice(0, 10),
+      date: notice,
       kind: 'notice',
       title: 'Sista uppsägningsdag',
-      detail: `${contract.notice_period_months} mån före avtalsslut`,
+      detail: contract.notice_period_months ? `${contract.notice_period_months} mån före periodskiftet` : undefined,
       tag,
     })
+  } else {
+    const option = beslutOmOptionSenast(contract)
+    if (option) events.push({ date: option, kind: 'notice', title: 'Beslut om option senast', tag })
   }
 
   // Slutdatum: uppsägningens effective_end_date vinner över contract_end_date.
@@ -330,7 +335,7 @@ export function buildFamilyTimeline(
 
 /** Närmaste framtida händelse (för "Nästa"-raden i headern) */
 export function nextUpcomingEvent(events: RecordTimelineEvent[]): RecordTimelineEvent | null {
-  const todayKey = new Date().toISOString().slice(0, 10)
+  const todayKey = idag()
   const future = events
     .filter((e) => e.date > todayKey)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -361,7 +366,7 @@ function EventRow({ event, isFuture, compact }: { event: RecordTimelineEvent; is
       />
       <div className="flex items-baseline gap-2 min-w-0">
         <span className={`text-xs tabular-nums shrink-0 ${isFuture ? 'text-slate-600' : 'text-slate-500'}`}>
-          {formatDateSv(event.date)}
+          {datum(event.date)}
         </span>
         <span className={`text-sm truncate ${isFuture ? 'text-slate-500' : 'text-slate-200'}`}>
           {event.title}
@@ -377,7 +382,7 @@ function EventRow({ event, isFuture, compact }: { event: RecordTimelineEvent; is
 
 export default function ContractTimelineList({ events, compact = false, emptyText }: Props) {
   const { past, future } = useMemo(() => {
-    const todayKey = new Date().toISOString().slice(0, 10)
+    const todayKey = idag()
     const sorted = [...events].sort((a, b) => a.date.localeCompare(b.date))
     return {
       past: sorted.filter((e) => e.date <= todayKey),

@@ -36,6 +36,7 @@ export function RegionMapCard({
   regionName,
   shape,
   units,
+  indoorByOwner,
 }: {
   regionId: string
   regionName: string
@@ -43,9 +44,11 @@ export function RegionMapCard({
   shape: RegionShape | null | undefined
   /** De vanliga enheterna i regionen */
   units: RegionMapUnit[]
+  /** Inomhusstationer per kundrad ur kundkortets stationsläsning (null medan den läses). Saknas den läser kortet själv. */
+  indoorByOwner?: Map<string, number> | null
 }) {
   const ownerIds = useMemo(() => [regionId, ...units.map((u) => u.id)], [regionId, units])
-  const { data, error } = useRegionStations(ownerIds)
+  const { data, error } = useRegionStations(ownerIds, indoorByOwner)
   const [filter, setFilter] = useState<RegionFilterKey>('alla')
   const [selected, setSelected] = useState<EquipmentPlacementWithRelations | null>(null)
   const [types, setTypes] = useState<StationType[]>([])

@@ -24,6 +24,7 @@ import {
   type TreeUnit,
 } from './selection'
 import { groupKeysToReveal, layoutUnits, type RegionLookup } from './unitGroups'
+import { raknaEnheterAvId } from '../../../../../shared/kundkortTal'
 
 interface Props {
   model: TreeModel
@@ -288,11 +289,18 @@ export default function ContractTree({
       }
     }
 
+    // Regioner räknas aldrig som enheter (kundkortTal.raknaEnheter): Lomma
+    // har 4 regioner och 5 enheter, inte 9 enheter.
+    const unitsText = (tc: TreeContract) => {
+      const n = raknaEnheterAvId(tc.units.map((u) => u.unitId), regions?.isRegion)
+      const enheter = antal(n.enheter, 'enhet', 'enheter')
+      return n.regioner > 0 ? `${antal(n.regioner, 'region', 'regioner')} · ${enheter}` : enheter
+    }
     const contractMeta = (tc: TreeContract) =>
       tc.parts.length > 0
-        ? `${antal(tc.parts.length, 'del', 'delar')} · ${antal(tc.units.length, 'enhet', 'enheter')}`
+        ? `${antal(tc.parts.length, 'del', 'delar')} · ${unitsText(tc)}`
         : tc.units.length > 0
-          ? antal(tc.units.length, 'enhet', 'enheter')
+          ? unitsText(tc)
           : 'avtal'
 
     // Pil på avtalsraden när avtalet har fler än en enhet (sökningen visar allt)

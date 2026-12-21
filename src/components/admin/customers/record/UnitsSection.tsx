@@ -29,8 +29,10 @@ import {
   formatKr,
   isEndedContract,
   type RecordContract,
+  type RecordContractSite,
   type RecordCustomer,
 } from '../../../../hooks/useCustomerRecord'
+import { avtalForEnhet } from '../../../../shared/kundkortTal'
 
 interface Props {
   root: RecordCustomer
@@ -45,6 +47,8 @@ interface Props {
   onChanged?: () => void | Promise<void>
   /** Sektionsrubriken (Regioner och enheter (12)) */
   rubrik?: ReactNode
+  /** Omfattningsraderna, så att enheter i ett avtal via contract_sites räknas */
+  contractSites?: Pick<RecordContractSite, 'contract_id' | 'customer_id' | 'active_to'>[]
 }
 
 function toExistingSite(unit: RecordCustomer) {
@@ -75,7 +79,7 @@ const KOLUMNER_HANTERA = 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,
 const actionBtn =
   'text-xs text-slate-400 underline decoration-dotted underline-offset-2 hover:text-white transition-colors disabled:opacity-40'
 
-export default function UnitsSection({ root, units, contracts, caseCounts, basePath, currentCustomerId, onChanged, rubrik }: Props) {
+export default function UnitsSection({ root, units, contracts, caseCounts, basePath, currentCustomerId, onChanged, rubrik, contractSites = [] }: Props) {
   const navigate = useNavigate()
   const [siteModal, setSiteModal] = useState<{ site: ReturnType<typeof toExistingSite> | null } | null>(null)
   const [confirmUnit, setConfirmUnit] = useState<RecordCustomer | null>(null)
@@ -171,8 +175,10 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
           </div>
           <div>
           {units.map((unit) => {
-            const unitContracts = contracts.filter((c) => c.customer_id === unit.id)
-            const activeContracts = unitContracts.filter((c) => !isEndedContract(c))
+            // Antal avtal: egna, täcker-alla och omfattningsrader (kundkortTal.avtalForEnhet).
+            // Årsvärdet är bara enhetens egna avtal; ett täcker-alla-avtals premie hör till avtalets kund.
+            const unitContracts = avtalForEnhet(unit, contracts, contractSites)
+            const activeContracts = unitContracts.filter((c) => c.customer_id === unit.id && !isEndedContract(c))
             const annual = activeContracts.reduce((sum, c) => sum + contractAnnualValue(c), 0)
             const cases = caseCounts[unit.id] ?? 0
             const isCurrent = unit.id === currentCustomerId

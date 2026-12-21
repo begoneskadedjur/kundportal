@@ -28,6 +28,7 @@ import { expandedRowCount, layoutUnits, type RegionLookup } from './unitGroups'
 import type { ContractLine } from './useKundkortData'
 import { LANK, SEKTION_LANK, TABELL, TABELL_HUVUD, TABELL_RAD } from './styles'
 import { nastaSistaUppsagningsdag } from '../../../../../shared/avtalsTidslinje'
+import { avtaletsSistaDag } from '../../../../../shared/kundkortTal'
 import { Fakta, FaktaLista, RadPil, Sektion, SektionsRubrik, StatusPunkt, TomText } from './ui'
 
 export interface AgreementDocumentProps {
@@ -222,7 +223,8 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
   const status = statusFor(c)
   const premium = tc.partsPremium ?? contractEffectiveAnnualValue(c, p.premiumEvents)
   const start = c.contract_start_date ?? c.start_date
-  const end = c.contract_end_date
+  // Avtalstidens sista dag (dagen före periodskiftet), samma som Löptid
+  const end = avtaletsSistaDag(c)
   const signed = (c as { signed_at?: string | null }).signed_at ?? null
 
   const headLine = [

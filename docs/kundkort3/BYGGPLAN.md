@@ -5,6 +5,22 @@ Underlag: Fables skiss (`skiss.html`, tre kundtyper, FUNKTIONER-listan med 58 fu
 
 **Ändring från Christian 2026-12-21:** ingen funktionsflagga och inget gammalt och nytt kundkort parallellt. Nya kortet ersätter det gamla etapp för etapp. Varje etapp lämnar ett komplett fungerande kundkort på main. När en funktion flyttas tas den gamla vägen bort eller länkas om i samma leverans. Klicktestlistan körs direkt efter push. Gamla `?tab=`- och `?urval=`-länkar och notiser fungerar för alltid.
 
+## Beslut 2026-12-21 (Christian) som gäller före allt annat i planen
+
+| Fråga | Beslut |
+|---|---|
+| 1 Versionsnummer | Enligt rekommendationen: 3.169.0 och uppåt för etapp 1 till 3, 4.0.0 för ramen. |
+| 2 Ordningen | Talen först. Laddningen rättas också, men Christian upplever den inte som långsam: lägg inte mer tid där än planen anger. |
+| 3, 4 URL och bakåtknapp | Enligt rekommendationen. |
+| 5 Tilläggsstationer | **Merförsäljning.** Avtalsintäkt är bara årspremien. Merförsäljning är tillägg och arbete utöver avtalet. Gäller överallt (Fakturering, Intäkter, Översikt). |
+| 6 Utkast | **En faktura räknas som fakturerad först när den är skickad.** Annars är den väntande och visas på egen rad. |
+| 7 Datum | Enligt rekommendationen: ÅÅÅÅ-MM-DD. |
+| 8 Fortnox-fakturor | **Inga fler importerade fakturor.** Finns underlaget i Fortnox ska portalen skapa en motsvarande faktura, exakt som våra egna (samma tabeller och rader, kopplad till Fortnox-dokumentet så att statusändringar som betald och förfallen följer med dynamiskt), så att den ser ut att komma från vårt system. Finns underlaget inte i Fortnox är det fakturerat i ett gammalt system och är "importerad historik". Etapp 3 görs om enligt detta (se etapp 3 nedan). Att skapa fakturorna är en datakörning: torrkör, visa listan och få Christians ja innan något skrivs. |
+| 9 till 13 | Enligt rekommendationerna. Migrationer (schema) får köras. Datakörningar kräver ja. |
+| 14 Klicktest | Orkestreraren eller en agent klicktestar, utan massor av skärmdumpar. Lätta klicktester efter var tredje etapp (efter 3, 6, 9, 12) och ett genomgående klicktest när allt är byggt. Högst 1 till 3 agenter samtidigt. |
+
+**Etapp 3 (ändrad):** Mål: alla fakturor som finns i Fortnox för kunder i portalen finns också som portalfakturor. 1) En tjänst som för en Fortnox-faktura som saknas i `invoices` skapar en faktura med `invoice_items` på samma sätt som våra egna utkast (kund, avtal och period när det går att avgöra, annars som merförsäljning på kunden), med `fortnox_document_number` satt så att befintlig statussynk (betald, delbetald, förfallen, krediterad) fungerar, och markerad som skapad ur Fortnox i en kolumn eller ett fält som inte syns som "importerad". 2) Torrkörning som listar alla 196 (och nya framåt) med föreslagen koppling, för Christians ja. 3) Efter ja: körningen, och ett nattligt steg som gör samma sak för nya Fortnox-fakturor som saknas. 4) "Importerad" används bara för historik som inte finns i Fortnox. Kundkortet visar då inga särskilda "Skickad direkt i Fortnox"-rader, eftersom fakturorna finns som vanliga fakturor.
+
 ---
 
 ## Innehåll

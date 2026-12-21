@@ -4,8 +4,8 @@
 // modell. Delas av gamla avtalskartan (§ 5 och brickflödet) och nya
 // kundkortets "Besluta tillägg". Samma regel som arbetslistans addon_decide.
 
-import { useEffect, useState } from 'react'
-import { supabase } from '../lib/supabase'
+import { useMemo } from 'react'
+import { tillaggsbrickorFran, useStationer, type StationerResultat } from '../components/admin/customers/record/kundkort2/useStationer'
 import type { AddonBrick } from '../types/addonStations'
 
 export interface StationCount {
@@ -117,54 +117,27 @@ export function bricksForUnits(addonBricksByCustomer: Map<string, AddonBrick[]>,
 }
 
 /**
+ * Brickorna och stationsantalen ur kundkortets stationsrader (useStationer).
+ * Kundkortet läser stationerna en gång och räknar brickorna här ur samma rader.
+ */
+export function addonBricksFromStationer(stationer: StationerResultat): AddonBricksResult {
+  const built = stationer.rader
+    ? (() => {
+        const { outdoor, indoor } = tillaggsbrickorFran(stationer.rader)
+        return buildAddonBricks(outdoor, indoor)
+      })()
+    : { stationsByCustomer: new Map<string, StationCount>(), addonBricksByCustomer: new Map<string, AddonBrick[]>() }
+  return { ...built, loaded: !!stationer.rader, loadCount: stationer.laddningar }
+}
+
+/**
  * Läser stationerna för familjen (huvudkontoret plus enheterna). reloadKey
  * byts efter ett beslut (ett tal eller ett memoiserat värde: allt som byter
  * identitet läser om). familyIds jämförs som text, så en ny array med samma
- * id:n läser inte om.
+ * id:n läser inte om. Läsningen är kundkortets (useStationer, med
+ * sidindelning), så över 1 000 stationer klipps inte längre.
  */
 export function useAddonBricks(familyIds: string[], reloadKey: unknown, enabled = true): AddonBricksResult {
-  const [result, setResult] = useState<AddonBricksResult>({
-    stationsByCustomer: new Map(),
-    addonBricksByCustomer: new Map(),
-    loaded: false,
-    loadCount: 0,
-  })
-  const idsKey = familyIds.join(',')
-  useEffect(() => {
-    let cancelled = false
-    const ids = idsKey ? idsKey.split(',') : []
-    if (!enabled || ids.length === 0) return
-    ;(async () => {
-      try {
-        const [{ data: outdoor }, { data: indoor }] = await Promise.all([
-          supabase
-            .from('equipment_placements')
-            .select('id, customer_id, is_addon, station_type_id, addon_billing_model, addon_contract_mode, addon_contract_id, station_type:station_types(name)')
-            .in('customer_id', ids)
-            .eq('status', 'active'),
-          supabase
-            .from('indoor_stations')
-            .select('id, is_addon, station_type_id, addon_billing_model, addon_contract_mode, addon_contract_id, station_type:station_types(name), floor_plan:floor_plans!inner(customer_id)')
-            .eq('status', 'active')
-            .in('floor_plan.customer_id', ids),
-        ])
-        if (cancelled) return
-        type IndoorRow = Omit<AddonStationRow, 'customer_id'> & { floor_plan: { customer_id: string } | { customer_id: string }[] | null }
-        const indoorRows: AddonStationRow[] = []
-        for (const r of (indoor ?? []) as unknown as IndoorRow[]) {
-          const fp = Array.isArray(r.floor_plan) ? r.floor_plan[0] : r.floor_plan
-          if (fp?.customer_id) indoorRows.push({ ...r, customer_id: fp.customer_id })
-        }
-        const built = buildAddonBricks((outdoor ?? []) as unknown as AddonStationRow[], indoorRows)
-        setResult((prev) => ({ ...built, loaded: true, loadCount: prev.loadCount + 1 }))
-      } catch (err) {
-        console.error('Kunde inte räkna stationer för avtalskartan:', err)
-        if (!cancelled) setResult((prev) => ({ ...prev, loadCount: prev.loadCount + 1 }))
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [idsKey, reloadKey, enabled])
-  return result
+  const stationer = useStationer(familyIds, reloadKey, enabled)
+  return useMemo(() => addonBricksFromStationer(stationer), [stationer.rader, stationer.laddningar]) // eslint-disable-line react-hooks/exhaustive-deps
 }

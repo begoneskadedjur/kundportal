@@ -2,13 +2,15 @@
 // Det kundkortets träd och avtalsöversikt behöver utöver useCustomerRecord:
 // avtalens delar, antal stationer per enhet (och vilken enhet en station hör
 // till, för fakturornas urval) och avtalens rader (§ 4 Ingår i premien och
-// tilläggen). Allt hämtas en gång per kund och avtalsuppsättning.
+// tilläggen). Allt hämtas en gång per kund och avtalsuppsättning. Stationerna
+// läses i useStationer.ts och räknas här bara om (stationInfoFran där).
 
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../../../../lib/supabase'
 import { ContractPartsService } from '../../../../../services/contractPartsService'
 import type { ContractPart } from '../../../../../types/contractParts'
 import { moneyPerStation, type AddonStation, type StationMoney } from './tillagg'
+import { tillaggsstationerFran, type StationRad } from './useStationer'
 import { CustomerNoteService } from '../../../../../services/customerNoteService'
 import type { CustomerNote } from '../../../../../types/customerNotes'
 
@@ -91,64 +93,6 @@ export function useContractPartsFor(contractIds: string[], reloadKey: number) {
   return parts
 }
 
-export function useStationInfo(familyIds: string[]): StationInfo | null {
-  const [info, setInfo] = useState<StationInfo | null>(null)
-  const key = [...familyIds].sort().join(',')
-  useEffect(() => {
-    let cancelled = false
-    const ids = key ? key.split(',') : []
-    if (ids.length === 0) return
-    ;(async () => {
-      try {
-        const [outdoor, plans] = await Promise.all([
-          fetchAll<{ id: string; customer_id: string; is_addon: boolean | null; status: string | null; station_type_id: string | null }>((from, to) =>
-            supabase.from('equipment_placements').select('id, customer_id, is_addon, status, station_type_id').in('customer_id', ids).order('id').range(from, to)
-          ),
-          fetchAll<{ id: string; customer_id: string }>((from, to) =>
-            supabase.from('floor_plans').select('id, customer_id').in('customer_id', ids).order('id').range(from, to)
-          ),
-        ])
-        const planOwner = new Map(plans.map((p) => [p.id, p.customer_id]))
-        const planIds = [...planOwner.keys()]
-        const indoor = planIds.length
-          ? await fetchAll<{ id: string; floor_plan_id: string; is_addon: boolean | null; status: string | null; station_type_id: string | null; station_type: string | null }>((from, to) =>
-              supabase.from('indoor_stations').select('id, floor_plan_id, is_addon, status, station_type_id, station_type').in('floor_plan_id', planIds).order('id').range(from, to)
-            )
-          : []
-        const total = new Map<string, number>()
-        const addon = new Map<string, number>()
-        const unitOf = new Map<string, string>()
-        const byType = new Map<string, Map<string, number>>()
-        const add = (unit: string, isAddon: boolean, typeId: string | null) => {
-          total.set(unit, (total.get(unit) ?? 0) + 1)
-          if (isAddon) addon.set(unit, (addon.get(unit) ?? 0) + 1)
-          const m = byType.get(unit) ?? new Map<string, number>()
-          m.set(typeId ?? '', (m.get(typeId ?? '') ?? 0) + 1)
-          byType.set(unit, m)
-        }
-        for (const s of outdoor) {
-          unitOf.set(s.id, s.customer_id)
-          if (s.status !== 'removed') add(s.customer_id, !!s.is_addon, s.station_type_id)
-        }
-        for (const s of indoor) {
-          const unit = planOwner.get(s.floor_plan_id)
-          if (!unit) continue
-          unitOf.set(s.id, unit)
-          if (s.status !== 'removed') add(unit, !!s.is_addon, s.station_type_id ?? (s.station_type ? `kod:${s.station_type}` : null))
-        }
-        if (!cancelled) setInfo({ total, addon, unitOf, byType })
-      } catch (err) {
-        console.warn('[kundkort] kunde inte räkna stationer:', err)
-        if (!cancelled) setInfo({ total: new Map(), addon: new Map(), unitOf: new Map(), byType: new Map() })
-      }
-    })()
-    return () => {
-      cancelled = true
-    }
-  }, [key])
-  return info
-}
-
 export function useContractLines(contractIds: string[], reloadKey: number) {
   const [lines, setLines] = useState<Map<string, ContractLine[]> | null>(null)
   const key = [...contractIds].sort().join(',')
@@ -203,21 +147,19 @@ export interface AddonData {
   typeNames: Map<string, string>
 }
 
-type AddonRowDb = {
-  id: string
-  contract_id?: string | null
-  addon_contract_id: string | null
-  station_type_id: string | null
-  addon_billing_model: string | null
-  addon_contract_mode: string | null
-  addon_unit_price_annual: number | null
-  addon_unit_cost: number | null
-}
-
-const ADDON_COLS = 'id, addon_contract_id, station_type_id, addon_billing_model, addon_contract_mode, addon_unit_price_annual, addon_unit_cost'
-
-export function useAddonData(familyIds: string[], contractIds: string[], enabled: boolean, reloadKey: number): AddonData | null {
-  const [data, setData] = useState<AddonData | null>(null)
+/**
+ * Tillägg och utfall. Stationerna kommer från kundkortets enda
+ * stationsläsning (useStationer); här läses bara täckningen, stationstyperna
+ * och fakturaraderna som bär stationerna. null medan något saknas.
+ */
+export function useAddonData(
+  familyIds: string[],
+  contractIds: string[],
+  enabled: boolean,
+  reloadKey: number,
+  stationRows: StationRad[] | null
+): AddonData | null {
+  const [extra, setExtra] = useState<Omit<AddonData, 'stations'> | null>(null)
   const famKey = [...familyIds].sort().join(',')
   const conKey = [...contractIds].sort().join(',')
   useEffect(() => {
@@ -226,25 +168,12 @@ export function useAddonData(familyIds: string[], contractIds: string[], enabled
     const ids = famKey ? famKey.split(',') : []
     const cids = conKey ? conKey.split(',') : []
     if (ids.length === 0) {
-      setData({ stations: [], coverage: new Map(), money: new Map(), typeNames: new Map() })
+      setExtra({ coverage: new Map(), money: new Map(), typeNames: new Map() })
       return
     }
     ;(async () => {
       try {
-        const [outdoor, plans, types, coverage, items] = await Promise.all([
-          fetchAll<AddonRowDb & { customer_id: string }>((from, to) =>
-            supabase
-              .from('equipment_placements')
-              .select(`${ADDON_COLS}, customer_id, contract_id`)
-              .eq('is_addon', true)
-              .neq('status', 'removed')
-              .in('customer_id', ids)
-              .order('id')
-              .range(from, to)
-          ),
-          fetchAll<{ id: string; customer_id: string }>((from, to) =>
-            supabase.from('floor_plans').select('id, customer_id').in('customer_id', ids).order('id').range(from, to)
-          ),
+        const [types, coverage, items] = await Promise.all([
           fetchAll<{ id: string; name: string }>((from, to) => supabase.from('station_types').select('id, name').order('id').range(from, to)),
           fetchAll<{ station_id: string; source: string }>((from, to) =>
             supabase.from('addon_station_coverage').select('station_id, source').in('unit_customer_id', ids).is('released_at', null).order('id').range(from, to)
@@ -261,52 +190,20 @@ export function useAddonData(familyIds: string[], contractIds: string[], enabled
               )
             : Promise.resolve([]),
         ])
-        const planOwner = new Map(plans.map((p) => [p.id, p.customer_id]))
-        const planIds = [...planOwner.keys()]
-        const indoor = planIds.length
-          ? await fetchAll<AddonRowDb & { floor_plan_id: string }>((from, to) =>
-              supabase
-                .from('indoor_stations')
-                .select(`${ADDON_COLS}, floor_plan_id`)
-                .eq('is_addon', true)
-                .neq('status', 'removed')
-                .in('floor_plan_id', planIds)
-                .order('id')
-                .range(from, to)
-            )
-          : []
-        const toStation = (r: AddonRowDb, unitId: string, kind: 'outdoor' | 'indoor'): AddonStation => ({
-          id: r.id,
-          kind,
-          unitId,
-          contractId: r.addon_contract_id ?? r.contract_id ?? null,
-          typeId: r.station_type_id,
-          billingModel: r.addon_billing_model,
-          mode: r.addon_contract_mode,
-          priceAnnual: r.addon_unit_price_annual == null ? null : Number(r.addon_unit_price_annual),
-          cost: r.addon_unit_cost == null ? null : Number(r.addon_unit_cost),
-        })
-        const stations: AddonStation[] = [
-          ...outdoor.map((r) => toStation(r, r.customer_id, 'outdoor')),
-          ...indoor.flatMap((r) => {
-            const unit = planOwner.get(r.floor_plan_id)
-            return unit ? [toStation(r, unit, 'indoor')] : []
-          }),
-        ]
         const cov = new Map<string, string[]>()
         for (const c of coverage) cov.set(c.station_id, [...(cov.get(c.station_id) ?? []), c.source])
         const money = moneyPerStation(items.map((it) => ({ station_ids: it.station_ids, total_price: it.total_price, status: it.invoice?.status ?? null })))
-        if (!cancelled) setData({ stations, coverage: cov, money, typeNames: new Map(types.map((t) => [t.id, t.name])) })
+        if (!cancelled) setExtra({ coverage: cov, money, typeNames: new Map(types.map((t) => [t.id, t.name])) })
       } catch (err) {
         console.warn('[kundkort] kunde inte läsa tilläggen:', err)
-        if (!cancelled) setData({ stations: [], coverage: new Map(), money: new Map(), typeNames: new Map() })
+        if (!cancelled) setExtra({ coverage: new Map(), money: new Map(), typeNames: new Map() })
       }
     })()
     return () => {
       cancelled = true
     }
   }, [famKey, conKey, enabled, reloadKey])
-  return data
+  return useMemo(() => (extra && stationRows ? { ...extra, stations: tillaggsstationerFran(stationRows) } : null), [extra, stationRows])
 }
 
 /**

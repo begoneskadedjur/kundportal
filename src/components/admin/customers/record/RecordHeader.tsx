@@ -9,12 +9,12 @@ import { Link, useNavigate } from 'react-router-dom'
 import { AlertTriangle, CornerLeftUp, ExternalLink } from 'lucide-react'
 import {
   customerRowName,
-  formatDateSv,
   formatKr,
   type RecordCustomer,
 } from '../../../../hooks/useCustomerRecord'
 import type { RecordTimelineEvent } from './ContractTimelineList'
 import { regionalKindLabel } from '../../../../shared/siteHierarchy'
+import { datum, raknaEnheterAvAntal } from '../../../../shared/kundkortTal'
 
 interface Props {
   /** Raden som visas (org eller enhet) */
@@ -92,25 +92,25 @@ export default function RecordHeader({
   const metaSegments: React.ReactNode[] = []
   metaSegments.push(<FortnoxStatus key="fortnox" customer={customer} root={root} />)
   if (orgNumber) metaSegments.push(<span key="orgnr">Org.nr {orgNumber}</span>)
+  // Regioner räknas aldrig som enheter (kundkortTal.raknaEnheter)
+  const antalEnheter = raknaEnheterAvAntal(!!root.is_regional, unitsCount, regionsCount)
   if (isMultisite && root.is_regional) {
-    // Regionskund: regioner och vanliga enheter räknas var för sig
-    const plainUnits = unitsCount - regionsCount
     metaSegments.push(<span key="multisite">Regionskund</span>)
     metaSegments.push(
       <span key="regions" className="tabular-nums">
-        {regionsCount} {regionsCount === 1 ? 'region' : 'regioner'}
+        {antalEnheter.regioner} {antalEnheter.regioner === 1 ? 'region' : 'regioner'}
       </span>
     )
     metaSegments.push(
       <span key="units" className="tabular-nums">
-        {plainUnits} {plainUnits === 1 ? 'enhet' : 'enheter'}
+        {antalEnheter.enheter} {antalEnheter.enheter === 1 ? 'enhet' : 'enheter'}
       </span>
     )
   } else if (isMultisite) {
     metaSegments.push(<span key="multisite">Multisite</span>)
     metaSegments.push(
       <span key="units" className="tabular-nums">
-        {unitsCount} {unitsCount === 1 ? 'enhet' : 'enheter'}
+        {antalEnheter.enheter} {antalEnheter.enheter === 1 ? 'enhet' : 'enheter'}
       </span>
     )
   }
@@ -179,7 +179,7 @@ export default function RecordHeader({
         )}
         {nextEvent && (
           <span className="text-slate-400">
-            {' '}· Nästa: {nextEvent.title.toLowerCase()} {formatDateSv(nextEvent.date)}
+            {' '}· Nästa: {nextEvent.title.toLowerCase()} {datum(nextEvent.date)}
           </span>
         )}
       </div>

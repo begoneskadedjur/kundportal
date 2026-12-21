@@ -7,10 +7,12 @@
 // aldrig fakturerats — summeras de rakt av visar Maserfrakt en kvartsmiljon i
 // merförsäljning som inte finns.
 //
-// Uppdelningen speglar hur verksamheten tänker:
-//   Avtalsintäkt   årspremien — den förutsägbara basen (invoice_type='contract')
-//   Merförsäljning arbete utanför avtalet, mätt PER KUND (adhoc/case/private)
-//   Avtalstillägg  höjer premien framåt — eget block, aldrig hopsummerat
+// Uppdelningen (beslut 2026-12-21, en källa i src/shared/kundkortTal.ts):
+//   Årspremie              avtalsintäkten, bara premien
+//   Tillägg                tilläggsstationer, merförsäljning
+//   Arbete utöver avtalet  ärenden och arbete, merförsäljning
+//   Avtalstillägg          höjer premien framåt, eget block, aldrig hopsummerat
+// Fakturor som väntar på godkännande räknas inte som intäkt.
 //
 // Alla belopp ex moms (subtotal).
 
@@ -18,7 +20,6 @@ import { useMemo, useState } from 'react'
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import {
   customerRowName,
-  formatDateSv,
   formatKr,
   type RecordAddition,
   type RecordBillingItem,
@@ -28,7 +29,8 @@ import {
   type RecordWorkItem,
   isLegacyArchived,
 } from '../../../../hooks/useCustomerRecord'
-import { buildRevenueEntries, sumPipeline, sumRevenue } from '../../../../utils/customerRevenue'
+import { sumPipeline } from '../../../../utils/customerRevenue'
+import { datum, intakter, summeraIntakter } from '../../../../shared/kundkortTal'
 import WorkChainSection from './WorkChainSection'
 
 interface Props {
@@ -45,8 +47,9 @@ interface Props {
 }
 
 const SLAG = [
-  { id: 'contract', label: 'Avtalsintäkt', hint: 'årspremie', dot: 'bg-[#20c58f]' },
-  { id: 'extra', label: 'Merförsäljning', hint: 'arbete utanför avtalet', dot: 'bg-[#20c58f]/50' },
+  { id: 'premie', label: 'Årspremie', hint: 'avtalsintäkt', dot: 'bg-[#20c58f]' },
+  { id: 'tillagg', label: 'Tillägg', hint: 'tilläggsstationer, merförsäljning', dot: 'bg-[#20c58f]/70' },
+  { id: 'arbete', label: 'Arbete utöver avtalet', hint: 'merförsäljning', dot: 'bg-[#20c58f]/40' },
 ] as const
 
 export default function RevenueSection({ root, units, invoices, additions, cases, billingItems, workItems }: Props) {
@@ -58,9 +61,10 @@ export default function RevenueSection({ root, units, invoices, additions, cases
     // Arkiverade ClickUp-ärenden (legacy_archived_at) syns i ärendelistan men
     // räknas aldrig i kortets siffror.
     const kpiCases = cases.filter((c) => !isLegacyArchived(c))
-    const all = buildRevenueEntries(invoices, kpiCases, root.id, billingItems)
+    const res = intakter({ invoices, cases: kpiCases, billingItems, fallbackCustomerId: root.id })
+    const all = res.poster
     const entries = showHistorical ? all : all.filter((e) => !e.historical)
-    const totals = sumRevenue(entries)
+    const totals = summeraIntakter(entries)
     const pipeline = sumPipeline(kpiCases)
 
     // Per år — bara år med data. Ett enda år ger ingen kurva värd namnet.
@@ -69,7 +73,7 @@ export default function RevenueSection({ root, units, invoices, additions, cases
       const y = (e.date ?? '').slice(0, 4)
       if (!y) continue
       const row = yearMap.get(y) ?? { year: y, avtal: 0, mer: 0 }
-      if (e.kind === 'contract') row.avtal += e.amount
+      if (e.slag === 'premie') row.avtal += e.amount
       else row.mer += e.amount
       yearMap.set(y, row)
     }
@@ -92,10 +96,11 @@ export default function RevenueSection({ root, units, invoices, additions, cases
 
     return {
       total: totals.total,
-      contractSum: totals.contract,
-      extraSum: totals.extra,
+      sums: { premie: totals.premie, tillagg: totals.tillagg, arbete: totals.arbete },
+      vantar: res.fakturor.vantar,
+      vantarAntal: res.fakturor.vantarAntal,
       historicalSum,
-      count: totals.count,
+      count: totals.antal,
       // Finns det något alls att visa, oavsett filter? Styr tomma läget.
       allCount: all.length,
       perYear,
@@ -125,15 +130,16 @@ export default function RevenueSection({ root, units, invoices, additions, cases
           <span className="text-2xl font-semibold text-[#20c58f] tabular-nums">{formatKr(model.total)}</span>
         </div>
 
-        {/* Proportionsstapel — ingen chartlib behövs för två segment */}
+        {/* Proportionsstapel, ingen chartlib behövs för tre segment */}
         <div className="flex h-2 rounded-full overflow-hidden bg-slate-800 mb-3">
-          <div className="bg-[#20c58f]" style={{ width: `${pct(model.contractSum)}%` }} />
-          <div className="bg-[#20c58f]/50" style={{ width: `${pct(model.extraSum)}%` }} />
+          {SLAG.map((s) => (
+            <div key={s.id} className={s.dot} style={{ width: `${pct(model.sums[s.id])}%` }} />
+          ))}
         </div>
 
         <dl className="space-y-1.5">
           {SLAG.map((s) => {
-            const value = s.id === 'contract' ? model.contractSum : model.extraSum
+            const value = model.sums[s.id]
             return (
               <div key={s.id} className="flex items-baseline gap-2 text-sm">
                 <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`} aria-hidden />
@@ -148,6 +154,16 @@ export default function RevenueSection({ root, units, invoices, additions, cases
             )
           })}
         </dl>
+
+        {model.vantar > 0 && (
+          <p className="flex items-baseline gap-2 mt-3 pt-3 border-t border-slate-700/60 text-xs text-slate-500">
+            <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-slate-500" aria-hidden />
+            <span>
+              Väntar på godkännande: {model.vantarAntal} {model.vantarAntal === 1 ? 'faktura' : 'fakturor'}, räknas inte som intäkt förrän de skickats
+            </span>
+            <span className="ml-auto tabular-nums text-slate-400 shrink-0">{formatKr(model.vantar)}</span>
+          </p>
+        )}
 
         {model.historicalSum > 0 && (
           <label className="flex items-center gap-2 mt-3 pt-3 border-t border-slate-700/60 text-xs text-slate-400 cursor-pointer">
@@ -231,7 +247,7 @@ export default function RevenueSection({ root, units, invoices, additions, cases
                 labelStyle={{ color: '#e2e8f0' }}
                 formatter={(v: number, name: string) => [formatKr(v), name]}
               />
-              <Bar dataKey="avtal" name="Avtalsintäkt" stackId="a" fill="#20c58f" />
+              <Bar dataKey="avtal" name="Årspremie" stackId="a" fill="#20c58f" />
               <Bar dataKey="mer" name="Merförsäljning" stackId="a" fill="#20c58f" fillOpacity={0.45} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
@@ -239,7 +255,7 @@ export default function RevenueSection({ root, units, invoices, additions, cases
             <thead>
               <tr className="text-slate-500 border-b border-slate-800">
                 <th className="text-left font-medium py-1.5">År</th>
-                <th className="text-right font-medium py-1.5">Avtal</th>
+                <th className="text-right font-medium py-1.5">Årspremie</th>
                 <th className="text-right font-medium py-1.5">Merförsäljning</th>
                 <th className="text-right font-medium py-1.5">Totalt</th>
               </tr>
@@ -290,7 +306,7 @@ export default function RevenueSection({ root, units, invoices, additions, cases
             {additions.map((a) => (
               <li key={a.id} className="flex items-baseline gap-3 text-sm">
                 <span className="text-xs text-slate-500 tabular-nums w-[76px] shrink-0">
-                  {formatDateSv(a.effective_from)}
+                  {datum(a.effective_from)}
                 </span>
                 <span className="text-slate-300 truncate min-w-0 flex-1">
                   {a.description ?? 'Avtalstillägg'}

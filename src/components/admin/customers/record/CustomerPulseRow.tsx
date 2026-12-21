@@ -8,7 +8,6 @@
 // tabular-nums så kolumnerna står stilla vid omhämtning.
 
 import {
-  formatDateSv,
   formatKr,
   type RecordCase,
   type RecordContract,
@@ -17,6 +16,7 @@ import {
 } from '../../../../hooks/useCustomerRecord'
 import { contractState } from '../../../../utils/contractLifecycle'
 import { sessionLateness } from '../../../../utils/caseCategory'
+import { datum, fakturaLage, idag, senasteFaktura } from '../../../../shared/kundkortTal'
 import { Sektion, Siffra, Siffror, type SiffraTon } from './kundkort2/ui'
 
 interface Props {
@@ -57,22 +57,13 @@ export default function CustomerPulseRow({
     (s) => sessionLateness(s.scheduled_at, s.status ?? '') !== 'ontime'
   ).length
 
-  const liveInvoices = invoices.filter((i) => (i.status ?? '') !== 'cancelled')
-  const todayKey = today.slice(0, 10)
-  // Senaste = den som faktiskt nått kunden eller vars period börjat. Utkast
-  // för kommande år ligger med framtida period och är inte "senaste" något.
-  const latestInvoice =
-    [...liveInvoices]
-      .filter((i) => !!i.sent_at || (i.billing_period_start ?? '') <= todayKey)
-      .sort((a, b) => (b.billing_period_start ?? '').localeCompare(a.billing_period_start ?? ''))[0] ?? null
-  // Bara SKICKADE fakturor kan förfalla — en faktura som väntar på godkännande
+  // Senaste = den senaste som nått kunden (skickad eller betald), efter
+  // fakturadatum. Utkast räknas aldrig. Samma källa som Fakturering.
+  const todayKey = idag()
+  const latest = senasteFaktura(invoices, todayKey)
+  // Bara SKICKADE fakturor kan förfalla: en faktura som väntar på godkännande
   // har aldrig nått kunden, hur gammalt förfallodatumet än är.
-  const overdue = liveInvoices.filter(
-    (i) =>
-      i.due_date &&
-      i.due_date < todayKey &&
-      ['sent', 'invoiced', 'booked'].includes((i.status ?? '').toLowerCase())
-  ).length
+  const overdue = invoices.filter((i) => fakturaLage(i, todayKey) === 'forfallen').length
 
   const openCases = cases.filter(
     (c) => !c.completed_date && !['Avslutat', 'Stängt', 'Borttaget'].includes(c.status)
@@ -100,14 +91,14 @@ export default function CustomerPulseRow({
     },
     {
       label: 'Nästa besök',
-      value: nextVisit ? formatDateSv(nextVisit.scheduled_at) : '–',
+      value: nextVisit ? datum(nextVisit.scheduled_at) : '–',
       hint: nextVisit?.technician_name ?? (lateVisits > 0 ? `${lateVisits} försenade` : 'inget bokat'),
       tone: lateVisits > 0 ? 'warn' : nextVisit ? 'neutral' : 'warn',
     },
     {
       label: 'Senaste faktura',
-      value: latestInvoice ? formatKr(Number(latestInvoice.subtotal ?? 0)) : '–',
-      hint: overdue > 0 ? `${overdue} förfallna` : latestInvoice?.billing_period_start ? formatDateSv(latestInvoice.billing_period_start) : null,
+      value: latest ? formatKr(Number(latest.faktura.subtotal ?? 0)) : '–',
+      hint: overdue > 0 ? `${overdue} förfallna` : latest ? latest.datum : null,
       tone: overdue > 0 ? 'bad' : 'neutral',
     },
     {

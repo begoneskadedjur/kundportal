@@ -13,11 +13,13 @@ export default function CustomerRecordPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const location = useLocation()
-  const { data, loading, error, refetch } = useCustomerRecord(id)
+  const { data, loading, error, refetch, retry } = useCustomerRecord(id)
 
   // Fungerar för /admin, /koordinator och /saljare — samma sidkomponent
   const basePath = `${location.pathname.split('/befintliga-kunder')[0]}/befintliga-kunder`
 
+  // Snurran visas bara tills kärnan finns (kunden, enheterna, avtalen). Övriga
+  // datamängder laddar i kortet med eget laddläge och egen felruta.
   if (loading) {
     return (
       <div className="min-h-screen bg-slate-950 flex items-center justify-center">
@@ -60,7 +62,7 @@ export default function CustomerRecordPage() {
           Befintliga kunder
         </button>
 
-        <CustomerRecordContent data={data} basePath={basePath} density="full" onDataChanged={refetch} />
+        <CustomerRecordContent data={data} basePath={basePath} density="full" onDataChanged={refetch} onRetry={retry} />
       </div>
     </div>
   )

@@ -45,6 +45,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.169.0',
+    date: '2026-12-21',
+    title: 'Kundkortets siffror stämmer och laddar snabbare',
+    items: [
+      { kind: 'buggfix', text: 'Kundkortet visar samma sista uppsägningsdag överallt. Avtal med option visar i stället sista dag för beslut om option' },
+      { kind: 'buggfix', text: 'Fakturering och Intäkter visar samma belopp. Tilläggsstationer räknas som merförsäljning, avtalsintäkt är bara årspremien' },
+      { kind: 'andring', text: 'En faktura räknas som fakturerad först när den är skickad. Fakturor som väntar på godkännande står på en egen rad. Därför kan totalerna bli lägre än förut' },
+      { kind: 'buggfix', text: 'Underlag som redan har en faktura räknas inte två gånger, och regioner räknas inte som enheter' },
+      { kind: 'andring', text: 'Kundkortet visar huvudet direkt och laddar resten i bakgrunden. Flikarna laddas först när de öppnas' },
+      { kind: 'nyhet', text: 'Går något inte att hämta står det vad, med knappen Försök igen, i stället för en tom lista' },
+    ],
+  },
+  {
     version: '3.168.1',
     date: '2026-12-21',
     title: 'Förklaring bakom varje inställning',

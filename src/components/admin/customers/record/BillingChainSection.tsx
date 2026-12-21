@@ -10,6 +10,9 @@
 // faktureringssidan och avtalskartans § 6:
 //   Årspremie            invoice_type contract, kind premium (samlad eller per avtal)
 //   Merförsäljning avtal tilläggsstationer (kind equipment) + ärendefakturor (adhoc)
+//   Väntar på godkännande utkast som inte nått kunden, räknas inte som fakturerat
+// Klassning, läge och summor kommer från src/shared/kundkortTal.ts (samma
+// källa som Intäkter och Översikten), beslut 2026-12-21.
 // Kommande fakturor räknas ur avtalskartans planerare och visas utan att
 // finnas i databasen; klick öppnar en förhandsvisning.
 //
@@ -22,7 +25,6 @@ import { AlertTriangle, CalendarClock, CheckCircle2, ChevronRight, Circle, Clock
 import {
   contractDisplayName,
   customerRowName,
-  formatDateSv,
   formatKr,
   formatMonthSv,
   type RecordBillingItem,
@@ -31,7 +33,15 @@ import {
   type RecordCustomer,
   type RecordInvoice,
 } from '../../../../hooks/useCustomerRecord'
-import { isCaseCompleted } from '../../../../utils/customerRevenue'
+import {
+  datum,
+  fakturaLage,
+  fakturaSlag,
+  fakturaUrsprung,
+  intakter,
+  kvarExMoms,
+  type FakturaLage,
+} from '../../../../shared/kundkortTal'
 import type { BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
 import { useUpcomingInvoices } from './useUpcomingInvoices'
 import { Icon } from '../../../icons/Icon'
@@ -54,49 +64,30 @@ const STATUS_META: Record<AggStatus, { label: string; className: string; Icon: t
 
 const STEP_ORDER: AggStatus[] = ['pending', 'sent', 'paid']
 
-/** Statusar där fakturan faktiskt nått kunden och alltså KAN förfalla. */
-const DELIVERED = ['sent', 'invoiced', 'booked']
-
 /**
- * Fakturans status → visningsstatus.
- *
- * Förfallen kräver att fakturan är SKICKAD. Ett passerat förfallodatum ensamt
- * räcker inte: 40 fakturor på 927 tkr ligger i 'pending_approval' med gammalt
- * due_date — de har aldrig nått kunden och kan därför inte vara förfallna.
- * De är osända, vilket är ett internt ärende, inte en betalningspåminnelse.
+ * Fakturans läge (kundkortTal.fakturaLage) som visningsstatus. Förfallen
+ * kräver att fakturan är skickad; utkast väntar på godkännande.
  */
+const LAGE_TILL_STATUS: Record<FakturaLage, AggStatus> = {
+  utkast: 'pending',
+  skickad: 'sent',
+  delbetald: 'partial',
+  betald: 'paid',
+  forfallen: 'overdue',
+  makulerad: 'cancelled',
+}
 function invoiceStatus(inv: RecordInvoice): AggStatus {
-  const s = (inv.status ?? '').toLowerCase()
-  if (s === 'cancelled') return 'cancelled'
-  if (s === 'paid') return 'paid'
-  // Kvar att betala enligt Fortnox: 0 = betald även om statusen hängt kvar,
-  // en rest = delbetald. Utan saldo gäller statusen.
-  const balance = inv.balance_due != null ? Number(inv.balance_due) : null
-  if (balance === 0) return 'paid'
-  const today = new Date().toISOString().slice(0, 10)
-  if (DELIVERED.includes(s)) {
-    if (inv.due_date && inv.due_date < today) return 'overdue'
-    return balance != null && balance > 0 && balance < Number(inv.total_amount ?? 0) ? 'partial' : 'sent'
-  }
-  return 'pending'
+  return LAGE_TILL_STATUS[fakturaLage(inv)]
 }
 
 /** Kvar att betala exkl. moms, om Fortnox-saldot är känt och en del är betald. */
-function remainingExVat(inv: RecordInvoice): number | null {
-  const balance = inv.balance_due != null ? Number(inv.balance_due) : null
-  const total = Number(inv.total_amount ?? 0)
-  const subtotal = Number(inv.subtotal ?? 0)
-  if (balance == null || balance <= 0 || total <= 0) return null
-  return Math.round(balance * (subtotal / total) * 100) / 100
-}
+const remainingExVat = (inv: RecordInvoice): number | null => kvarExMoms(inv)
 
 /** Vad fakturan avser: årspremie, tilläggsstationer eller arbete utöver avtalet. */
 type InvoiceKind = 'premium' | 'equipment' | 'upsell'
+const SLAG_TILL_KIND = { premie: 'premium', tillagg: 'equipment', arbete: 'upsell' } as const
 function invoiceKind(inv: RecordInvoice): InvoiceKind {
-  if ((inv.invoice_type ?? '') !== 'contract') return 'upsell'
-  const k = inv.contract_invoice_kind ?? 'premium'
-  if (k === 'equipment' || k === 'equipment_monthly' || k === 'equipment_gap') return 'equipment'
-  return 'premium'
+  return SLAG_TILL_KIND[fakturaSlag(inv)]
 }
 
 const PLAN_KIND_LABEL: Record<string, string> = {
@@ -149,52 +140,38 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
   const groups = useMemo(() => {
     const byPeriod = (a: RecordInvoice, b: RecordInvoice) =>
       (b.billing_period_start ?? '').localeCompare(a.billing_period_start ?? '')
+    // Utkast och fakturor som väntar på godkännande har inte nått kunden och
+    // står på egen rad, inte bland det fakturerade.
+    const pending = (i: RecordInvoice) => fakturaLage(i) === 'utkast'
     return {
-      premium: invoices.filter((i) => invoiceKind(i) === 'premium').sort(byPeriod),
-      extra: invoices.filter((i) => invoiceKind(i) !== 'premium').sort(byPeriod),
+      premium: invoices.filter((i) => !pending(i) && invoiceKind(i) === 'premium').sort(byPeriod),
+      extra: invoices.filter((i) => !pending(i) && invoiceKind(i) !== 'premium').sort(byPeriod),
+      pending: invoices.filter(pending).sort(byPeriod),
     }
   }, [invoices])
 
+  // Samma summor som Intäkter och Översikten: fakturerat (aldrig utkast),
+  // underlag utan faktura och utförda ärenden före portalen med beloppsspärren.
   const totals = useMemo(() => {
-    const live = invoices.filter((i) => (i.status ?? '') !== 'cancelled')
-    const sum = (rows: RecordInvoice[]) => rows.reduce((s, i) => s + Number(i.subtotal ?? 0), 0)
-    // Utförda ärenden utan egen faktura är intäkt som aldrig fakturerats i
-    // portalen (ClickUp-eran). De hör till kundens totalsiffra men har ingen
-    // fakturarad att visa — därför bara i summeringen, se noten under.
-    const invoicedCaseIds = new Set(live.filter((i) => i.case_id).map((i) => i.case_id))
-    const caseRevenue = cases
-      // Arkiverad ClickUp-historik (legacy_archived_at) räknas inte i siffrorna
-      .filter((c) => !c.legacy_archived_at && Number(c.price ?? 0) > 0 && isCaseCompleted(c) && !invoicedCaseIds.has(c.id))
-      .reduce((s, c) => s + Number(c.price ?? 0), 0)
-
-    // Fortnox-historik som bara finns i faktureringsunderlaget. 13 fakturor
-    // hos 11 kunder (274 tkr) blev aldrig invoices-rader — bland annat Kiabs
-    // F-348 och F-440, som annars försvinner helt ur portalen.
-    const invoiceKeys = new Set(
-      live.map((i) => `${i.customer_id}|${(i.billing_period_start ?? '').slice(0, 10)}`)
-    )
-    const orphanItems = billingItems.filter(
-      (b) =>
-        ['paid', 'invoiced', 'sent'].includes(b.status ?? '') &&
-        !invoiceKeys.has(`${b.customer_id}|${(b.billing_period_start ?? '').slice(0, 10)}`)
-    )
-    const orphanRevenue = orphanItems.reduce((s, b) => s + Number(b.total_price ?? 0), 0)
-
-    const equipment = sum(live.filter((i) => invoiceKind(i) === 'equipment'))
-    const upsell = sum(live.filter((i) => invoiceKind(i) === 'upsell')) + caseRevenue
+    const res = intakter({ invoices, cases, billingItems, fallbackCustomerId: root.id })
+    const orphanIds = new Set(res.poster.filter((p) => p.source === 'billing_item').map((p) => p.id))
+    const orphanItems = billingItems.filter((b) => orphanIds.has(b.id))
     return {
-      all: sum(live) + caseRevenue + orphanRevenue,
-      premium: sum(live.filter((i) => invoiceKind(i) === 'premium')),
-      equipment,
-      extra: equipment + upsell,
+      all: res.summor.total,
+      premium: res.summor.premie,
+      equipment: res.summor.tillagg,
+      extra: res.summor.merforsaljning,
       // Förfallet = det som faktiskt kvarstår, inte hela fakturan när en del är betald
-      overdue: live.filter((i) => invoiceStatus(i) === 'overdue').reduce((s, i) => s + (remainingExVat(i) ?? Number(i.subtotal ?? 0)), 0),
-      historical: sum(live.filter((i) => i.is_historical)) + caseRevenue + orphanRevenue,
-      caseRevenue,
+      overdue: res.fakturor.forfallet,
+      historical: res.summor.historik,
+      fortnox: res.fakturor.fortnox,
+      pending: res.fakturor.vantar,
+      pendingCount: res.fakturor.vantarAntal,
+      caseRevenue: res.summor.arenden,
       orphanItems,
-      orphanRevenue,
+      orphanRevenue: res.summor.underlag,
     }
-  }, [invoices, cases, billingItems])
+  }, [invoices, cases, billingItems, root.id])
 
   // Kommande fakturor ur avtalskartans planerare (delad med Översiktens
   // tidslinje): utkast som finns, perioder som skapas, och första perioden
@@ -219,20 +196,37 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
     <div className="space-y-5">
       {/* Sammanfattning: årspremie mot merförsäljning avtal, allt ex moms */}
       <div className="grid grid-cols-2 lg:grid-cols-4 rounded-2xl border border-slate-800 bg-slate-900/60 divide-x divide-y lg:divide-y-0 divide-slate-800 overflow-hidden">
-        <SumCell label="Fakturerat totalt" value={totals.all} hint="ex moms" />
+        <SumCell label="Fakturerat totalt" value={totals.all} hint="skickat, ex moms" />
         <SumCell label="Årspremie" value={totals.premium} hint="avtalens premie" tone="brand" />
         <SumCell
           label="Merförsäljning avtal"
           value={totals.extra}
-          hint={totals.equipment > 0 ? `varav tilläggsstationer ${formatKr(totals.equipment)}` : 'tillägg och arbete utöver avtalet'}
+          hint={totals.equipment > 0 ? `varav tillägg ${formatKr(totals.equipment)}` : 'tillägg och arbete utöver avtalet'}
           tone="brand"
         />
         {totals.overdue > 0 ? (
           <SumCell label="Förfallet" value={totals.overdue} hint="obetalt" tone="bad" />
         ) : (
-          <SumCell label="Varav historik" value={totals.historical} hint="från Fortnox" tone="muted" />
+          <SumCell
+            label="Varav historik"
+            value={totals.historical}
+            hint={totals.fortnox > 0 ? `varav Fortnox ${formatKr(totals.fortnox)}` : 'import och tiden före portalen'}
+            tone="muted"
+          />
         )}
       </div>
+
+      {/* Väntar på godkännande: har inte nått kunden och räknas inte som fakturerat */}
+      {groups.pending.length > 0 && (
+        <InvoiceGroup
+          title="Väntar på godkännande"
+          subtitle="har inte skickats, räknas inte som fakturerat"
+          rows={groups.pending}
+          describe={describe}
+          onOpen={setOpenInvoiceId}
+          onOpenImported={setOpenImported}
+        />
+      )}
 
       {groups.premium.length > 0 && (
         <InvoiceGroup
@@ -316,7 +310,7 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
                         {describePlanned(e)}
                         {existingNumber && <span className="font-mono"> · {existingNumber}</span>}
                         <span className="text-slate-600">
-                          {exists ? ` · skickas till Fortnox när den godkänts` : ` · skapas ${formatDateSv(p.invoiceDate)}`}
+                          {exists ? ` · skickas till Fortnox när den godkänts` : ` · skapas ${datum(p.invoiceDate)}`}
                         </span>
                       </span>
                       <ChevronRight className="w-3.5 h-3.5 text-slate-700 group-hover:text-[#20c58f] transition-colors shrink-0" />
@@ -339,10 +333,10 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
                   </span>
                   <span className="text-xs truncate min-w-0 flex-1">
                     {contracts.length > 1 ? `${contractDisplayName(b.contract)} · ` : ''}
-                    {formatDateSv(b.periodStart)} till {formatDateSv(b.periodEnd)}
-                    <span className="text-slate-600"> · utkastet skapas {formatDateSv(b.planDate)}</span>
+                    {datum(b.periodStart)} till {datum(b.periodEnd)}
+                    <span className="text-slate-600"> · utkastet skapas {datum(b.planDate)}</span>
                     {b.noticeDeadline && (
-                      <span className="text-slate-600"> om avtalet inte sägs upp senast {formatDateSv(b.noticeDeadline)}</span>
+                      <span className="text-slate-600"> om avtalet inte sägs upp senast {datum(b.noticeDeadline)}</span>
                     )}
                   </span>
                 </li>
@@ -358,7 +352,7 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
         <section>
           <div className="flex items-baseline gap-3 pb-1.5 border-b border-slate-800">
             <h3 className="text-sm font-semibold text-slate-100">Importerad historik</h3>
-            <span className="text-xs text-slate-500">från Fortnox</span>
+            <span className="text-xs text-slate-500">underlag utan faktura i portalen</span>
             <span className="ml-auto text-xs text-slate-400 tabular-nums shrink-0">
               {formatKr(totals.orphanRevenue)} <span className="text-slate-600">ex moms</span>
             </span>
@@ -378,11 +372,11 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
                   <span className="text-xs">{b.status === 'paid' ? 'Betald' : 'Skickad'}</span>
                 </span>
                 <span className="text-xs text-slate-500 truncate min-w-0 flex-1">
-                  {b.invoice_number && <span className="font-mono">F-{b.invoice_number}</span>}
+                  {b.invoice_number && <span className="font-mono">{/^\d+$/.test(b.invoice_number) ? `F-${b.invoice_number}` : b.invoice_number}</span>}
                   {b.article_name && <span> · {b.article_name}</span>}
                 </span>
                 <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-slate-600 border border-slate-700/70 rounded px-1.5 py-0.5">
-                  Fortnox
+                  {b.invoice_number && /^\d+$/.test(b.invoice_number) ? 'Fortnox' : 'Underlag'}
                 </span>
               </li>
             ))}
@@ -547,7 +541,7 @@ function InvoiceGroup({
                 <span className="text-slate-400">{describe(inv)}</span>
                 {inv.invoice_number && <span className="font-mono"> · {inv.invoice_number}</span>}
                 {inv.due_date && status === 'overdue' && (
-                  <span className="text-red-400"> · förföll {formatDateSv(inv.due_date)}</span>
+                  <span className="text-red-400"> · förföll {datum(inv.due_date)}</span>
                 )}
                 {partlyPaid && (status === 'overdue' || status === 'partial') && (
                   <span className={status === 'overdue' ? 'text-red-400' : 'text-amber-300'}>
@@ -564,7 +558,7 @@ function InvoiceGroup({
             // Bara F-nummer är hämtade ur Fortnox. Övrig historik skapades av
             // importen som antagande om betalda perioder och får inte se ut
             // som Fortnox-fakta (RBFG-fallet 2026-09-18).
-            const fromFortnox = (inv.invoice_number ?? '').startsWith('F-') || !!inv.fortnox_document_number
+            const fromFortnox = fakturaUrsprung(inv) === 'fortnox_import'
             return (
               <li key={inv.id}>
                 <button

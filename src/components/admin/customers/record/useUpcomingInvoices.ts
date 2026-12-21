@@ -12,7 +12,7 @@
 // parallellt (fliken är monterad men dold). upcoming = null medan den räknas,
 // vyerna visar då en laddningsmarkering.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { ContractInvoiceGenerator, type BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
 import { nextRenewal, DEFAULT_INVOICE_LEAD_DAYS, type PlanningContract } from '../../../../shared/contractPlanner'
 import { contractDisplayName, formatDateSv, formatKr, formatMonthSv, type RecordContract } from '../../../../hooks/useCustomerRecord'
@@ -35,6 +35,28 @@ export interface UpcomingInvoices {
   upcoming: BillingPlanEntry[] | null
   error: string | null
   beyond: BeyondPeriod[]
+  /** Räkna om planen (Försök igen). Gör inget när planen delas in utifrån. */
+  retry: () => void
+}
+
+/** Planeraren får räkna så här länge, sedan visas felrutan med Försök igen */
+export const PLAN_TIDSGRANS_MS = 15000
+
+/** Avvisar när löftet inte blivit klart inom ms (snurran får aldrig snurra utan slut). */
+export function medTidsgrans<T>(p: Promise<T>, ms: number, text: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(text)), ms)
+    p.then(
+      (v) => {
+        clearTimeout(t)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(t)
+        reject(e)
+      }
+    )
+  })
 }
 
 export function useUpcomingInvoices(
@@ -46,6 +68,7 @@ export function useUpcomingInvoices(
 ): UpcomingInvoices {
   const [ownUpcoming, setUpcoming] = useState<BillingPlanEntry[] | null>(null)
   const [ownError, setError] = useState<string | null>(null)
+  const [attempt, setAttempt] = useState(0)
   const useShared = shared !== undefined
 
   // Planen läses om när ett avtal sägs upp eller uppsägningen ångras (samma
@@ -63,7 +86,11 @@ export function useUpcomingInvoices(
     setError(null)
     ;(async () => {
       try {
-        const plans = await ContractInvoiceGenerator.planCombinedForCustomer(rootId)
+        const plans = await medTidsgrans(
+          ContractInvoiceGenerator.planCombinedForCustomer(rootId),
+          PLAN_TIDSGRANS_MS,
+          'Kunde inte räkna fram kommande fakturor inom 15 sekunder.'
+        )
         const merged = ContractInvoiceGenerator.mergePlans(rootId, plans)
         // Kommande = perioder som inte börjat: både utkast som redan finns
         // (keep/update) och sådana planeraren skulle skapa (create/later).
@@ -84,7 +111,7 @@ export function useUpcomingInvoices(
     return () => {
       cancelled = true
     }
-  }, [rootId, contractsKey, invoiceCount, useShared]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [rootId, contractsKey, invoiceCount, useShared, attempt]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const upcoming = useShared ? shared.upcoming : ownUpcoming
   const error = useShared ? shared.error : ownError
@@ -112,7 +139,8 @@ export function useUpcomingInvoices(
     return out.sort((a, b) => a.periodStart.localeCompare(b.periodStart))
   }, [contracts, upcoming])
 
-  return { upcoming, error, beyond }
+  const retry = useCallback(() => setAttempt((n) => n + 1), [])
+  return { upcoming, error, beyond, retry }
 }
 
 /**
