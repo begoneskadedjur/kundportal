@@ -88,13 +88,13 @@ import { filterNotes, isFlagged, noteTarget, noteTodos, noteWhere, openNoteCount
 import type { CustomerNote } from '../../../../types/customerNotes'
 import NyDel from './kundkort2/NyDel'
 import TillaggUtfall from './kundkort2/TillaggUtfall'
-import { KNAPP_PRIMAR, KNAPP_SEKUNDAR, KORT } from './kundkort2/styles'
+import { KNAPP_PRIMAR, KNAPP_SEKUNDAR, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT } from './kundkort2/styles'
 import AvtalsInstallningar from './kundkort2/AvtalsInstallningar'
 import UppgiftModal from './kundkort2/UppgiftModal'
 import NyttAvtalModal from './kundkort2/NyttAvtalModal'
 import KundensAvtalsfakturering from './kundkort2/KundensAvtalsfakturering'
 import { useFakturaKontroll } from './kundkort2/useFakturaKontroll'
-import { Paragraf, SektionsRubrik } from './kundkort2/ui'
+import { Fakta, FaktaLista, Sektion, SektionsRubrik } from './kundkort2/ui'
 import {
   KUND,
   RECORD_TABS,
@@ -1210,25 +1210,23 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     if (c.fromCustomerRow) {
       // Kundkortets avtalsfält: inget riktigt avtal att ställa in ännu
       return (
-        <div className={KORT}>
-          <Paragraf rubrik="Kundkortets avtal">
-            <p className="text-sm text-slate-300 py-2">
-              Avtalet finns bara som fält på kundkortet. Skapa ett riktigt avtal för att kunna lägga in tjänster, kostnader, omfattning och prislista.
-            </p>
-            {canEdit && (
-              <div className="flex flex-wrap gap-2 py-2">
-                <button type="button" onClick={() => setNyttAvtal({ source: `kundrad:${c.id}` })} className={KNAPP_PRIMAR}>
-                  Skapa avtal
+        <Sektion rubrik="Kundkortets avtal" label="Kundkortets avtal">
+          <p className="text-sm text-slate-300">
+            Avtalet finns bara som fält på kundkortet. Skapa ett riktigt avtal för att kunna lägga in tjänster, kostnader, omfattning och prislista.
+          </p>
+          {canEdit && (
+            <div className="flex flex-wrap gap-2 pt-3">
+              <button type="button" onClick={() => setNyttAvtal({ source: `kundrad:${c.id}` })} className={SPARA_KOMPAKT}>
+                Skapa avtal
+              </button>
+              {papers.length > 0 && (
+                <button type="button" onClick={() => void clearRowFields(c)} className={SEKUNDAR_KOMPAKT}>
+                  Nolla avtalsfält
                 </button>
-                {papers.length > 0 && (
-                  <button type="button" onClick={() => void clearRowFields(c)} className={KNAPP_SEKUNDAR}>
-                    Nolla avtalsfält
-                  </button>
-                )}
-              </div>
-            )}
-          </Paragraf>
-        </div>
+              )}
+            </div>
+          )}
+        </Sektion>
       )
     }
     if (onDataChanged) {
@@ -1269,38 +1267,42 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     return <ContractSettings tc={tc} onOpenGroup={(g) => openSettingsGroup(c.id, g)} />
   }
 
+  // Kundens inställningar i Översiktens stil: sektioner med rubrik och linje, korta fakta och tabeller
+  const adhocRad = <AdhocGroupingRow customerId={customer.id} value={customer.adhoc_invoice_grouping} canEdit={canEdit} onSaved={() => onDataChanged?.()} />
   const customerSettings = (
-    <div className="space-y-4">
-      <div className={KORT}>
-        <Paragraf rubrik="Kunden">
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 py-2 text-sm">
-            <div>
-              <p className="text-xs text-slate-500">Kundnummer</p>
-              <p className="text-slate-100 tabular-nums">{root.customer_number ?? 'saknas'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Org.nr</p>
-              <p className="text-slate-100 tabular-nums">{root.organization_number ?? 'saknas'}</p>
-            </div>
-            <div>
-              <p className="text-xs text-slate-500">Er referens</p>
-              <p className="text-slate-100">{root.billing_reference ?? 'saknas'}</p>
-            </div>
-          </div>
-        </Paragraf>
+    <div className="flex flex-col gap-10 min-w-0">
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-10">
+        <Sektion rubrik="Kunden" label="Kunden">
+          <FaktaLista>
+            <Fakta etikett="Kundnummer">
+              <span className="tabular-nums">{root.customer_number ?? 'saknas'}</span>
+            </Fakta>
+            <Fakta etikett="Org.nr">
+              <span className="tabular-nums">{root.organization_number ?? 'saknas'}</span>
+            </Fakta>
+            <Fakta etikett="Er referens">{root.billing_reference ?? 'saknas'}</Fakta>
+          </FaktaLista>
+        </Sektion>
+        {onDataChanged ? (
+          <KundensAvtalsfakturering
+            root={root}
+            papers={papers}
+            premiumEvents={data.premiumEvents}
+            isAdmin={isAdmin}
+            canEdit={canEdit}
+            onOpenPlan={() => void fakturaKontroll.open()}
+            onChanged={handleChanged}
+          >
+            {adhocRad}
+          </KundensAvtalsfakturering>
+        ) : (
+          <Sektion rubrik="Fakturering" label="Fakturering">
+            <FaktaLista>{adhocRad}</FaktaLista>
+          </Sektion>
+        )}
       </div>
-      {onDataChanged && (
-        <KundensAvtalsfakturering
-          root={root}
-          papers={papers}
-          premiumEvents={data.premiumEvents}
-          isAdmin={isAdmin}
-          canEdit={canEdit}
-          onOpenPlan={() => void fakturaKontroll.open()}
-          onChanged={handleChanged}
-        />
-      )}
       <InvoiceDeliveryPanel
+        variant="sektion"
         customerId={customer.id}
         canEdit={canEdit}
         actorName={profile?.display_name || profile?.email || 'Okänd'}
@@ -1313,20 +1315,17 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
         onChanged={() => setPaymentBlockVersion((v) => v + 1)}
         basePath={basePath}
       />
-      <AdhocGroupingRow customerId={customer.id} value={customer.adhoc_invoice_grouping} canEdit={canEdit} onSaved={() => onDataChanged?.()} />
       {showUnitsSection && (
-        <section>
-          <h2 className="text-sm font-semibold text-slate-300 mb-3">{root.is_regional ? 'Regioner och enheter' : 'Enheter'} ({units.length})</h2>
-          <UnitsSection
-            root={root}
-            units={units}
-            contracts={realContracts}
-            caseCounts={caseCounts}
-            basePath={basePath}
-            currentCustomerId={customer.id}
-            onChanged={onDataChanged}
-          />
-        </section>
+        <UnitsSection
+          rubrik={`${root.is_regional ? 'Regioner och enheter' : 'Enheter'} (${units.length})`}
+          root={root}
+          units={units}
+          contracts={realContracts}
+          caseCounts={caseCounts}
+          basePath={basePath}
+          currentCustomerId={customer.id}
+          onChanged={onDataChanged}
+        />
       )}
     </div>
   )
@@ -1334,7 +1333,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const renderSettings = () => {
     if (selection.kind === 'kund') {
       return (
-        <div className="space-y-4">
+        <div className="flex flex-col gap-10 min-w-0">
           {single && model.contracts[0] && onDataChanged && contractSettingsFor(model.contracts[0])}
           {customerSettings}
         </div>

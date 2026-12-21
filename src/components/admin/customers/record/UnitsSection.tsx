@@ -10,7 +10,8 @@
 
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { ChevronRight, Loader2, MapPin, Plus } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { Loader2, MapPin, Plus } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { supabase } from '../../../../lib/supabase'
 import SiteModal from '../../multisite/SiteModal'
@@ -19,6 +20,8 @@ import { Icon } from '../../../icons/Icon'
 import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 import ConfirmModal from '../../../ui/ConfirmModal'
 import { FortnoxStatusDot } from '../FortnoxNumberField'
+import { RadPil, SektionsRubrik } from './kundkort2/ui'
+import { SEKTION_LANK, TABELL, TABELL_HUVUD } from './kundkort2/styles'
 import { unitFortnoxState } from '../../../../shared/fortnoxCustomerNumbers'
 import {
   contractAnnualValue,
@@ -40,6 +43,8 @@ interface Props {
   currentCustomerId: string
   /** Omhämtning efter att en enhet skapats, ändrats eller avaktiverats */
   onChanged?: () => void | Promise<void>
+  /** Sektionsrubriken (Regioner och enheter (12)) */
+  rubrik?: ReactNode
 }
 
 function toExistingSite(unit: RecordCustomer) {
@@ -63,10 +68,14 @@ function toExistingSite(unit: RecordCustomer) {
   }
 }
 
+/** Enhet, kundnummer, avtal, ärenden, årsvärde, (åtgärder), pil. Mobil: namn och årsvärde, åtgärder under. */
+const KOLUMNER_VISA = 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_3.5rem_4rem_7rem_22px]'
+const KOLUMNER_HANTERA = 'grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,2.2fr)_minmax(0,1fr)_3.5rem_4rem_7rem_auto_22px]'
+
 const actionBtn =
   'text-xs text-slate-400 underline decoration-dotted underline-offset-2 hover:text-white transition-colors disabled:opacity-40'
 
-export default function UnitsSection({ root, units, contracts, caseCounts, basePath, currentCustomerId, onChanged }: Props) {
+export default function UnitsSection({ root, units, contracts, caseCounts, basePath, currentCustomerId, onChanged, rubrik }: Props) {
   const navigate = useNavigate()
   const [siteModal, setSiteModal] = useState<{ site: ReturnType<typeof toExistingSite> | null } | null>(null)
   const [confirmUnit, setConfirmUnit] = useState<RecordCustomer | null>(null)
@@ -121,42 +130,46 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
     ? contracts.filter((c) => c.customer_id === confirmUnit.id && !isEndedContract(c)).length
     : 0
 
+  const UNIT_KOLUMNER = canManage ? KOLUMNER_HANTERA : KOLUMNER_VISA
   return (
-    <div>
-      {canManage && (
-        <div className="mb-3 flex items-center gap-3">
-          <p className="text-xs text-slate-500">
-            {isRegional
-              ? 'Enheter skapas och ändras här. Regionernas gränser ritas under Hantera regioner, användarkonton under Användarkonton kund.'
-              : 'Enheter skapas och ändras här. Användarkonton och regioner hanteras under Användarkonton kund.'}
-          </p>
-          <button
-            type="button"
-            onClick={openAddUnit}
-            disabled={busy}
-            className="ml-auto flex items-center gap-1.5 px-3 py-1.5 bg-[#20c58f] hover:bg-[#1ba876] text-[#fff] text-xs font-medium rounded-lg transition-colors disabled:opacity-50 shrink-0"
-          >
+    <section aria-label={typeof rubrik === 'string' ? rubrik : 'Enheter'} className="min-w-0">
+      <SektionsRubrik rubrik={rubrik ?? 'Enheter'}>
+        {canManage && (
+          <button type="button" onClick={openAddUnit} disabled={busy} className={`${SEKTION_LANK} disabled:opacity-50`}>
             {busy ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Plus className="w-3.5 h-3.5" />}
             Lägg till enhet
           </button>
-          {isRegional && root.organization_id && (
-            <button
-              type="button"
-              onClick={() => setRegionsOpen(true)}
-              disabled={busy}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-300 hover:text-white border border-slate-700 hover:border-slate-500 rounded-lg transition-colors disabled:opacity-50 shrink-0"
-            >
-              <Icon name="rapport.karta" size={16} />
-              Hantera regioner
-            </button>
-          )}
-        </div>
+        )}
+        {canManage && isRegional && root.organization_id && (
+          <button type="button" onClick={() => setRegionsOpen(true)} disabled={busy} className={`${SEKTION_LANK} disabled:opacity-50`}>
+            <Icon name="rapport.karta" size={16} />
+            Hantera regioner
+          </button>
+        )}
+      </SektionsRubrik>
+
+      {canManage && (
+        <p className="text-xs text-slate-500 pb-3">
+          {isRegional
+            ? 'Enheter skapas och ändras här. Regionernas gränser ritas under Hantera regioner, användarkonton under Användarkonton kund.'
+            : 'Enheter skapas och ändras här. Användarkonton och regioner hanteras under Användarkonton kund.'}
+        </p>
       )}
 
       {units.length === 0 ? (
         <p className="text-sm text-slate-500">Inga enheter ännu. Kunden är en enskild kundrad.</p>
       ) : (
-        <ul className="divide-y divide-slate-800">
+        <div className={TABELL}>
+          <div className={`hidden md:grid ${UNIT_KOLUMNER} ${TABELL_HUVUD}`}>
+            <span>Enhet</span>
+            <span>Kundnummer</span>
+            <span className="text-right">Avtal</span>
+            <span className="text-right">Ärenden</span>
+            <span className="text-right">Årsvärde</span>
+            {canManage && <span />}
+            <span />
+          </div>
+          <div>
           {units.map((unit) => {
             const unitContracts = contracts.filter((c) => c.customer_id === unit.id)
             const activeContracts = unitContracts.filter((c) => !isEndedContract(c))
@@ -165,79 +178,76 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
             const isCurrent = unit.id === currentCustomerId
             const inactive = unit.is_active === false
             const fortnox = unitFortnoxState(unit, root.organization_number, family)
+            const nummer = fortnox ? (
+              <span
+                className="inline-flex items-center gap-1.5"
+                title={
+                  fortnox.number == null
+                    ? 'Eget bolag utan Fortnox-kundnummer'
+                    : fortnox.sharedWith
+                      ? `Delar nummer med ${fortnox.sharedWith}`
+                      : fortnox.verified
+                        ? 'Verifierad mot Fortnox'
+                        : 'Kundnummer ej verifierat mot Fortnox'
+                }
+              >
+                <FortnoxStatusDot state={fortnox.number == null ? 'missing' : fortnox.verified ? 'verified' : 'unverified'} />
+                {fortnox.number != null ? <span className="font-mono">#{fortnox.number}</span> : <span className="text-red-400">saknar nr</span>}
+              </span>
+            ) : unit.customer_number != null ? (
+              <span className="font-mono">#{unit.customer_number}</span>
+            ) : (
+              <span className="text-slate-500">
+                via HK{root.customer_number != null && <span className="font-mono"> #{root.customer_number}</span>}
+              </span>
+            )
 
             return (
-              <li
+              <div
                 key={unit.id}
-                className={`flex items-center gap-3 px-3 py-2.5 group hover:bg-slate-900/60 transition-colors ${
-                  isCurrent ? 'border-l-2 border-[#20c58f] bg-slate-900/40' : 'border-l-2 border-transparent'
+                className={`group grid ${UNIT_KOLUMNER} gap-x-3 gap-y-1 items-center border-t border-slate-800/70 first:border-t-0 px-4 py-2.5 min-h-[44px] text-sm transition-colors hover:bg-slate-800/40 ${
+                  isCurrent ? 'shadow-[inset_2px_0_0_#20c58f] bg-slate-800/30' : ''
                 } ${inactive ? 'opacity-60' : ''}`}
               >
                 <button
                   type="button"
                   onClick={() => navigate(`${basePath}/${unit.id}`)}
-                  className="flex-1 min-w-0 text-left"
+                  className="min-w-0 text-left rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
                 >
-                  <div className="flex items-center gap-2 min-w-0">
-                    <span className="text-sm font-medium text-slate-100 truncate group-hover:underline decoration-dotted underline-offset-2">
-                      {customerRowName(unit)}
-                    </span>
+                  <span className="flex flex-wrap items-baseline gap-x-2 min-w-0">
+                    <span className="text-[13.5px] font-semibold text-slate-200 break-words group-hover:text-slate-50">{customerRowName(unit)}</span>
                     {isRegional && (
-                      <span className="text-xs text-slate-400 shrink-0">
+                      <span className="text-xs text-slate-400">
                         {regionalKindLabel(unit, root)}
                         {!unit.is_regional && unit.region_customer_id && unitById.get(unit.region_customer_id)
                           ? ` i ${customerRowName(unitById.get(unit.region_customer_id) as RecordCustomer)}`
                           : ''}
                       </span>
                     )}
-                    {isCurrent && <span className="text-[10px] uppercase tracking-wide text-[#20c58f] shrink-0">Visas nu</span>}
-                    {inactive && <span className="text-[10px] uppercase tracking-wide text-slate-500 shrink-0">Avaktiverad</span>}
-                  </div>
+                    {isCurrent && <span className="text-[10px] uppercase tracking-wide text-[#20c58f]">Visas nu</span>}
+                    {inactive && <span className="text-[10px] uppercase tracking-wide text-slate-500">Avaktiverad</span>}
+                  </span>
                   {unit.contact_address && (
-                    <div className="flex items-center gap-1 text-xs text-slate-500 mt-0.5 min-w-0">
+                    <span className="flex items-center gap-1 text-xs text-slate-500 mt-0.5 min-w-0">
                       <MapPin className="w-3 h-3 shrink-0" />
                       <span className="truncate">{unit.contact_address}</span>
-                    </div>
+                    </span>
                   )}
+                  {/* Mobil: siffrorna under namnet */}
+                  <span className="md:hidden flex flex-wrap gap-x-3 text-xs text-slate-400 mt-0.5 tabular-nums">
+                    {nummer}
+                    <span>{unitContracts.length} avtal</span>
+                    <span>{cases} ärenden</span>
+                  </span>
                 </button>
 
-                <div className="flex items-baseline gap-4 text-xs text-slate-400 shrink-0">
-                  {fortnox ? (
-                    <span
-                      className="flex items-center gap-1.5 self-center"
-                      title={
-                        fortnox.number == null
-                          ? 'Eget bolag utan Fortnox-kundnummer'
-                          : fortnox.sharedWith
-                            ? `Delar nummer med ${fortnox.sharedWith}`
-                            : fortnox.verified
-                              ? 'Verifierad mot Fortnox'
-                              : 'Kundnummer ej verifierat mot Fortnox'
-                      }
-                    >
-                      <FortnoxStatusDot state={fortnox.number == null ? 'missing' : fortnox.verified ? 'verified' : 'unverified'} />
-                      {fortnox.number != null ? (
-                        <span className="font-mono">#{fortnox.number}</span>
-                      ) : (
-                        <span className="text-red-400">saknar nr</span>
-                      )}
-                    </span>
-                  ) : unit.customer_number != null ? (
-                    <span className="font-mono">#{unit.customer_number}</span>
-                  ) : (
-                    <span className="text-slate-500">
-                      via HK{root.customer_number != null && <span className="font-mono"> #{root.customer_number}</span>}
-                    </span>
-                  )}
-                  <span className="tabular-nums">{unitContracts.length} avtal</span>
-                  <span className="tabular-nums">{cases} ärenden</span>
-                  <span className="tabular-nums text-slate-200 w-24 text-right">
-                    {annual > 0 ? `${formatKr(annual)}/år` : '–'}
-                  </span>
-                </div>
+                <span className="hidden md:block text-xs text-slate-400 min-w-0">{nummer}</span>
+                <span className="hidden md:block text-right text-xs tabular-nums text-slate-300">{unitContracts.length}</span>
+                <span className="hidden md:block text-right text-xs tabular-nums text-slate-300">{cases}</span>
+                <span className="text-right text-xs tabular-nums text-slate-200 whitespace-nowrap">{annual > 0 ? `${formatKr(annual)}/år` : '–'}</span>
 
                 {canManage && (
-                  <div className="flex items-center gap-3 shrink-0">
+                  <div className="col-span-2 md:col-span-1 flex items-center gap-3 md:justify-end">
                     <button type="button" onClick={() => setSiteModal({ site: toExistingSite(unit) })} disabled={busy} className={actionBtn}>
                       Redigera
                     </button>
@@ -258,11 +268,14 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
                   </div>
                 )}
 
-                <ChevronRight className="w-4 h-4 text-slate-600 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
-              </li>
+                <span className="hidden md:flex justify-end">
+                  <RadPil />
+                </span>
+              </div>
             )
           })}
-        </ul>
+          </div>
+        </div>
       )}
 
       {siteModal && (
@@ -324,6 +337,6 @@ export default function UnitsSection({ root, units, contracts, caseCounts, baseP
         variant="danger"
         loading={busy}
       />
-    </div>
+    </section>
   )
 }

@@ -2,7 +2,7 @@
 // Avtalets åtta inställningsgrupper i nya kundkortets stil (3.160.0).
 // Utbrutna ur gamla avtalskartans ContractSettingsDrawer: samma fält, samma
 // texter och samma skrivningar (AvtalsInstallningar står för dem), men med
-// kundkortets Falt, FALT och gröna Spara i stället för panelens toner och
+// kundkortets Falt, FALT_KOMPAKT och gröna Spara i stället för panelens toner och
 // pappret. De delade sektionerna (§ 6 Premie, prisjusteringen, avtalsåret,
 // tilläggens täckning och faktureringsgrupper, schemat ur uppföljningen)
 // används som de är; § 6 får kundkortets toner via KUNDKORT_INK.
@@ -38,7 +38,7 @@ import AddonCoveragePanel from '../AddonCoveragePanel'
 import AddonBillingGroupsPanel from '../AddonBillingGroupsPanel'
 import type { ContractFollowup, UnitFollowup } from '../contractFollowup'
 import DateField from '../../../../ui/DateField'
-import { FALT, KUNDKORT_INK, LANK, RAD_SEKUNDAR, SPARA_KNAPP, TEXTFALT } from './styles'
+import { FALT_KOMPAKT, KUNDKORT_INK, LANK, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TEXTFALT } from './styles'
 import { Falt, StatusPunkt } from './ui'
 
 type RenewalMode = 'rolling' | 'fixed' | 'option'
@@ -125,7 +125,7 @@ export interface GruppData {
 
 /** Underrubrik inne i en grupp */
 function Under({ children }: { children: ReactNode }) {
-  return <h4 className="text-sm font-semibold text-slate-200 pt-3">{children}</h4>
+  return <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500 pt-5 pb-1">{children}</h4>
 }
 
 function Hjalp({ children }: { children: ReactNode }) {
@@ -144,7 +144,7 @@ function Rad({ children, atgard }: { children: ReactNode; atgard?: ReactNode }) 
 
 function SparKnapp({ busy, onClick, children = 'Spara', disabled }: { busy: boolean; onClick: () => void; children?: ReactNode; disabled?: boolean }) {
   return (
-    <button type="button" onClick={onClick} disabled={busy || disabled} className={SPARA_KNAPP}>
+    <button type="button" onClick={onClick} disabled={busy || disabled} className={SPARA_KOMPAKT}>
       {busy && <Loader2 className="w-4 h-4 animate-spin" />}
       {busy ? 'Sparar' : children}
     </button>
@@ -182,7 +182,7 @@ function StaffSelect({
   }
   return (
     <>
-      <select id={id} value={value ?? ''} onChange={(e) => void change(e.target.value)} disabled={saving} className={`${FALT} disabled:opacity-60`}>
+      <select id={id} value={value ?? ''} onChange={(e) => void change(e.target.value)} disabled={saving} className={`${FALT_KOMPAKT} disabled:opacity-60`}>
         <option value="">{fallback ? `Som kundkortet: ${fallback}` : 'Inte angett'}</option>
         {options.map((n) => (
           <option key={n} value={n}>
@@ -221,7 +221,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
             if (e.key === 'Enter') (e.target as HTMLInputElement).blur()
           }}
           placeholder={c.label ?? c.contract_type ?? 'Skadedjursavtal generell'}
-          className={FALT}
+          className={FALT_KOMPAKT}
         />
         <Hjalp>Visas i kundlistan, i rubriken och på fakturaraden. Tomt ger avtalstypen.</Hjalp>
       </Falt>
@@ -229,7 +229,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
       {/* Ramavtal: § 2, referens och § 8 skrivs en gång och ärvs.
           Avvikelser lagras uttryckligen (framework_overrides). */}
       <Falt etikett="Ramavtal" htmlFor={`${id}-ram`}>
-        <select id={`${id}-ram`} value={c.framework_id ?? ''} onChange={(e) => void d.onSetFramework(e.target.value || null)} className={FALT}>
+        <select id={`${id}-ram`} value={c.framework_id ?? ''} onChange={(e) => void d.onSetFramework(e.target.value || null)} className={FALT_KOMPAKT}>
           <option value="">Inget ramavtal, egna värden</option>
           {d.frameworks.map((f) => (
             <option key={f.id} value={f.id}>
@@ -271,7 +271,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
           id={`${id}-typ`}
           value={d.contractTypes.includes(c.label ?? '') ? (c.label as string) : ''}
           onChange={(e) => e.target.value && d.onChangeType(e.target.value)}
-          className={FALT}
+          className={FALT_KOMPAKT}
         >
           <option value="">Välj avtalstyp</option>
           {d.contractTypes.map((t) => (
@@ -377,7 +377,7 @@ function Avtalsobjekt({ text, onSave }: { text: string | null; onSave: (text: st
           />
           <div className="flex flex-wrap items-center gap-2 pt-2">
             <SparKnapp busy={saving} onClick={() => void save()} />
-            <button type="button" onClick={() => setEditing(false)} className={RAD_SEKUNDAR}>
+            <button type="button" onClick={() => setEditing(false)} className={SEKUNDAR_KOMPAKT}>
               Avbryt
             </button>
             <span className="text-xs text-slate-500">En rad per anläggning håller strukturen</span>
@@ -435,7 +435,7 @@ export function OmfattningGrupp({ d }: { d: GruppData }) {
         </div>
       )}
       <div className="pt-3">
-        <button type="button" onClick={d.onAddUnits} className={RAD_SEKUNDAR}>
+        <button type="button" onClick={d.onAddUnits} className={SEKUNDAR_KOMPAKT}>
           <Icon name="allman.plus" size={16} />
           Lägg till enheter
         </button>
@@ -662,10 +662,10 @@ function AttBesluta({ d, preselectUnitId }: { d: GruppData; preselectUnitId?: st
             </span>
           </label>
           <div className="flex flex-wrap gap-2 pt-1.5">
-            <button type="button" onClick={() => d.onDecideBricks([br], 'premium')} className={RAD_SEKUNDAR}>
+            <button type="button" onClick={() => d.onDecideBricks([br], 'premium')} className={SEKUNDAR_KOMPAKT}>
               Lägg till i avtalet
             </button>
-            <button type="button" onClick={() => d.onDecideBricks([br], 'equipment')} className={SPARA_KNAPP}>
+            <button type="button" onClick={() => d.onDecideBricks([br], 'equipment')} className={SPARA_KOMPAKT}>
               Tillägg utöver avtalet
             </button>
           </div>
@@ -677,10 +677,10 @@ function AttBesluta({ d, preselectUnitId }: { d: GruppData; preselectUnitId?: st
           <span className="text-sm text-slate-300 tabular-nums mr-auto">
             {chosen.length} {chosen.length === 1 ? 'bricka' : 'brickor'} · {stations} stationer
           </span>
-          <button type="button" onClick={() => d.onDecideBricks(chosen, 'premium')} className={RAD_SEKUNDAR}>
+          <button type="button" onClick={() => d.onDecideBricks(chosen, 'premium')} className={SEKUNDAR_KOMPAKT}>
             Lägg till i avtalet
           </button>
-          <button type="button" onClick={() => d.onDecideBricks(chosen, 'equipment')} className={SPARA_KNAPP}>
+          <button type="button" onClick={() => d.onDecideBricks(chosen, 'equipment')} className={SPARA_KOMPAKT}>
             Tillägg utöver avtalet
           </button>
         </div>
@@ -706,7 +706,7 @@ function Andel({ item, onSave }: { item: CaseBillingItemWithRelations; onSave: (
           const next = pct == null || Number.isNaN(pct) || pct <= 0 ? null : Math.min(100, pct) / 100
           if ((next ?? null) !== (item.premium_share ?? null)) void onSave(item, next)
         }}
-        className={`${FALT} w-20 text-right tabular-nums`}
+        className={`${FALT_KOMPAKT} w-20 text-right tabular-nums`}
         aria-label={`Andel av premien för ${item.service_name ?? item.article_name}`}
       />
       <span className="text-slate-500 text-sm">%</span>
@@ -780,7 +780,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
                     <select
                       value={model}
                       onChange={(e) => void d.onChangeLineModel(s, e.target.value as BillingModel)}
-                      className={FALT}
+                      className={FALT_KOMPAKT}
                       aria-label={`Läge för ${s.service_name ?? s.article_name}`}
                     >
                       {(Object.keys(MODEL_LABEL) as BillingModel[]).map((m) => (
@@ -812,7 +812,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
           ))}
           {articles.length === 0 && <p className="text-sm text-slate-500 py-2">Inga interna kostnader. Lägg in årets arbetstid så marginalen säger något.</p>}
           <div className="pt-3">
-            <button type="button" onClick={d.onEditContent} className={RAD_SEKUNDAR}>
+            <button type="button" onClick={d.onEditContent} className={SEKUNDAR_KOMPAKT}>
               Öppna redigeraren för tjänster och kostnader
             </button>
           </div>
@@ -863,7 +863,7 @@ export function FaktureringGrupp({ d }: { d: GruppData }) {
         premiumEvents={d.premiumEvents}
         annualInForce={d.annualInForce}
         ink={KUNDKORT_INK}
-        inputClass={FALT}
+        inputClass={FALT_KOMPAKT}
         archived={false}
         mode="settings"
         invoiceMode={d.invoiceMode}
@@ -925,10 +925,10 @@ export function ReferenserGrupp({ d }: { d: GruppData }) {
     <div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
         <Falt etikett="Er referens" htmlFor={`${id}-ref`}>
-          <input id={`${id}-ref`} className={FALT} value={refInput} onChange={(e) => setRefInput(e.target.value)} placeholder="Referenskod från beställaren" />
+          <input id={`${id}-ref`} className={FALT_KOMPAKT} value={refInput} onChange={(e) => setRefInput(e.target.value)} placeholder="Referenskod från beställaren" />
         </Falt>
         <Falt etikett="Diarienummer" htmlFor={`${id}-diarie`}>
-          <input id={`${id}-diarie`} className={FALT} value={diaryInput} onChange={(e) => setDiaryInput(e.target.value)} placeholder="t.ex. GNU 2026/60" />
+          <input id={`${id}-diarie`} className={FALT_KOMPAKT} value={diaryInput} onChange={(e) => setDiaryInput(e.target.value)} placeholder="t.ex. GNU 2026/60" />
         </Falt>
       </div>
       <div className="pt-1">
@@ -944,7 +944,7 @@ export function ReferenserGrupp({ d }: { d: GruppData }) {
             <div className="flex gap-2">
               <input
                 id={`${id}-enhet-${unit.id}`}
-                className={FALT}
+                className={FALT_KOMPAKT}
                 value={codeDrafts[unit.id] ?? unit.billing_reference ?? ''}
                 onChange={(e) => setCodeDrafts((dr) => ({ ...dr, [unit.id]: e.target.value }))}
                 placeholder="t.ex. YX301"
@@ -994,13 +994,13 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
     <div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
         <Falt etikett="Startdatum" htmlFor={`${id}-start`}>
-          <DateField id={`${id}-start`} className={FALT} value={startInput} onChange={setStartInput} />
+          <DateField id={`${id}-start`} className={FALT_KOMPAKT} value={startInput} onChange={setStartInput} />
         </Falt>
         <Falt etikett="Slutdatum" htmlFor={`${id}-slut`}>
-          <DateField id={`${id}-slut`} className={FALT} value={endInput} onChange={setEndInput} clearable />
+          <DateField id={`${id}-slut`} className={FALT_KOMPAKT} value={endInput} onChange={setEndInput} clearable />
         </Falt>
         <Falt etikett="Uppsägningstid (mån)" htmlFor={`${id}-uppsagning`}>
-          <input id={`${id}-uppsagning`} className={FALT} inputMode="numeric" value={noticeInput} onChange={(e) => setNoticeInput(e.target.value)} placeholder="t.ex. 6" />
+          <input id={`${id}-uppsagning`} className={FALT_KOMPAKT} inputMode="numeric" value={noticeInput} onChange={(e) => setNoticeInput(e.target.value)} placeholder="t.ex. 6" />
         </Falt>
       </div>
       <div className="flex flex-wrap items-center gap-3 pt-1">
@@ -1019,7 +1019,7 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
       <Under>Förlängning</Under>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
         <Falt etikett="Förlängning" htmlFor={`${id}-lage`}>
-          <select id={`${id}-lage`} className={FALT} value={modeInput} onChange={(e) => setModeInput(e.target.value as RenewalMode)}>
+          <select id={`${id}-lage`} className={FALT_KOMPAKT} value={modeInput} onChange={(e) => setModeInput(e.target.value as RenewalMode)}>
             <option value="rolling">Rullar vidare tills uppsägning</option>
             <option value="fixed">Fast slutdatum (påminnelse före slutet)</option>
             <option value="option">Option på förlängning</option>
@@ -1027,16 +1027,16 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
         </Falt>
         {modeInput !== 'rolling' && (
           <Falt etikett="Påminn dagar före" htmlFor={`${id}-paminn`}>
-            <input id={`${id}-paminn`} className={FALT} inputMode="numeric" value={reminderInput} onChange={(e) => setReminderInput(e.target.value)} />
+            <input id={`${id}-paminn`} className={FALT_KOMPAKT} inputMode="numeric" value={reminderInput} onChange={(e) => setReminderInput(e.target.value)} />
           </Falt>
         )}
         {modeInput === 'option' && (
           <>
             <Falt etikett="Längst till" htmlFor={`${id}-langst`}>
-              <DateField id={`${id}-langst`} className={FALT} value={optionUntilInput} onChange={setOptionUntilInput} clearable />
+              <DateField id={`${id}-langst`} className={FALT_KOMPAKT} value={optionUntilInput} onChange={setOptionUntilInput} clearable />
             </Falt>
             <Falt etikett="Beslut senast" htmlFor={`${id}-beslut`}>
-              <DateField id={`${id}-beslut`} className={FALT} value={deadlineInput} onChange={setDeadlineInput} clearable />
+              <DateField id={`${id}-beslut`} className={FALT_KOMPAKT} value={deadlineInput} onChange={setDeadlineInput} clearable />
             </Falt>
           </>
         )}
@@ -1085,7 +1085,7 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
               type="button"
               onClick={() => void runSave('option', d.onExerciseOption)}
               disabled={saving != null}
-              className={RAD_SEKUNDAR}
+              className={SEKUNDAR_KOMPAKT}
               title="Flytta slutdatumet ett år framåt inom optionen"
             >
               Nyttja option
@@ -1095,7 +1095,7 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
             type="button"
             onClick={() => void d.onSaveRenewal({ renewalMode: 'rolling', optionUntil: null, optionDecisionDeadline: null, reminderDays })}
             disabled={saving != null}
-            className={RAD_SEKUNDAR}
+            className={SEKUNDAR_KOMPAKT}
             title="Avtalet löper vidare tills det sägs upp, utan optionsbevakning"
           >
             Förläng tills vidare
@@ -1105,21 +1105,21 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
 
       {(d.onTerminate || d.onReactivate || d.onDelete) && (
         <div className="mt-4 pt-3 border-t border-red-500/30">
-          <h4 className="text-sm font-semibold text-red-300 pb-2">Avsluta</h4>
+          <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-red-300 pb-2">Avsluta</h4>
           <div className="flex gap-2 flex-wrap">
             {d.onTerminate && (
               <button
                 type="button"
                 onClick={d.onTerminate}
                 disabled={saving != null}
-                className="h-11 px-4 inline-flex items-center rounded-xl border border-red-500/50 text-red-300 text-sm font-semibold hover:bg-red-500/10 disabled:opacity-50"
+                className="h-11 sm:h-9 px-3.5 inline-flex items-center rounded-lg border border-red-500/50 text-red-300 text-sm font-semibold hover:bg-red-500/10 disabled:opacity-50"
                 title="Säg upp avtalet, det bevaras som historik"
               >
                 Säg upp avtalet
               </button>
             )}
             {d.onReactivate && (
-              <button type="button" onClick={d.onReactivate} disabled={saving != null} className={RAD_SEKUNDAR} title="Ångra uppsägningen">
+              <button type="button" onClick={d.onReactivate} disabled={saving != null} className={SEKUNDAR_KOMPAKT} title="Ångra uppsägningen">
                 Ångra uppsägning
               </button>
             )}
@@ -1128,7 +1128,7 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
                 type="button"
                 onClick={d.onDelete}
                 disabled={saving != null}
-                className="h-11 px-4 inline-flex items-center rounded-xl border border-red-500/40 text-red-300 text-sm hover:bg-red-500/10 disabled:opacity-50"
+                className="h-11 sm:h-9 px-3.5 inline-flex items-center rounded-lg border border-red-500/40 text-red-300 text-sm hover:bg-red-500/10 disabled:opacity-50"
                 title="Radera avtalet"
               >
                 Radera avtalet

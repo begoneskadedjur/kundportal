@@ -4,7 +4,7 @@
 // (bara admin). Samma val som gemet ovanför pappren i gamla avtalskartan,
 // samma anrop (ContractScopeService.setContractInvoiceMode, indexContracts).
 
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import toast from 'react-hot-toast'
 import {
   contractDisplayName,
@@ -18,8 +18,8 @@ import { nextInvoicePeriodStart } from '../ContractPremiumSection'
 import { toastWithDraftSync } from '../draftSyncFeedback'
 import { IndexAllModal } from '../contractSettingsModals'
 import { isoDate, kr } from './agreement'
-import { KNAPP_SEKUNDAR, KORT } from './styles'
-import { FaktaRad, Paragraf } from './ui'
+import { SEKTION_LANK } from './styles'
+import { Fakta, FaktaLista, Sektion } from './ui'
 
 interface Props {
   root: RecordCustomer
@@ -30,9 +30,11 @@ interface Props {
   canEdit: boolean
   onOpenPlan: () => void
   onChanged: () => void | Promise<void>
+  /** Fler faktarader i samma sektion (Ärenden faktureras) */
+  children?: ReactNode
 }
 
-export default function KundensAvtalsfakturering({ root, papers, premiumEvents, isAdmin, canEdit, onOpenPlan, onChanged }: Props) {
+export default function KundensAvtalsfakturering({ root, papers, premiumEvents, isAdmin, canEdit, onOpenPlan, onChanged, children }: Props) {
   const [busy, setBusy] = useState(false)
   const [indexOpen, setIndexOpen] = useState(false)
   const invoiceMode: 'per_contract' | 'consolidated' =
@@ -90,43 +92,49 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
   }
 
   return (
-    <div className={KORT}>
-      <Paragraf rubrik="Avtalens fakturering">
-        <FaktaRad etikett="Avtal" varde={`${papers.length} avtal, ${kr(annualSum)}/år`} />
-        {papers.length > 1 && (
-          <div className="py-2">
-            <p className="text-xs text-slate-500 mb-1" id="avtalens-fakturor">
-              Årspremierna faktureras
-            </p>
-            <div role="radiogroup" aria-labelledby="avtalens-fakturor" className="flex flex-wrap gap-x-5 gap-y-1">
-              {(['per_contract', 'consolidated'] as const).map((m) => (
-                <label key={m} className="inline-flex items-center gap-2 min-h-[44px] text-sm text-slate-200 cursor-pointer">
-                  <input
-                    type="radio"
-                    name="avtalens-fakturor"
-                    checked={invoiceMode === m}
-                    disabled={!canEdit || busy}
-                    onChange={() => void setInvoiceMode(m)}
-                    className="w-4 h-4 border-slate-600 bg-slate-700 text-[#20c58f] focus:ring-[#20c58f]"
-                  />
-                  {m === 'per_contract' ? 'Enskilda fakturor, varje avtal för sig' : 'Samlingsfaktura, en rad per avtal'}
-                </label>
-              ))}
-            </div>
-          </div>
-        )}
-        <div className="flex flex-wrap gap-2 py-2">
-          <button type="button" onClick={onOpenPlan} disabled={busy} className={KNAPP_SEKUNDAR}>
-            Kontrollera fakturorna
-          </button>
-          {/* Manuell indexering: bara admin (beslut 2026-12-02) */}
-          {isAdmin && (
-            <button type="button" onClick={() => setIndexOpen(true)} disabled={busy} className={KNAPP_SEKUNDAR}>
-              Indexera alla avtal
+    <div>
+      <Sektion
+        rubrik="Avtalens fakturering"
+        hoger={
+          <span className="inline-flex flex-wrap items-baseline justify-end gap-x-3">
+            <button type="button" onClick={onOpenPlan} disabled={busy} className={SEKTION_LANK}>
+              Kontrollera fakturorna
             </button>
+            {/* Manuell indexering: bara admin (beslut 2026-12-02) */}
+            {isAdmin && (
+              <button type="button" onClick={() => setIndexOpen(true)} disabled={busy} className={SEKTION_LANK}>
+                Indexera alla avtal
+              </button>
+            )}
+          </span>
+        }
+      >
+        <FaktaLista>
+          <Fakta etikett="Avtal" bred>
+            <span className="tabular-nums">{`${papers.length} avtal, ${kr(annualSum)}/år`}</span>
+          </Fakta>
+          {papers.length > 1 && (
+            <Fakta etikett={<span id="avtalens-fakturor">Årspremierna faktureras</span>} bred>
+              <span role="radiogroup" aria-labelledby="avtalens-fakturor" className="flex flex-col sm:flex-row sm:flex-wrap gap-x-5">
+                {(['per_contract', 'consolidated'] as const).map((m) => (
+                  <label key={m} className="inline-flex items-center gap-2 min-h-[36px] text-sm text-slate-200 cursor-pointer">
+                    <input
+                      type="radio"
+                      name="avtalens-fakturor"
+                      checked={invoiceMode === m}
+                      disabled={!canEdit || busy}
+                      onChange={() => void setInvoiceMode(m)}
+                      className="w-4 h-4 border-slate-600 bg-slate-700 text-[#20c58f] focus:ring-[#20c58f]"
+                    />
+                    {m === 'per_contract' ? 'Enskilda fakturor, varje avtal för sig' : 'Samlingsfaktura, en rad per avtal'}
+                  </label>
+                ))}
+              </span>
+            </Fakta>
           )}
-        </div>
-      </Paragraf>
+          {children}
+        </FaktaLista>
+      </Sektion>
       {indexOpen && isAdmin && (
         <IndexAllModal
           count={papers.length}

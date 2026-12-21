@@ -214,3 +214,25 @@ export function RadPil() {
     </svg>
   )
 }
+
+/**
+ * Kompakt fältrad för inställningarna: etikett och källa till vänster, fältet
+ * till höger. På smal skärm står etiketten över fältet.
+ */
+export function FaltRad({ etikett, kalla, children, htmlFor }: { etikett: ReactNode; kalla?: ReactNode; children: ReactNode; htmlFor?: string }) {
+  return (
+    <div className="grid grid-cols-1 sm:grid-cols-[11rem_minmax(0,1fr)] gap-x-4 gap-y-1 py-2 border-b border-slate-800/70 last:border-b-0 min-w-0">
+      <div className="min-w-0 sm:pt-2">
+        {htmlFor ? (
+          <label htmlFor={htmlFor} className="block text-sm text-slate-400">
+            {etikett}
+          </label>
+        ) : (
+          <span className="block text-sm text-slate-400">{etikett}</span>
+        )}
+        {kalla && <span className="block text-[11px] text-slate-500">{kalla}</span>}
+      </div>
+      <div className="min-w-0">{children}</div>
+    </div>
+  )
+}

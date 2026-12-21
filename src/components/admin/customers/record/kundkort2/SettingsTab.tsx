@@ -33,11 +33,11 @@ import type { ContractLine, OnSiteByType } from './useKundkortData'
 import { PremieAndring } from './PremieKonsekvens'
 import { carrierRow, medFlytt, premieUnderlag, sparHinder, underlagHinder, useDelSparande } from './premieUnderlag'
 import type { TreeContract, TreePart, TreeUnit } from './selection'
-import { FALT, KNAPP_PRIMAR, KNAPP_SEKUNDAR, KORT, kallText } from './styles'
+import { FALT_KOMPAKT, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TABELL, TABELL_HUVUD, TABELL_RAD, kallText } from './styles'
 import SagUppEnhetModal from '../../SagUppEnhetModal'
 import { angraUppsagdEnhet } from '../../../../../services/avetableringService'
 import { siteTerminability } from '../../../../../shared/avetablering'
-import { Falt, Paragraf, StatusPunkt, TomText } from './ui'
+import { FaltRad, RadPil, Sektion, StatusPunkt, TomText } from './ui'
 
 
 // ---------------------------------------------------------------------------
@@ -110,9 +110,9 @@ function AgreedCountsEditor({
 }) {
   const types = useStationTypes().filter((t) => t.is_active !== false || value[t.code] != null)
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8">
       {types.map((t) => (
-        <div key={t.code} className="flex items-center justify-between gap-3 min-h-[44px]">
+        <div key={t.code} className="flex items-center justify-between gap-3 min-h-[44px] sm:min-h-[40px] py-0.5 border-b border-slate-800/70">
           <label htmlFor={`${idPrefix}-${t.code}`} className="text-sm text-slate-300 truncate">
             {t.name}
           </label>
@@ -129,7 +129,7 @@ function AgreedCountsEditor({
               else next[t.code] = n
               onChange(next)
             }}
-            className={`${FALT} w-24 text-right tabular-nums`}
+            className={`${FALT_KOMPAKT} !w-24 text-right tabular-nums`}
           />
         </div>
       ))}
@@ -160,21 +160,25 @@ function AvtalatMotPaPlats({ agreed, onSite }: { agreed: AgreedStationCounts; on
   const sumAvtalat = Object.values(agreed).reduce((s, n) => s + Number(n || 0), 0)
   const sumPlats = [...plats.values()].reduce((s, n) => s + n, 0) + utanTyp
   return (
-    <div className="pt-3 mt-2 border-t border-slate-800">
-      <h4 className="text-sm font-semibold text-slate-200">Avtalat mot på plats</h4>
-      <p className="text-xs text-slate-500 pb-1">Bara information. Inget ändras automatiskt.</p>
-      <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 text-xs text-slate-500 py-1">
+    <div className="pt-6">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 pb-2">
+        <h4 className="text-[13px] font-semibold text-slate-200">Avtalat mot på plats</h4>
+        <span className="text-xs text-slate-500">Bara information. Inget ändras automatiskt.</span>
+      </div>
+      <div className={TABELL}>
+      <div className={`grid ${ANTAL_KOLUMNER} ${TABELL_HUVUD}`}>
         <span>Typ</span>
         <span className="text-right">Avtalat</span>
         <span className="text-right">På plats</span>
         <span>Läge</span>
       </div>
+      <div>
       {codes.map((code) => {
         const a = agreed[code]
         const n = plats.get(code) ?? 0
         const diff = a == null ? null : n - a
         return (
-          <div key={code} className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm border-t border-slate-800/70">
+          <div key={code} className={ANTAL_RAD}>
             <span className="text-slate-200 truncate">{byCode.get(code)?.name ?? code}</span>
             <span className="text-right tabular-nums text-slate-300">{a ?? 'ej angivet'}</span>
             <span className="text-right tabular-nums text-slate-100">{n}</span>
@@ -189,22 +193,27 @@ function AvtalatMotPaPlats({ agreed, onSite }: { agreed: AgreedStationCounts; on
         )
       })}
       {utanTyp > 0 && (
-        <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm border-t border-slate-800/70">
+        <div className={ANTAL_RAD}>
           <span className="text-slate-400">Utan stationstyp</span>
           <span />
           <span className="text-right tabular-nums text-slate-100">{utanTyp}</span>
           <span />
         </div>
       )}
-      <div className="grid grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)] gap-x-3 items-center min-h-[40px] text-sm font-semibold border-t border-slate-700">
+      <div className={`${ANTAL_RAD} font-semibold !border-slate-700`}>
         <span className="text-slate-100">Totalt</span>
         <span className="text-right tabular-nums text-slate-100">{sumAvtalat}</span>
         <span className="text-right tabular-nums text-slate-100">{sumPlats}</span>
         <span />
       </div>
+      </div>
+      </div>
     </div>
   )
 }
+
+const ANTAL_KOLUMNER = 'grid-cols-[minmax(0,1.6fr)_3.5rem_3.5rem_minmax(0,1.4fr)] sm:grid-cols-[minmax(0,1.6fr)_4.5rem_4.5rem_minmax(0,1.4fr)]'
+const ANTAL_RAD = `grid ${ANTAL_KOLUMNER} gap-3 items-center min-h-[40px] px-4 py-1.5 text-sm border-t border-slate-800/70 first:border-t-0`
 
 const FREQ_OPTIONS = Object.keys(VISITS_PER_YEAR_BY_FREQUENCY)
 
@@ -219,34 +228,37 @@ const FREQ_OPTIONS = Object.keys(VISITS_PER_YEAR_BY_FREQUENCY)
 export function ContractSettings({ tc, onOpenGroup, children }: { tc: TreeContract; onOpenGroup: (g: SettingsGroup) => void; children?: ReactNode }) {
   if (children) {
     return (
-      <div className={KORT}>
-        <AvetableringsAvgift tc={tc} />
+      <div className="flex flex-col gap-10 min-w-0">
         {children}
+        <AvetableringsAvgift tc={tc} />
       </div>
     )
   }
   return (
-    <div className={KORT}>
-      <AvetableringsAvgift tc={tc} />
-      <Paragraf rubrik={`Inställningar för ${contractDisplayName(tc.contract)}`}>
-        <p className="text-sm text-slate-400 pb-2">Avtalets inställningar öppnas i panelen till höger, samma som i avtalskartan.</p>
-        <div className="flex flex-col">
-          {SETTINGS_GROUPS.map((g) => (
-            <button
-              key={g}
-              type="button"
-              onClick={() => onOpenGroup(g)}
-              className="flex items-center justify-between gap-3 min-h-[52px] py-2 px-2 -mx-2 rounded-lg text-left border-b border-slate-800/70 last:border-b-0 hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
-            >
-              <span className="flex flex-col min-w-0">
-                <span className="text-sm text-slate-100">{SETTINGS_GROUP_LABEL[g]}</span>
-                <span className="text-xs text-slate-500 truncate">{SETTINGS_GROUP_HINT[g]}</span>
-              </span>
-              <span className="text-sm text-[#20c58f] flex-shrink-0">Öppna</span>
-            </button>
-          ))}
+    <div className="flex flex-col gap-10 min-w-0">
+      <Sektion rubrik={`Inställningar för ${contractDisplayName(tc.contract)}`} hoger="Öppnas i panelen till höger">
+        <div className={TABELL}>
+          <div className={`grid grid-cols-[minmax(0,1fr)_auto] ${TABELL_HUVUD}`}>
+            <span>Grupp</span>
+            <span />
+          </div>
+          <div>
+            {SETTINGS_GROUPS.map((g) => (
+              <button key={g} type="button" onClick={() => onOpenGroup(g)} className={`grid grid-cols-[minmax(0,1fr)_auto] ${TABELL_RAD}`}>
+                <span className="flex flex-col min-w-0">
+                  <span className="text-[13.5px] font-semibold text-slate-200">{SETTINGS_GROUP_LABEL[g]}</span>
+                  <span className="text-xs text-slate-500 truncate">{SETTINGS_GROUP_HINT[g]}</span>
+                </span>
+                <span className="flex items-center gap-2 text-xs text-[#20c58f]">
+                  Öppna
+                  <RadPil />
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
-      </Paragraf>
+      </Sektion>
+      <AvetableringsAvgift tc={tc} />
     </div>
   )
 }
@@ -282,22 +294,17 @@ function AvetableringsAvgift({ tc }: { tc: TreeContract }) {
   }
   const id = `avgift-${tc.contract.id}`
   return (
-    <Paragraf rubrik="Avetablering">
-      <Falt etikett="Avetableringsavgift (kr)" kalla={sparat > 0 ? 'enligt avtalet' : 'gratis'} htmlFor={id}>
-        <div className="flex gap-2">
-          <input id={id} inputMode="decimal" className={FALT} value={varde} onChange={(e) => setVarde(e.target.value)} />
-          <button
-            type="button"
-            onClick={() => void spara()}
-            disabled={!giltigt || sparar || tal === sparat}
-            className="h-11 px-4 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0"
-          >
+    <Sektion rubrik="Avetablering" hoger={sparat > 0 ? 'enligt avtalet' : 'gratis'}>
+      <FaltRad etikett="Avetableringsavgift (kr)" htmlFor={id}>
+        <div className="flex gap-2 sm:max-w-xs">
+          <input id={id} inputMode="decimal" className={`${FALT_KOMPAKT} tabular-nums`} value={varde} onChange={(e) => setVarde(e.target.value)} />
+          <button type="button" onClick={() => void spara()} disabled={!giltigt || sparar || tal === sparat} className={SPARA_KOMPAKT}>
             {sparar ? 'Sparar' : 'Spara'}
           </button>
         </div>
         <p className="text-xs text-slate-500 pt-1">Står en summa i avtalet anges den här, annars 0 kr. Läggs på avetableringen när avtalet sägs upp.</p>
-      </Falt>
-    </Paragraf>
+      </FaltRad>
+    </Sektion>
   )
 }
 
@@ -465,39 +472,37 @@ export function PartSettings({
 
   const id = `del-${part.id}`
   return (
-    <div className={KORT}>
-      <Paragraf rubrik={`Inställningar för ${partLabel(part)}`}>
-        <p className="text-sm text-slate-400 pb-1">Ett tomt fält ärvs från avtalet. Enheterna i delen ärver från delen.</p>
-        <div className="grid grid-cols-1 sm:grid-cols-[8rem_minmax(0,1fr)] gap-x-4">
-          <Falt etikett="Position" htmlFor={`${id}-pos`}>
-            <input id={`${id}-pos`} className={FALT} value={draft.position} onChange={(e) => set('position', e.target.value)} />
-          </Falt>
-          <Falt etikett="Namn" htmlFor={`${id}-namn`}>
-            <input id={`${id}-namn`} className={FALT} value={draft.name} onChange={(e) => set('name', e.target.value)} />
-          </Falt>
-        </div>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-          <Falt etikett="Prismodell" htmlFor={`${id}-modell`}>
-            <select id={`${id}-modell`} className={FALT} value={draft.pricing_model} onChange={(e) => set('pricing_model', e.target.value as PricingModel)}>
+    <div className="flex flex-col gap-10 min-w-0">
+      <Sektion rubrik={`Inställningar för ${partLabel(part)}`}>
+        <p className="text-xs text-slate-500 pb-1">Ett tomt fält ärvs från avtalet. Enheterna i delen ärver från delen.</p>
+        <div>
+          <FaltRad etikett="Position" htmlFor={`${id}-pos`}>
+            <input id={`${id}-pos`} className={FALT_KOMPAKT} value={draft.position} onChange={(e) => set('position', e.target.value)} />
+          </FaltRad>
+          <FaltRad etikett="Namn" htmlFor={`${id}-namn`}>
+            <input id={`${id}-namn`} className={FALT_KOMPAKT} value={draft.name} onChange={(e) => set('name', e.target.value)} />
+          </FaltRad>
+          <FaltRad etikett="Prismodell" htmlFor={`${id}-modell`}>
+            <select id={`${id}-modell`} className={FALT_KOMPAKT} value={draft.pricing_model} onChange={(e) => set('pricing_model', e.target.value as PricingModel)}>
               <option value="fixed">Fast pris per år</option>
               <option value="per_unit">Pris per enhet och år</option>
               <option value="none">Ingen egen premie</option>
             </select>
-          </Falt>
-          <Falt etikett={draft.pricing_model === 'per_unit' ? 'Pris per enhet och år (kr)' : 'Pris per år (kr)'} htmlFor={`${id}-pris`}>
+          </FaltRad>
+          <FaltRad etikett={draft.pricing_model === 'per_unit' ? 'Pris per enhet och år (kr)' : 'Pris per år (kr)'} htmlFor={`${id}-pris`}>
             <input
               id={`${id}-pris`}
-              className={`${FALT} tabular-nums`}
+              className={`${FALT_KOMPAKT} tabular-nums`}
               inputMode="decimal"
               disabled={draft.pricing_model === 'none'}
               value={draft.unit_price}
               onChange={(e) => set('unit_price', e.target.value)}
             />
-          </Falt>
-          <Falt etikett="Takt" kalla={draft.visit_frequency ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-takt`}>
+          </FaltRad>
+          <FaltRad etikett="Takt" kalla={draft.visit_frequency ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-takt`}>
             <select
               id={`${id}-takt`}
-              className={FALT}
+              className={FALT_KOMPAKT}
               value={draft.visit_frequency}
               onChange={(e) => setDraft((d) => ({ ...d, visit_frequency: e.target.value, visits_per_year: '' }))}
             >
@@ -508,9 +513,9 @@ export function PartSettings({
                 </option>
               ))}
             </select>
-          </Falt>
-          <Falt etikett="Prislista" kalla={draft.price_list_id ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-lista`}>
-            <select id={`${id}-lista`} className={FALT} value={draft.price_list_id} onChange={(e) => set('price_list_id', e.target.value)}>
+          </FaltRad>
+          <FaltRad etikett="Prislista" kalla={draft.price_list_id ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-lista`}>
+            <select id={`${id}-lista`} className={FALT_KOMPAKT} value={draft.price_list_id} onChange={(e) => set('price_list_id', e.target.value)}>
               <option value="">Som avtalet</option>
               {priceLists.map((l) => (
                 <option key={l.id} value={l.id}>
@@ -518,27 +523,27 @@ export function PartSettings({
                 </option>
               ))}
             </select>
-          </Falt>
-          <Falt etikett="Er referens" kalla={draft.invoice_reference ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-ref`}>
-            <input id={`${id}-ref`} className={FALT} value={draft.invoice_reference} onChange={(e) => set('invoice_reference', e.target.value)} />
-          </Falt>
-          <Falt etikett="Kontaktperson" kalla={draft.contact_person ? 'eget värde' : 'ärvd från kunden'} htmlFor={`${id}-kontakt`}>
-            <input id={`${id}-kontakt`} className={FALT} value={draft.contact_person} onChange={(e) => set('contact_person', e.target.value)} />
-          </Falt>
-          <Falt etikett="E-post" htmlFor={`${id}-epost`}>
-            <input id={`${id}-epost`} type="email" className={FALT} value={draft.contact_email} onChange={(e) => set('contact_email', e.target.value)} />
-          </Falt>
-          <Falt etikett="Telefon" htmlFor={`${id}-tel`}>
-            <input id={`${id}-tel`} type="tel" className={FALT} value={draft.contact_phone} onChange={(e) => set('contact_phone', e.target.value)} />
-          </Falt>
+          </FaltRad>
+          <FaltRad etikett="Er referens" kalla={draft.invoice_reference ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-ref`}>
+            <input id={`${id}-ref`} className={FALT_KOMPAKT} value={draft.invoice_reference} onChange={(e) => set('invoice_reference', e.target.value)} />
+          </FaltRad>
+          <FaltRad etikett="Kontaktperson" kalla={draft.contact_person ? 'eget värde' : 'ärvd från kunden'} htmlFor={`${id}-kontakt`}>
+            <input id={`${id}-kontakt`} className={FALT_KOMPAKT} value={draft.contact_person} onChange={(e) => set('contact_person', e.target.value)} />
+          </FaltRad>
+          <FaltRad etikett="E-post" htmlFor={`${id}-epost`}>
+            <input id={`${id}-epost`} type="email" className={FALT_KOMPAKT} value={draft.contact_email} onChange={(e) => set('contact_email', e.target.value)} />
+          </FaltRad>
+          <FaltRad etikett="Telefon" htmlFor={`${id}-tel`}>
+            <input id={`${id}-tel`} type="tel" className={FALT_KOMPAKT} value={draft.contact_phone} onChange={(e) => set('contact_phone', e.target.value)} />
+          </FaltRad>
         </div>
-      </Paragraf>
-      <Paragraf rubrik="Avtalat antal stationer">
+      </Sektion>
+      <Sektion rubrik="Avtalat antal stationer">
         {prefilled && <p className="text-xs text-amber-400 pb-1">Förifyllt ur avtalstexten. Kontrollera och spara.</p>}
         <AgreedCountsEditor idPrefix={`${id}-antal`} value={draft.agreed_station_counts} onChange={(v) => set('agreed_station_counts', v)} />
         <AvtalatMotPaPlats agreed={draft.agreed_station_counts} onSite={onSite} />
-      </Paragraf>
-      <div className="px-5 pb-5">
+      </Sektion>
+      <div className="-mt-4">
         {visaPremie && premiumChanged ? (
           <PremieAndring
             rubrik="Priset ändrar premien"
@@ -556,7 +561,7 @@ export function PartSettings({
             onForsokIgen={() => void sparande.forsokIgen()}
           />
         ) : (
-          <button type="button" disabled={busy} onClick={() => void save()} className={`${KNAPP_PRIMAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
+          <button type="button" disabled={busy} onClick={() => void save()} className={`${SPARA_KOMPAKT} w-full sm:w-auto px-5`}>
             {busy ? 'Sparar' : premiumChanged ? 'Visa vad som ändras' : 'Spara delen'}
           </button>
         )}
@@ -676,26 +681,26 @@ export function UnitSettings({
       type="button"
       onClick={onClick}
       disabled={disabled || busy != null}
-      className="h-11 px-4 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0"
+      className={SPARA_KOMPAKT}
     >
       {busy === key ? 'Sparar' : 'Spara'}
     </button>
   )
 
   return (
-    <div className={KORT}>
-      <Paragraf rubrik={`Inställningar för ${unit.name}`}>
-        <p className="text-sm text-slate-400 pb-1">Ett tomt fält ärvs i ordningen enhet, del, avtal, kund.</p>
+    <div className="flex flex-col gap-10 min-w-0">
+      <Sektion rubrik={`Inställningar för ${unit.name}`}>
+        <p className="text-xs text-slate-500 pb-1">Ett tomt fält ärvs i ordningen enhet, del, avtal, kund.</p>
         {!siteId && (
           <TomText>Enheten omfattas av avtalet utan egen omfattningsrad. Del, takt och avtalat antal sätts när enheten läggs in i avtalets omfattning.</TomText>
         )}
 
         {siteId && tc.parts.length > 0 && (
-          <Falt etikett="Del" kalla={unit.partId ? 'eget värde' : 'avrop'} htmlFor={`${id}-del`}>
+          <FaltRad etikett="Del" kalla={unit.partId ? 'eget värde' : 'avrop'} htmlFor={`${id}-del`}>
             <div className="flex gap-2">
               <select
                 id={`${id}-del`}
-                className={FALT}
+                className={FALT_KOMPAKT}
                 value={partId}
                 disabled={flyttSparande.busy || !!flyttSparande.stegTva}
                 onChange={(e) => {
@@ -715,7 +720,7 @@ export function UnitSettings({
                   type="button"
                   onClick={() => setVisaFlytt(true)}
                   disabled={!flyttas || busy != null}
-                  className="h-11 px-4 rounded-xl bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0"
+                  className={SPARA_KOMPAKT}
                 >
                   Flytta
                 </button>
@@ -739,17 +744,17 @@ export function UnitSettings({
                 onForsokIgen={() => void flyttSparande.forsokIgen()}
               />
             )}
-          </Falt>
+          </FaltRad>
         )}
 
         {siteId && (
-          <Falt etikett="Takt" kalla={kallText(eff?.visit_frequency.source, 'enhet', partName)} htmlFor={`${id}-takt`}>
+          <FaltRad etikett="Takt" kalla={kallText(eff?.visit_frequency.source, 'enhet', partName)} htmlFor={`${id}-takt`}>
             <div className="flex flex-col sm:flex-row gap-2">
-              <select id={`${id}-lage`} aria-label="Läge" className={FALT} value={mode} onChange={(e) => setMode(e.target.value as 'inspection' | 'on_demand')}>
+              <select id={`${id}-lage`} aria-label="Läge" className={FALT_KOMPAKT} value={mode} onChange={(e) => setMode(e.target.value as 'inspection' | 'on_demand')}>
                 <option value="inspection">Kontroller enligt takt</option>
                 <option value="on_demand">Vid behov (avrop)</option>
               </select>
-              <select id={`${id}-takt`} className={FALT} disabled={mode === 'on_demand'} value={freq} onChange={(e) => setFreq(e.target.value)}>
+              <select id={`${id}-takt`} className={FALT_KOMPAKT} disabled={mode === 'on_demand'} value={freq} onChange={(e) => setFreq(e.target.value)}>
                 <option value="">Ärvs</option>
                 {FREQ_OPTIONS.map((f) => (
                   <option key={f} value={f}>
@@ -771,14 +776,14 @@ export function UnitSettings({
                 )
               )}
             </div>
-          </Falt>
+          </FaltRad>
         )}
 
-        <Falt etikett="Er referens" kalla={kallText(eff?.billing_reference.source, 'enhet', partName)} htmlFor={`${id}-ref`}>
+        <FaltRad etikett="Er referens" kalla={kallText(eff?.billing_reference.source, 'enhet', partName)} htmlFor={`${id}-ref`}>
           <div className="flex gap-2">
             <input
               id={`${id}-ref`}
-              className={FALT}
+              className={FALT_KOMPAKT}
               value={ref}
               placeholder={eff?.billing_reference.source && eff.billing_reference.source !== 'enhet' ? eff.billing_reference.value ?? '' : ''}
               onChange={(e) => setRef(e.target.value)}
@@ -791,18 +796,18 @@ export function UnitSettings({
               )
             )}
           </div>
-        </Falt>
+        </FaltRad>
 
-        <Falt etikett="Kontakt" kalla={kallText(eff?.contact_person.source, 'enhet', partName)}>
-          <p className="text-sm text-slate-200 min-h-[44px] flex items-center">
+        <FaltRad etikett="Kontakt" kalla={kallText(eff?.contact_person.source, 'enhet', partName)}>
+          <p className="text-sm text-slate-200 min-h-[44px] sm:min-h-[36px] flex items-center">
             {[eff?.contact_person.value, eff?.contact_email.value, eff?.contact_phone.value].filter(Boolean).join(', ') || 'saknas'}
           </p>
-        </Falt>
+        </FaltRad>
 
         {hasParent ? (
-          <Falt etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} htmlFor={`${id}-lista`}>
+          <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} htmlFor={`${id}-lista`}>
             <div className="flex gap-2">
-              <select id={`${id}-lista`} className={FALT} value={priceList} onChange={(e) => setPriceList(e.target.value)}>
+              <select id={`${id}-lista`} className={FALT_KOMPAKT} value={priceList} onChange={(e) => setPriceList(e.target.value)}>
                 <option value="">Ärvs</option>
                 {priceLists.map((l) => (
                   <option key={l.id} value={l.id}>
@@ -826,24 +831,24 @@ export function UnitSettings({
                 Gäller nu: {listName.get(eff.price_list_id.value ?? '') ?? 'prislistan'} ({kallText(eff.price_list_id.source, 'enhet', partName)}). Avtalets och delens lista går före enhetens.
               </p>
             )}
-          </Falt>
+          </FaltRad>
         ) : (
-          <Falt etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)}>
-            <p className="text-sm text-slate-200 min-h-[44px] flex items-center">{listName.get(eff?.price_list_id.value ?? '') ?? 'ingen'}</p>
-          </Falt>
+          <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)}>
+            <p className="text-sm text-slate-200 min-h-[44px] sm:min-h-[36px] flex items-center">{listName.get(eff?.price_list_id.value ?? '') ?? 'ingen'}</p>
+          </FaltRad>
         )}
-      </Paragraf>
+      </Sektion>
 
       {siteId && (
         <>
-          <Paragraf rubrik="Avtalat antal stationer">
+          <Sektion rubrik="Avtalat antal stationer">
             <p className="text-xs text-slate-500 pb-1">
               {agreedCounts ? 'eget värde' : eff?.agreed_station_counts.source === 'del' ? `ärvs från ${partName ?? 'delen'} tills du sparar` : 'Förifyllt ur avtalstexten när den anger antal. Kontrollera och spara.'}
             </p>
             <AgreedCountsEditor idPrefix={`${id}-antal`} value={counts} onChange={setCounts} />
             <AvtalatMotPaPlats agreed={counts} onSite={onSite} />
-          </Paragraf>
-          <div className="px-5 pb-5">
+          </Sektion>
+          <div className="-mt-4">
             <button
               type="button"
               disabled={busy != null}
@@ -860,7 +865,7 @@ export function UnitSettings({
                   'Avtalat antal sparat'
                 )
               }
-              className={`${KNAPP_PRIMAR} w-full sm:w-auto px-6 disabled:opacity-60`}
+              className={`${SPARA_KOMPAKT} w-full sm:w-auto px-5`}
             >
               {busy === 'antal' ? 'Sparar' : 'Spara avtalat antal'}
             </button>
@@ -910,12 +915,12 @@ function EnhetUppsagning({ tc, unit, onSaved }: { tc: TreeContract; unit: TreeUn
   }
 
   return (
-    <Paragraf rubrik="Uppsägning">
+    <Sektion rubrik="Uppsägning">
       {unit.activeTo ? (
         <>
           <p className="text-sm text-slate-200"><StatusPunkt ton="gul">Uppsagd, ingår i avtalet till och med {unit.activeTo}</StatusPunkt></p>
           <div className="pt-2">
-            <button type="button" onClick={() => void angra()} disabled={angrar} className={`${KNAPP_SEKUNDAR} w-full sm:w-auto px-6 disabled:opacity-60`}>
+            <button type="button" onClick={() => void angra()} disabled={angrar} className={`${SEKUNDAR_KOMPAKT} w-full sm:w-auto`}>
               {angrar ? 'Ångrar' : 'Ångra uppsägningen'}
             </button>
           </div>
@@ -929,7 +934,7 @@ function EnhetUppsagning({ tc, unit, onSaved }: { tc: TreeContract; unit: TreeUn
             type="button"
             onClick={() => setOppen(true)}
             disabled={!regel.allowed}
-            className={`${KNAPP_SEKUNDAR} w-full sm:w-auto px-6 disabled:opacity-50`}
+            className={`${SEKUNDAR_KOMPAKT} w-full sm:w-auto`}
           >
             Säg upp enheten
           </button>
@@ -947,18 +952,18 @@ function EnhetUppsagning({ tc, unit, onSaved }: { tc: TreeContract; unit: TreeUn
           )}
         </>
       )}
-    </Paragraf>
+    </Sektion>
   )
 }
 
 export function AvropSettings({ tc }: { tc: TreeContract }) {
   return (
-    <div className={KORT}>
-      <Paragraf rubrik="Avrop">
+    <div className="flex flex-col gap-10 min-w-0">
+      <Sektion rubrik="Avrop">
         <p className="text-sm text-slate-400">
           Avropet har inga egna inställningar. Enheterna på avrop följer avtalets prislista och referens, och ändras per enhet. {tc.avrop.length > 0 ? 'Välj en enhet i trädet.' : ''}
         </p>
-      </Paragraf>
+      </Sektion>
     </div>
   )
 }

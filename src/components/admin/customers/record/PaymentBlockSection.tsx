@@ -14,6 +14,11 @@ import { useAuth } from '../../../../contexts/AuthContext'
 import Modal from '../../../ui/Modal'
 import Button from '../../../ui/Button'
 import { Icon } from '../../../icons/Icon'
+import { Fakta, FaktaLista, SektionsRubrik, StatusPunkt } from './kundkort2/ui'
+import { SEKTION_LANK, SEKTION_LANK_ROD, SEKTION_LANK_TYST, TABELL, TABELL_HUVUD } from './kundkort2/styles'
+
+/** Obetalda fakturor: två kolumner på mobil, fem från sm */
+const FAKTURA_KOLUMNER = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.5fr)_6.5rem_minmax(0,1fr)_5.5rem_7.5rem]'
 import { addDaysIso, swedishDay } from '../../../../shared/invoiceSchedule'
 import {
   PaymentBlockService,
@@ -241,115 +246,121 @@ export default function PaymentBlockSection({
             : 'Undanta fakturan från spärren'
 
   return (
-    <section className="mb-6">
-      <h2 className="text-xs uppercase tracking-wide text-slate-500 mb-3">Betalningsspärr</h2>
-
-      <div className="space-y-2 text-sm">
-        <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-          <span className="flex items-center gap-1.5">
-            <span className={`w-1.5 h-1.5 rounded-full ${status.blocked ? 'bg-red-400' : 'bg-[#20c58f]'}`} aria-hidden />
-            <span className={status.blocked ? 'text-red-300' : 'text-slate-300'}>
-              {status.blocked
-                ? `${status.source === 'manual' ? 'Manuell spärr' : 'Automatisk spärr'}${status.since ? ` sedan ${sinceText(status.since)}` : ''}`
-                : 'Ingen spärr'}
-            </span>
-          </span>
-          {pausedUntil && <span className="text-slate-400">Automatiken pausad till {pausedUntil}</span>}
-          {settings && !settings.enabled && <span className="text-amber-300">Spärren är avstängd i inställningarna</span>}
-        </div>
-
-        {status.blocked && paymentBlockSummary(status) && <p className="text-slate-400">{paymentBlockSummary(status)}.</p>}
-
-        {viaParent && status.customer_id && (
-          <p className="text-slate-400">
-            Spärren sitter på huvudkontoret och gäller alla enheter.{' '}
-            <Link to={`${basePath}/${status.customer_id}?tab=installningar`} className="text-[#20c58f] hover:underline">
-              Hantera den hos {status.customer_name ?? 'huvudkontoret'}
-            </Link>
-          </p>
+    <section aria-label="Betalningsspärr" className="min-w-0">
+      <SektionsRubrik rubrik="Betalningsspärr">
+        {canEdit && !ownBlock && (
+          <button type="button" onClick={() => openDialog('set')} className={SEKTION_LANK_ROD}>
+            Sätt manuell spärr
+          </button>
         )}
-
+        {canEdit && ownBlock && (
+          <button type="button" onClick={() => openDialog('lift')} className={SEKTION_LANK}>
+            Häv spärren
+          </button>
+        )}
         {canEdit && (
-          <div className="flex flex-wrap gap-2 pt-1">
-            {!ownBlock && (
-              <Button size="sm" variant="danger" onClick={() => openDialog('set')}>
-                Sätt manuell spärr
-              </Button>
-            )}
-            {ownBlock && (
-              <Button size="sm" variant="secondary" onClick={() => openDialog('lift')}>
-                Häv spärren
-              </Button>
-            )}
-            <Button size="sm" variant="ghost" onClick={() => openDialog('pause')}>
-              Pausa automatiken
-            </Button>
-          </div>
+          <button type="button" onClick={() => openDialog('pause')} className={SEKTION_LANK_TYST}>
+            Pausa automatiken
+          </button>
         )}
+      </SektionsRubrik>
 
-        {settings && (
-          <p className="text-xs text-slate-500">
-            Automatiken spärrar när förfallen skuld på portalens fakturor överstiger {formatBlockAmount(settings.min_amount)} och
-            är äldre än {settings.days_after_due} dagar efter förfallodagen. Fakturor som bara skickas direkt från Fortnox räknas inte.
-          </p>
+      <FaktaLista>
+        <Fakta etikett="Läge" bred>
+          <StatusPunkt ton={status.blocked ? 'rod' : 'gron'} className="!font-normal">
+            {status.blocked
+              ? `${status.source === 'manual' ? 'Manuell spärr' : 'Automatisk spärr'}${status.since ? ` sedan ${sinceText(status.since)}` : ''}`
+              : 'Ingen spärr'}
+          </StatusPunkt>
+        </Fakta>
+        {status.blocked && paymentBlockSummary(status) && (
+          <Fakta etikett="Skuld" bred>
+            <span className="text-slate-300">{paymentBlockSummary(status)}.</span>
+          </Fakta>
         )}
-      </div>
+        {pausedUntil && (
+          <Fakta etikett="Automatiken" bred>
+            <span className="text-slate-300">pausad till {pausedUntil}</span>
+          </Fakta>
+        )}
+        {settings && !settings.enabled && (
+          <Fakta etikett="Inställning" bred>
+            <StatusPunkt ton="gul" className="!font-normal">Spärren är avstängd i inställningarna</StatusPunkt>
+          </Fakta>
+        )}
+        {viaParent && status.customer_id && (
+          <Fakta etikett="Huvudkontoret" bred>
+            <span className="text-slate-300">
+              Spärren sitter på huvudkontoret och gäller alla enheter.{' '}
+              <Link to={`${basePath}/${status.customer_id}?tab=installningar`} className="text-[#20c58f] hover:underline">
+                Hantera den hos {status.customer_name ?? 'huvudkontoret'}
+              </Link>
+            </span>
+          </Fakta>
+        )}
+      </FaktaLista>
+
+      {settings && (
+        <p className="text-xs text-slate-500 pt-1">
+          Automatiken spärrar när förfallen skuld på portalens fakturor överstiger {formatBlockAmount(settings.min_amount)} och
+          är äldre än {settings.days_after_due} dagar efter förfallodagen. Fakturor som bara skickas direkt från Fortnox räknas inte.
+        </p>
+      )}
 
       {invoices.length > 0 && (
-        <div className="mt-4">
-          <h3 className="text-xs text-slate-500 mb-2">Obetalda portalfakturor</h3>
-          <div className="overflow-x-auto">
-            <table className="w-full text-sm tabular-nums">
-              <thead>
-                <tr className="text-left text-xs text-slate-500">
-                  <th className="py-1 pr-3 font-normal">Faktura</th>
-                  <th className="py-1 pr-3 font-normal">Förfallodag</th>
-                  <th className="py-1 pr-3 font-normal text-right">Kvar (kundens del)</th>
-                  <th className="py-1 pr-3 font-normal">Spärren</th>
-                  {canEdit && <th className="py-1 font-normal" />}
-                </tr>
-              </thead>
-              <tbody>
-                {invoices.map((inv) => {
-                  const overdue = !!inv.due_date && inv.due_date < today
-                  return (
-                    <tr key={inv.id} className="border-t border-slate-800">
-                      <td className="py-1.5 pr-3 text-slate-300">
-                        {inv.invoice_number ?? '-'}
-                        {inv.fortnox_document_number && <span className="text-slate-500"> · Fortnox {inv.fortnox_document_number}</span>}
-                      </td>
-                      <td className={`py-1.5 pr-3 ${overdue ? 'text-red-300' : 'text-slate-400'}`}>{inv.due_date ?? '-'}</td>
-                      <td className="py-1.5 pr-3 text-right text-slate-300">{formatBlockAmount(customerDebt(inv))}</td>
-                      <td className="py-1.5 pr-3 text-slate-400">{inv.payment_block_exempt ? 'Undantagen' : 'Räknas'}</td>
+        <div className="pt-6">
+          <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500 pb-2">Obetalda portalfakturor</h4>
+          <div className={TABELL}>
+            <div className={`hidden sm:grid ${FAKTURA_KOLUMNER} ${TABELL_HUVUD}`}>
+              <span>Faktura</span>
+              <span>Förfallodag</span>
+              <span className="text-right">Kvar (kundens del)</span>
+              <span>Spärren</span>
+              <span />
+            </div>
+            <div>
+              {invoices.map((inv) => {
+                const overdue = !!inv.due_date && inv.due_date < today
+                return (
+                  <div key={inv.id} className={`grid ${FAKTURA_KOLUMNER} gap-x-3 gap-y-0.5 items-center border-t border-slate-800/70 first:border-t-0 px-4 py-2 min-h-[44px] text-sm tabular-nums`}>
+                    <span className="min-w-0 text-slate-200 break-words">
+                      {inv.invoice_number ?? '-'}
+                      {inv.fortnox_document_number && <span className="text-slate-500"> · Fortnox {inv.fortnox_document_number}</span>}
+                    </span>
+                    <span className={`${overdue ? 'text-red-300' : 'text-slate-400'}`}>
+                      <span className="sm:hidden text-slate-500">Förfaller </span>
+                      {inv.due_date ?? '-'}
+                    </span>
+                    <span className="sm:text-right text-slate-200">{formatBlockAmount(customerDebt(inv))}</span>
+                    <span className="text-slate-400">{inv.payment_block_exempt ? 'Undantagen' : 'Räknas'}</span>
+                    <span className="sm:text-right">
                       {canEdit && (
-                        <td className="py-1.5 text-right">
-                          <button
-                            type="button"
-                            onClick={() => openDialog({ exemptInvoice: inv })}
-                            className="text-xs text-slate-400 hover:text-white underline"
-                          >
-                            {inv.payment_block_exempt ? 'Ta bort undantag' : 'Undanta'}
-                          </button>
-                        </td>
+                        <button
+                          type="button"
+                          onClick={() => openDialog({ exemptInvoice: inv })}
+                          className={SEKTION_LANK_TYST}
+                        >
+                          {inv.payment_block_exempt ? 'Ta bort undantag' : 'Undanta'}
+                        </button>
                       )}
-                    </tr>
-                  )
-                })}
-              </tbody>
-            </table>
+                    </span>
+                  </div>
+                )
+              })}
+            </div>
           </div>
         </div>
       )}
 
-      <div className="mt-4">
-        <h3 className="text-xs text-slate-500 mb-2">Historik</h3>
+      <div className="pt-6">
+        <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500 pb-2">Historik</h4>
         {history.length === 0 ? (
           <p className="text-sm text-slate-500">Ingen historik.</p>
         ) : (
-          <ul className="space-y-2">
+          <ul>
             {history.map((h) => (
-              <li key={h.id} className="text-sm">
-                <div className="flex flex-wrap items-baseline gap-x-2 text-slate-300">
+              <li key={h.id} className="text-sm py-2 border-b border-slate-800/70 last:border-b-0">
+                <div className="flex flex-wrap items-baseline gap-x-2 text-slate-200">
                   <span>{ACTION_LABEL[h.action]}</span>
                   <span className="text-xs text-slate-500">
                     {swedishDay(h.created_at)} {new Date(h.created_at).toLocaleTimeString('sv-SE', { hour: '2-digit', minute: '2-digit', timeZone: 'Europe/Stockholm' })}

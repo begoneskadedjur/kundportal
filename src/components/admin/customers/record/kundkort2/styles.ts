@@ -75,3 +75,25 @@ export function filterKnapp(on: boolean): string {
     on ? 'border-[#20c58f]/50 bg-[#20c58f]/10 text-[#20c58f]' : 'border-slate-700 text-slate-400 hover:text-slate-200'
   }`
 }
+
+// Inställningsflikens kompakta form (samma sektionsstil som Översikten)
+
+/** Kompakt fält: full tryckyta på mobil, lägre från sm */
+export const FALT_KOMPAKT =
+  'w-full h-11 sm:h-9 px-3 rounded-lg bg-slate-950 border border-slate-700 text-slate-100 text-sm placeholder:text-slate-600 focus:outline-none focus:border-[#20c58f] disabled:opacity-60'
+
+/** Kompakt Spara bredvid ett fält */
+export const SPARA_KOMPAKT =
+  'h-11 sm:h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg bg-[#20c58f] text-[#04281c] text-sm font-semibold hover:bg-[#1bb07f] disabled:opacity-50 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
+
+/** Kompakt sekundärknapp (Ångra, Säg upp) */
+export const SEKUNDAR_KOMPAKT =
+  'h-11 sm:h-9 px-3.5 inline-flex items-center justify-center gap-1.5 rounded-lg border border-slate-600 bg-slate-900 text-slate-100 text-sm font-medium hover:bg-slate-800 disabled:opacity-50 flex-shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
+
+/** Röd länk i en sektionsrubrik (Sätt manuell spärr) */
+export const SEKTION_LANK_ROD =
+  'inline-flex items-center gap-1 min-h-[28px] text-xs font-medium text-red-300 hover:text-red-200 rounded whitespace-nowrap disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-red-400'
+
+/** Tyst länk i en sektionsrubrik (Pausa automatiken) */
+export const SEKTION_LANK_TYST =
+  'inline-flex items-center gap-1 min-h-[28px] text-xs font-medium text-slate-400 hover:text-slate-200 rounded whitespace-nowrap disabled:opacity-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'

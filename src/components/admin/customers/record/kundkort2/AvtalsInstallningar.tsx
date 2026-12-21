@@ -70,9 +70,12 @@ import {
   type GruppData,
 } from './AvtalsGrupper'
 import AvtalsPuls from './AvtalsPuls'
-import { Paragraf, StatusPunkt } from './ui'
+import { Sektion, StatusPunkt } from './ui'
+import { TABELL_HUVUD } from './styles'
 
 const PULS_HINT = 'Nästa faktura, besök, ärenden, marginal och stationer'
+/** Grupplistans kolumner: grupp, läge och pilen (läget under gruppen på mobil) */
+const GRUPP_KOLUMNER = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)_22px]'
 import ContractHistoryModal, { type HistoryTab } from '../ContractHistoryModal'
 import LinkFortnoxInvoiceModal, { type LinkFortnoxTarget } from '../LinkFortnoxInvoiceModal'
 import { toastWithDraftSync } from '../draftSyncFeedback'
@@ -745,8 +748,15 @@ export default function AvtalsInstallningar(p: Props) {
 
   return (
     <>
-      <Paragraf rubrik={`Inställningar för ${name}`}>
-        <div className="flex flex-col">
+      <Sektion rubrik={`Inställningar för ${name}`} label={`Inställningar för ${name}`} hoger="En grupp öppnas i taget">
+        {/* Ingen overflow-hidden: datumväljare och menyer i grupperna får inte klippas */}
+        <div className="rounded-2xl border border-slate-700">
+          <div className={`hidden sm:grid ${GRUPP_KOLUMNER} ${TABELL_HUVUD}`}>
+            <span>Grupp</span>
+            <span>Läge</span>
+            <span />
+          </div>
+          <div>
           {[...SETTINGS_GROUPS, 'puls' as const].map((g) => {
             const isOpen = open === g
             const label = g === 'puls' ? 'Puls' : SETTINGS_GROUP_LABEL[g]
@@ -767,28 +777,30 @@ export default function AvtalsInstallningar(p: Props) {
                   sectionRefs.current[g] = el
                 }}
                 aria-label={label}
-                className={`scroll-mt-24 border-b border-slate-800/70 last:border-b-0 rounded-lg transition-shadow ${
-                  highlight === g ? 'ring-2 ring-[#20c58f]/60' : ''
+                className={`scroll-mt-24 border-t border-slate-800/70 first:border-t-0 first:rounded-t-2xl last:rounded-b-2xl transition-shadow ${
+                  highlight === g ? 'ring-2 ring-inset ring-[#20c58f]/60' : ''
                 }`}
               >
                 <button
                   type="button"
                   aria-expanded={isOpen}
                   onClick={() => toggle(g)}
-                  className="w-full flex items-center justify-between gap-3 min-h-[52px] py-2 px-2 rounded-lg text-left hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+                  className={`grid ${GRUPP_KOLUMNER} gap-3 w-full px-4 py-2.5 min-h-[48px] items-center text-left rounded-[inherit] transition-colors hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f] ${
+                    isOpen ? 'bg-slate-800/30' : ''
+                  }`}
                 >
                   <span className="flex flex-col min-w-0">
-                    <span className={`text-sm ${isOpen ? 'font-semibold text-white' : 'text-slate-100'}`}>{label}</span>
+                    <span className={`text-[13.5px] font-semibold ${isOpen ? 'text-slate-50' : 'text-slate-200'}`}>{label}</span>
                     <span className="text-xs text-slate-500 truncate">{hint}</span>
                     {marker && <span className="sm:hidden pt-0.5">{marker}</span>}
                   </span>
-                  <span className="flex items-center gap-3 flex-shrink-0">
-                    {marker && <span className="hidden sm:inline-flex">{marker}</span>}
-                    <Icon name="allman.chevron" size={16} className={`text-slate-500 transition-transform ${isOpen ? 'rotate-90' : ''}`} />
+                  <span className="hidden sm:flex min-w-0">{marker}</span>
+                  <span className="flex justify-end">
+                    <Icon name="allman.chevron" size={16} className={`text-slate-500 transition-transform ${isOpen ? 'rotate-90 text-[#20c58f]' : ''}`} />
                   </span>
                 </button>
                 {isOpen && (
-                  <div className="px-2 pb-4">
+                  <div className="px-4 pt-2 pb-5 border-t border-slate-800/70">
                     {g === 'avtalet' && <AvtaletGrupp d={d} />}
                     {g === 'omfattning' && <OmfattningGrupp d={d} />}
                     {g === 'prislista' && <PrislistaGrupp d={d} />}
@@ -821,8 +833,9 @@ export default function AvtalsInstallningar(p: Props) {
               </section>
             )
           })}
+          </div>
         </div>
-      </Paragraf>
+      </Sektion>
 
       {signedAtOpen && <SignedAtModal contract={c} busy={busy} onClose={() => setSignedAtOpen(false)} onSave={(date) => void saveSignedAt(date)} />}
 

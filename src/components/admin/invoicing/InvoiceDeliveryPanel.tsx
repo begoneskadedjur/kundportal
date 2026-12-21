@@ -21,6 +21,8 @@ import {
   type InvoiceDeliveryMethod,
   type InvoiceDeliverySource,
 } from '../../../shared/invoiceDelivery'
+import { Fakta, FaktaLista, Sektion, StatusPunkt } from '../customers/record/kundkort2/ui'
+import { SEKTION_LANK } from '../customers/record/kundkort2/styles'
 
 interface InvoiceDeliveryPanelProps {
   customerId: string | null
@@ -36,6 +38,8 @@ interface InvoiceDeliveryPanelProps {
   onSaved?: (owner: DeliveryCustomer) => void
   /** En rad (fakturan): väg och mottagare, varför vid hover. Varning vid saknad väg. */
   compact?: boolean
+  /** 'sektion': kundkortets Inställningar, rubrik med linje och korta fakta. Standard är rutan. */
+  variant?: 'ruta' | 'sektion'
   className?: string
 }
 
@@ -53,6 +57,7 @@ export default function InvoiceDeliveryPanel({
   reloadKey = 0,
   onSaved,
   compact = false,
+  variant = 'ruta',
   className = '',
 }: InvoiceDeliveryPanelProps) {
   const [delivery, setDelivery] = useState<CustomerDelivery | null>(null)
@@ -99,6 +104,15 @@ export default function InvoiceDeliveryPanel({
 
   if (!customerId) return null
   if (loading && !delivery) {
+    if (variant === 'sektion') {
+      return (
+        <Sektion rubrik="Fakturaväg" label="Fakturaväg" className={className}>
+          <p className="text-sm text-slate-400 flex items-center gap-1.5">
+            <RefreshCw className="w-3 h-3 animate-spin" /> Läser fakturavägen
+          </p>
+        </Sektion>
+      )
+    }
     return (
       <div className={`text-xs text-slate-500 flex items-center gap-1.5 ${className}`}>
         <RefreshCw className="w-3 h-3 animate-spin" /> Läser fakturavägen
@@ -171,6 +185,140 @@ export default function InvoiceDeliveryPanel({
     }
   }
 
+  const form = showForm ? (
+      <div className="mt-3 space-y-3">
+        {inheritedFromParent && owner.company_name && (
+          <p className="text-[11px] text-slate-400">
+            Enheten faktureras på {owner.company_name}s Fortnox-kort. Valet gäller hela kunden.
+          </p>
+        )}
+        <fieldset>
+          <legend className="block text-xs font-medium text-slate-400 mb-1">Hur ska kunden få fakturan?</legend>
+          <div className="flex flex-wrap gap-x-4 gap-y-1.5">
+            {INVOICE_DELIVERY_METHODS.map(m => (
+              <label key={m} className="flex items-center gap-1.5 text-sm text-slate-200 cursor-pointer">
+                <input
+                  type="radio"
+                  name={`fakturavag-${owner.id}`}
+                  checked={method === m}
+                  onChange={() => setMethod(m)}
+                  className="accent-[#20c58f]"
+                />
+                {INVOICE_DELIVERY_LABEL[m]}
+              </label>
+            ))}
+          </div>
+          {method && <p className="text-[11px] text-slate-500 mt-1">{METHOD_HELP[method]}</p>}
+        </fieldset>
+
+        <Input
+          label={method === 'email' ? 'Fakturamejl' : 'Fakturamejl (valfritt)'}
+          type="email"
+          value={email}
+          onChange={e => setEmail(e.target.value)}
+          placeholder="faktura@kund.se"
+          required={method === 'email'}
+        />
+        {/* Genväg: kontaktpersonens e-post fylls bara i fältet, aldrig sparad
+            av sig själv. Visas när den finns och inte redan står där. */}
+        {contactEmail && contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
+          <button
+            type="button"
+            onClick={() => { setEmail(contactEmail); if (!method) setMethod('email') }}
+            className="-mt-1.5 text-xs text-[#20c58f] hover:underline text-left break-all"
+          >
+            Använd kontaktpersonens e-post ({contactEmail})
+          </button>
+        )}
+        <Input
+          label={method === 'print' ? 'Fakturaadress' : 'Fakturaadress (valfritt)'}
+          value={address}
+          onChange={e => setAddress(e.target.value)}
+          placeholder="Box 123, 831 90 Östersund"
+          helperText="Gata eller box, postnummer och ort. Det kunden skrev i avtalet står här tills du rättar det."
+          required={method === 'print'}
+        />
+        <Input
+          label="Er referens (valfritt)"
+          value={reference}
+          onChange={e => setReference(e.target.value)}
+          placeholder="T.ex. Ansvar 28310"
+          helperText="Kundens referens eller ansvarskod. Står på alla kundens fakturor."
+        />
+
+        {formError && method && <p className="text-xs text-amber-300">{formError}</p>}
+
+        <div className="flex items-center justify-end gap-2">
+          {editing && evaluation.ok && (
+            <button
+              type="button"
+              onClick={() => { setEditing(false); load() }}
+              className="px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded-lg transition-colors"
+            >
+              Avbryt
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || !!formError}
+            className="flex items-center gap-2 px-3 py-1.5 bg-[#20c58f] hover:bg-[#1bb07e] text-sm text-[#fff] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
+            {saving ? 'Sparar...' : owner.customer_number ? 'Spara och uppdatera Fortnox' : 'Spara fakturaväg'}
+          </button>
+        </div>
+      </div>
+  ) : null
+
+  if (variant === 'sektion') {
+    // Kundkortets Inställningar: sektion med rubrik och linje, korta fakta i stället för ruta
+    return (
+      <Sektion
+        rubrik="Fakturaväg"
+        label="Fakturaväg"
+        className={className}
+        hoger={
+          canEdit && evaluation.ok && !editing ? (
+            <button type="button" onClick={() => setEditing(true)} className={SEKTION_LANK}>
+              Ändra
+            </button>
+          ) : null
+        }
+      >
+        <FaktaLista>
+          <Fakta etikett="Väg" bred>
+            {evaluation.ok ? (
+              ownerMethod ? INVOICE_DELIVERY_LABEL[ownerMethod] : 'saknas'
+            ) : (
+              <StatusPunkt ton="gul">{evaluation.message}</StatusPunkt>
+            )}
+          </Fakta>
+          {evaluation.ok && !editing && destination && (
+            <Fakta etikett="Till" bred>
+              {destination}
+            </Fakta>
+          )}
+          {evaluation.ok && !editing && (
+            <Fakta etikett="Varför" bred>
+              <span className="text-slate-300">
+                {why}
+                {owner.invoice_delivery_confirmed_at ? ` · ${owner.invoice_delivery_confirmed_at.slice(0, 10)}` : ''}
+                {inheritedFromParent && owner.company_name ? ` · gäller via ${owner.company_name}` : ''}
+              </span>
+            </Fakta>
+          )}
+          {contractBillingText && (editing || (evaluation.ok && contractBillingText !== destination)) && (
+            <Fakta etikett="I avtalet stod" bred>
+              <span className="text-slate-300">{contractBillingText}</span>
+            </Fakta>
+          )}
+        </FaktaLista>
+        {form && <div className="sm:max-w-xl">{form}</div>}
+      </Sektion>
+    )
+  }
+
   return (
     <div
       className={`p-3 rounded-xl border ${
@@ -225,91 +373,7 @@ export default function InvoiceDeliveryPanel({
         <p className="text-[11px] text-slate-400 mt-1 break-words">I avtalet stod: {contractBillingText}</p>
       )}
 
-      {showForm && (
-        <div className="mt-3 space-y-3">
-          {inheritedFromParent && owner.company_name && (
-            <p className="text-[11px] text-slate-400">
-              Enheten faktureras på {owner.company_name}s Fortnox-kort. Valet gäller hela kunden.
-            </p>
-          )}
-          <fieldset>
-            <legend className="block text-xs font-medium text-slate-400 mb-1">Hur ska kunden få fakturan?</legend>
-            <div className="flex flex-wrap gap-x-4 gap-y-1.5">
-              {INVOICE_DELIVERY_METHODS.map(m => (
-                <label key={m} className="flex items-center gap-1.5 text-sm text-slate-200 cursor-pointer">
-                  <input
-                    type="radio"
-                    name={`fakturavag-${owner.id}`}
-                    checked={method === m}
-                    onChange={() => setMethod(m)}
-                    className="accent-[#20c58f]"
-                  />
-                  {INVOICE_DELIVERY_LABEL[m]}
-                </label>
-              ))}
-            </div>
-            {method && <p className="text-[11px] text-slate-500 mt-1">{METHOD_HELP[method]}</p>}
-          </fieldset>
-
-          <Input
-            label={method === 'email' ? 'Fakturamejl' : 'Fakturamejl (valfritt)'}
-            type="email"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            placeholder="faktura@kund.se"
-            required={method === 'email'}
-          />
-          {/* Genväg: kontaktpersonens e-post fylls bara i fältet, aldrig sparad
-              av sig själv. Visas när den finns och inte redan står där. */}
-          {contactEmail && contactEmail.toLowerCase() !== email.trim().toLowerCase() && (
-            <button
-              type="button"
-              onClick={() => { setEmail(contactEmail); if (!method) setMethod('email') }}
-              className="-mt-1.5 text-xs text-[#20c58f] hover:underline text-left break-all"
-            >
-              Använd kontaktpersonens e-post ({contactEmail})
-            </button>
-          )}
-          <Input
-            label={method === 'print' ? 'Fakturaadress' : 'Fakturaadress (valfritt)'}
-            value={address}
-            onChange={e => setAddress(e.target.value)}
-            placeholder="Box 123, 831 90 Östersund"
-            helperText="Gata eller box, postnummer och ort. Det kunden skrev i avtalet står här tills du rättar det."
-            required={method === 'print'}
-          />
-          <Input
-            label="Er referens (valfritt)"
-            value={reference}
-            onChange={e => setReference(e.target.value)}
-            placeholder="T.ex. Ansvar 28310"
-            helperText="Kundens referens eller ansvarskod. Står på alla kundens fakturor."
-          />
-
-          {formError && method && <p className="text-xs text-amber-300">{formError}</p>}
-
-          <div className="flex items-center justify-end gap-2">
-            {editing && evaluation.ok && (
-              <button
-                type="button"
-                onClick={() => { setEditing(false); load() }}
-                className="px-3 py-1.5 text-sm text-slate-300 hover:text-white rounded-lg transition-colors"
-              >
-                Avbryt
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || !!formError}
-              className="flex items-center gap-2 px-3 py-1.5 bg-[#20c58f] hover:bg-[#1bb07e] text-sm text-[#fff] rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-            >
-              {saving ? <RefreshCw className="w-3.5 h-3.5 animate-spin" /> : <Check className="w-3.5 h-3.5" />}
-              {saving ? 'Sparar...' : owner.customer_number ? 'Spara och uppdatera Fortnox' : 'Spara fakturaväg'}
-            </button>
-          </div>
-        </div>
-      )}
+      {form}
     </div>
   )
 }

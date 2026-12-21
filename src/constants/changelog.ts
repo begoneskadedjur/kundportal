@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.168.0',
+    date: '2026-12-21',
+    title: 'Inställningar i kundkortets nya stil',
+    items: [
+      { kind: 'andring', text: 'Fliken Inställningar har samma stil som Översikt: sektioner med rubrik och linje i stället för stora kort, och knapparna som länkar i rubrikraden' },
+      { kind: 'andring', text: 'Avtalets grupper, regioner och enheter, obetalda fakturor och spärrhistorik visas som tabeller. Fälten är lägre och etiketterna står bredvid fälten' },
+      { kind: 'andring', text: 'Avetablering ligger efter avtalets grupper i stället för först' },
+    ],
+  },
+  {
     version: '3.167.1',
     date: '2026-12-21',
     title: 'Fortnox-kopplingen läser enheter',
