@@ -54,3 +54,24 @@ export function kallText(
   if (source === 'kund') return 'ärvd från kunden'
   return 'ärvd från enheten'
 }
+
+// Översiktens sektionsstil (ui.tsx: Sektion, Siffror, Fakta)
+
+/** Länk i en sektionsrubrik (Ändra, Fakturor, Tillägg och utfall) */
+export const SEKTION_LANK =
+  'inline-flex items-center gap-1 min-h-[28px] text-xs font-medium text-[#20c58f] hover:text-[#5eead4] rounded whitespace-nowrap focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
+
+/** Tabellramen (Ärenden-flikens stil) */
+export const TABELL = 'overflow-hidden rounded-2xl border border-slate-700'
+/** Kolumnrubrikraden i en tabell */
+export const TABELL_HUVUD = 'gap-3 border-b border-slate-700 px-4 py-2 text-[10.5px] uppercase tracking-[.1em] text-slate-500'
+/** En klickbar tabellrad */
+export const TABELL_RAD =
+  'group w-full gap-3 border-t border-slate-800/70 first:border-t-0 px-4 py-2.5 min-h-[44px] items-center text-left transition-colors hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f]'
+
+/** Filterknapp som i Utrustning-fliken */
+export function filterKnapp(on: boolean): string {
+  return `inline-flex items-center gap-1.5 text-xs rounded-lg border px-2.5 py-1.5 min-h-[32px] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] ${
+    on ? 'border-[#20c58f]/50 bg-[#20c58f]/10 text-[#20c58f]' : 'border-slate-700 text-slate-400 hover:text-slate-200'
+  }`
+}

@@ -1,13 +1,12 @@
 // src/components/admin/customers/record/CustomerPulseRow.tsx
 //
-// Nyckeltalsraden överst på Översikt. Kundens hälsa på tre sekunder, utan att
-// scrolla en lista.
+// Nyckeltalsraden överst på Översikt (sektionen Läget). Kundens hälsa på tre
+// sekunder, utan att scrolla en lista.
 //
-// En yta med hårfina avdelare, inte fem separata kort — samma greppkänsla som
-// Avtalskartans sammanfattningsrad. Alla tal i tabular-nums så kolumnerna står
-// stilla vid omhämtning.
+// Samma uttryck som flikarna Ärenden och Utrustning: versal rubrik med linje
+// under och stora tunna siffror med lodräta linjer emellan. Alla tal i
+// tabular-nums så kolumnerna står stilla vid omhämtning.
 
-import { Briefcase, CalendarCheck, Receipt, Wallet } from 'lucide-react'
 import {
   formatDateSv,
   formatKr,
@@ -18,7 +17,7 @@ import {
 } from '../../../../hooks/useCustomerRecord'
 import { contractState } from '../../../../utils/contractLifecycle'
 import { sessionLateness } from '../../../../utils/caseCategory'
-import { ContractSeal } from './ContractGlyphs'
+import { Sektion, Siffra, Siffror, type SiffraTon } from './kundkort2/ui'
 
 interface Props {
   contracts: RecordContract[]
@@ -35,15 +34,9 @@ interface Stat {
   value: string
   hint?: string | null
   tone: Tone
-  icon: React.ReactNode
 }
 
-const TONE_CLASS: Record<Tone, string> = {
-  neutral: 'text-slate-100',
-  good: 'text-[#20c58f]',
-  warn: 'text-amber-400',
-  bad: 'text-red-400',
-}
+const TONE: Record<Tone, SiffraTon> = { neutral: 'neutral', good: 'gron', warn: 'gul', bad: 'rod' }
 
 export default function CustomerPulseRow({
   contracts,
@@ -98,52 +91,51 @@ export default function CustomerPulseRow({
             ? 'fasta priser per ärende'
             : 'inget aktivt avtal',
       tone: 'neutral',
-      icon: <Wallet className="w-3 h-3" />,
     },
     {
       label: 'Aktiva avtal',
       value: String(live.length),
       hint: running > 0 ? `${running} löper ut` : null,
       tone: running > 0 ? 'warn' : 'neutral',
-      icon: <ContractSeal size={14} state="active" />,
     },
     {
       label: 'Nästa besök',
       value: nextVisit ? formatDateSv(nextVisit.scheduled_at) : '–',
       hint: nextVisit?.technician_name ?? (lateVisits > 0 ? `${lateVisits} försenade` : 'inget bokat'),
       tone: lateVisits > 0 ? 'warn' : nextVisit ? 'neutral' : 'warn',
-      icon: <CalendarCheck className="w-3 h-3" />,
     },
     {
       label: 'Senaste faktura',
       value: latestInvoice ? formatKr(Number(latestInvoice.subtotal ?? 0)) : '–',
       hint: overdue > 0 ? `${overdue} förfallna` : latestInvoice?.billing_period_start ? formatDateSv(latestInvoice.billing_period_start) : null,
       tone: overdue > 0 ? 'bad' : 'neutral',
-      icon: <Receipt className="w-3 h-3" />,
     },
     {
       label: 'Öppna ärenden',
       value: String(openCases),
       hint: openCases === 0 ? 'inget pågående' : null,
       tone: 'neutral',
-      icon: <Briefcase className="w-3 h-3" />,
     },
   ]
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 rounded-2xl border border-slate-800 bg-slate-900/60 divide-x divide-y lg:divide-y-0 divide-slate-800 overflow-hidden">
-      {stats.map((s) => (
-        <div key={s.label} className="px-4 py-3.5 min-w-0">
-          <div className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.14em] text-slate-500 mb-1.5">
-            {s.icon}
-            <span className="truncate">{s.label}</span>
-          </div>
-          <div className={`text-[19px] font-semibold tabular-nums leading-none ${TONE_CLASS[s.tone]}`}>
-            {s.value}
-          </div>
-          {s.hint && <div className="text-[11px] text-slate-500 mt-1 truncate">{s.hint}</div>}
-        </div>
-      ))}
-    </div>
+    <Sektion rubrik="Läget" label="Läget">
+      <Siffror>
+        {stats.map((s) => {
+          // Tomt värde (–) står nedtonat; varningen följer då med i noten
+          const empty = s.value === '–'
+          return (
+            <Siffra
+              key={s.label}
+              varde={s.value}
+              etikett={s.label}
+              not={s.hint}
+              ton={empty ? 'tom' : TONE[s.tone]}
+              notTon={empty && s.tone !== 'neutral' ? TONE[s.tone] : undefined}
+            />
+          )
+        })}
+      </Siffror>
+    </Sektion>
   )
 }

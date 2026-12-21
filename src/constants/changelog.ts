@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.166.0',
+    date: '2026-12-21',
+    title: 'Ny översikt i kundkortet',
+    items: [
+      { kind: 'andring', text: 'Översikten i kundkortet har samma stil som flikarna Ärenden och Utrustning: sektioner med rubrik och linje, stora siffror för läget och tabeller i stället för stora kort' },
+      { kind: 'andring', text: 'Avtalets paragraf 1 är en tabell med regionerna som grupprader, och paragraf 2 till 5 står två och två bredvid varandra på bred skärm' },
+      { kind: 'andring', text: 'En vald region eller enhet visar läget, kontakt och fakturering bredvid varandra, enheterna i regionen som tabell och kartan med samma filterknappar som i Utrustning' },
+    ],
+  },
+  {
     version: '3.165.0',
     date: '2026-12-21',
     title: 'Regionkarta och tydligare enhetskort',

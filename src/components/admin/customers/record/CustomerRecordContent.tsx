@@ -17,7 +17,7 @@
 // Lägg till enheter i § 1 (kundkort2/LaggTillEnheter). Gamla länkar med
 // ?tab=avtalskarta, ?panel= och ?todo= tolkas av readInitialView.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { useNavigate } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import { Archive } from 'lucide-react'
@@ -74,13 +74,13 @@ import ContractTree from './kundkort2/ContractTree'
 import { regionalKindLabel, unitsInRegion } from '../../../../shared/siteHierarchy'
 import { RegionMapCard } from './kundkort2/RegionMapCard'
 import { useRegionShapes } from './kundkort2/useRegionMap'
-import { partLabel } from './kundkort2/agreement'
+import { partLabel, taktText } from './kundkort2/agreement'
 import { buildRegionLookup } from './kundkort2/unitGroups'
 import AgreementDocument from './kundkort2/AgreementDocument'
 import AvtalsTidslinje from './kundkort2/AvtalsTidslinje'
 import AttGora from './kundkort2/AttGora'
 import { buildTodos, type TodoItem } from './kundkort2/todos'
-import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard } from './kundkort2/ScopeOverview'
+import { AvropOverview, ContractUnitsOverview, PartOverview, UnitCard, type RegionUnitRow } from './kundkort2/ScopeOverview'
 import { AvropSettings, ContractSettings, PartSettings, UnitSettings } from './kundkort2/SettingsTab'
 import { sumOnSite, useAddonData, useContractLines, useContractPartsFor, useCustomerNotes, useStationInfo } from './kundkort2/useKundkortData'
 import Anteckningar, { AnteckningarKort } from './kundkort2/Anteckningar'
@@ -94,7 +94,7 @@ import UppgiftModal from './kundkort2/UppgiftModal'
 import NyttAvtalModal from './kundkort2/NyttAvtalModal'
 import KundensAvtalsfakturering from './kundkort2/KundensAvtalsfakturering'
 import { useFakturaKontroll } from './kundkort2/useFakturaKontroll'
-import { Paragraf } from './kundkort2/ui'
+import { Paragraf, SektionsRubrik } from './kundkort2/ui'
 import {
   KUND,
   RECORD_TABS,
@@ -840,7 +840,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     const scoped = allNotes ? filterNotes(allNotes, notesSel, model, root.id) : null
     const where = noteWhereFor(notesSel)
     return (
-      <div className="flex flex-col gap-4 min-w-0">
+      <div className="flex flex-col gap-8 min-w-0">
         <AttGora items={[...todos, ...(scoped ? noteTodos(scoped, today, where) : [])]} onOpen={openTodo} />
         {isOffice && <AnteckningarKort notes={scoped} where={where} onOpen={openNotes} />}
       </div>
@@ -853,7 +853,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     return units.filter((u) => !inTree.has(u.id)).map((u) => ({ unitId: u.id, name: customerRowName(u) }))
   })()
 
-  const renderAgreement = (contractId: string, unitIds: Set<string> | null, notesSel: Selection | null) => {
+  /** lead: Läget överst i första avtalets vänsterspalt (kunden vald) */
+  const renderAgreement = (contractId: string, unitIds: Set<string> | null, notesSel: Selection | null, lead?: ReactNode) => {
     const tc = findContract(model, contractId)
     if (!tc) return null
     const owner = customerById.get(tc.contract.customer_id ?? '') ?? root
@@ -863,8 +864,9 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     const canPart = canEdit && !!onDataChanged && !!lines?.some((l) => l.is_premium_carrier)
     const wizard = partWizard?.contractId === tc.contract.id ? partWizard : null
     return (
-      <div key={tc.contract.id} className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
-        <div className="flex flex-col gap-4 min-w-0">
+      <div key={tc.contract.id} className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-x-8 gap-y-10 items-start">
+        <div className="flex flex-col gap-10 min-w-0">
+        {lead}
         {wizard && (
           <NyDel
             key={`${tc.contract.id}-${wizard.mode}`}
@@ -881,11 +883,13 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             }}
           />
         )}
-        <AvtalsTidslinje
-          contract={tc.contract}
-          onAngra={isOffice && onDataChanged && isTerminatedButRunning(tc.contract) ? () => setAngraFranTidslinje(tc.contract) : undefined}
-        />
         <AgreementDocument
+          lopTid={
+            <AvtalsTidslinje
+              contract={tc.contract}
+              onAngra={isOffice && onDataChanged && isTerminatedButRunning(tc.contract) ? () => setAngraFranTidslinje(tc.contract) : undefined}
+            />
+          }
           tc={tc}
           owner={owner}
           frameworkName={fw ? fw.diary_number || fw.name : null}
@@ -986,22 +990,35 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const renderOverview = () => {
     if (selection.kind === 'kund') {
+      const pulse = (
+        <CustomerPulseRow
+          contracts={realContracts}
+          annualValue={familyAnnualValue}
+          cases={data.cases}
+          inspections={data.inspections}
+          invoices={data.invoices}
+        />
+      )
       return (
-        <div className="space-y-6">
-          <CustomerPulseRow
-            contracts={realContracts}
-            annualValue={familyAnnualValue}
-            cases={data.cases}
-            inspections={data.inspections}
-            invoices={data.invoices}
-          />
+        <div className="space-y-10">
           {model.contracts.length === 0 ? (
-            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
-              {emptyContracts}
+            <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-x-8 gap-y-10 items-start">
+              <div className="flex flex-col gap-10 min-w-0">
+                {pulse}
+                {emptyContracts}
+              </div>
               {sideColumn([], KUND)}
             </div>
           ) : (
-            model.contracts.map((tc, i) => renderAgreement(tc.contract.id, null, i === 0 ? KUND : null))
+            model.contracts.map((tc, i) =>
+              i === 0 ? (
+                renderAgreement(tc.contract.id, null, KUND, pulse)
+              ) : (
+                <div key={tc.contract.id} className="pt-10 border-t border-slate-800">
+                  {renderAgreement(tc.contract.id, null, null)}
+                </div>
+              )
+            )
           )}
           {model.contracts.length > 0 && (looseUnits.length > 0 || (canEdit && onDataChanged)) && (
             <div className="flex flex-wrap items-center justify-between gap-3">
@@ -1019,8 +1036,8 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
             </div>
           )}
           {contractHistory}
-          <section>
-            <h2 className="text-sm font-semibold text-slate-300 mb-3">Tidslinje</h2>
+          <section aria-label="Tidslinje">
+            <SektionsRubrik rubrik="Tidslinje" />
             {upcoming === null && !upcomingError && liveContracts.length > 0 && (
               <p role="status" className="flex items-center gap-2 mb-3 text-sm text-slate-400">
                 <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
@@ -1036,7 +1053,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     if (selection.kind === 'del' && selContract && selPart) {
       const unitIds = new Set(selPart.units.map((u) => u.unitId))
       return (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-x-8 gap-y-10 items-start">
           <PartOverview tc={selContract} tp={selPart} onSelect={select} />
           {sideColumn(buildTodos(selContract, workItems, unitIds), selection)}
         </div>
@@ -1045,7 +1062,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     if (selection.kind === 'avrop' && selContract) {
       const unitIds = new Set(selContract.avrop.map((u) => u.unitId))
       return (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-x-8 gap-y-10 items-start">
           <AvropOverview tc={selContract} onSelect={select} />
           {sideColumn(buildTodos(selContract, workItems, unitIds), selection)}
         </div>
@@ -1064,8 +1081,42 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
       const kind = selUnitCustomer ? regionalKindLabel(selUnitCustomer, root) : null
       const kindLabel =
         kind === 'Enhet' && unitRegion && unitRegion.id !== selUnitCustomer?.id ? `Enhet i ${customerRowName(unitRegion)}` : kind
+      const isRegion = selectedRegionId === selection.unitId
+      // Regionens enheter som tabell: takt i avtalet, stationer och ärenden
+      const regionUnits: RegionUnitRow[] | null = isRegion
+        ? unitsInRegion(selection.unitId, units).map((u) => {
+            const tu = findUnit(model, u.id)
+            const utc = tu ? findContract(model, tu.contractId) : null
+            const cs = utc ? data.contractSites.find((x) => x.contract_id === utc.contract.id && x.customer_id === u.id && !x.active_to) : undefined
+            return {
+              id: u.id,
+              name: customerRowName(u),
+              address: u.contact_address?.trim() || null,
+              takt:
+                tu && utc
+                  ? taktText(cs?.visit_frequency ?? utc.contract.visit_frequency, cs?.visits_per_year ?? utc.contract.visits_per_year, tu.serviceMode === 'on_demand')
+                  : 'inget avtal',
+              stations: stationInfo ? stationInfo.total.get(u.id) ?? 0 : null,
+              cases: caseCounts[u.id] ?? 0,
+              selection: { kind: 'enhet', contractId: tu?.contractId ?? null, unitId: u.id },
+            }
+          })
+        : null
+      // Till kundens inställningar (enheterna och Hantera regioner ligger där)
+      const toCustomerSettings = onDataChanged
+        ? () => {
+            select(KUND)
+            setActiveTab('installningar')
+          }
+        : undefined
       const unitCard = (
           <UnitCard
+            color={unitRegion ? regionColors.get(unitRegion.id) ?? null : null}
+            onManageRegions={isRegion && root.is_regional && root.organization_id ? toCustomerSettings : undefined}
+            onEdit={onDataChanged && selContract && selUnit ? () => setActiveTab('installningar') : undefined}
+            regionUnits={regionUnits}
+            onSelect={select}
+            onAddUnit={isRegion ? toCustomerSettings : undefined}
             unit={selUnit}
             unitName={crumbs[crumbs.length - 1].label}
             kindLabel={kindLabel}
@@ -1080,9 +1131,9 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           />
       )
       return (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
-          {selectedRegionId === selection.unitId ? (
-            <div className="flex flex-col gap-4 min-w-0">
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_260px] gap-x-8 gap-y-10 items-start">
+          {isRegion && selectedRegionId ? (
+            <div className="flex flex-col gap-10 min-w-0">
               {unitCard}
               <RegionMapCard
                 regionId={selectedRegionId}

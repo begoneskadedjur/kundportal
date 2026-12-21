@@ -23,8 +23,8 @@ import {
 import { IKONKNAPP } from '../../../../technician/ny/utrustning/utrustningUi'
 import { isoDate } from './agreement'
 import { dateFromKey, groupNotes, isOverdue, keyFromDate, plusDate } from './notes'
-import { KNAPP_PRIMAR, KNAPP_TYST, KORT, LANK } from './styles'
-import { StatusPunkt } from './ui'
+import { KNAPP_PRIMAR, KNAPP_TYST, KORT, LANK, SEKTION_LANK } from './styles'
+import { SektionsRubrik, StatusPunkt } from './ui'
 
 registerLocale('sv', sv)
 
@@ -404,15 +404,14 @@ export function AnteckningarKort({
   const open = g.viktigt.length + g.uppfoljning.length + g.ovrigt.length
   const visa = g.viktigt.slice(0, 3)
   return (
-    <aside aria-label="Anteckningar" className="rounded-2xl bg-slate-900 border border-slate-700/60 p-4 flex flex-col gap-1 self-start">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[15px] font-semibold text-slate-100">Anteckningar</h3>
-        <button type="button" onClick={() => onOpen()} className={`${LANK} tabular-nums`}>
+    <aside aria-label="Anteckningar" className="flex flex-col min-w-0">
+      <SektionsRubrik rubrik="Anteckningar">
+        <button type="button" onClick={() => onOpen()} className={`${SEKTION_LANK} tabular-nums`}>
           {open > 0 ? `Visa alla (${open})` : 'Öppna'}
         </button>
-      </div>
+      </SektionsRubrik>
       {notes != null && visa.length === 0 && (
-        <span className="text-sm text-slate-500 py-1">{open > 0 ? 'Inga viktiga anteckningar.' : 'Inga öppna anteckningar.'}</span>
+        <span className="text-sm text-slate-500">{open > 0 ? 'Inga viktiga anteckningar.' : 'Inga öppna anteckningar.'}</span>
       )}
       {visa.map((n) => {
         const plats = where(n)

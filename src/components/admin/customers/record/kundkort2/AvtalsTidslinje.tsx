@@ -11,8 +11,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { supabase } from '../../../../../lib/supabase'
 import { Icon, type IconName } from '../../../../icons/Icon'
-import { StatusPunkt } from './ui'
-import { KORT } from './styles'
+import { Sektion, Siffra, Siffror, StatusPunkt } from './ui'
 import { avtalsTidslinje, dagarMellan, position, type Tidslinje, type TidslinjeAvetablering } from '../../../../../shared/avtalsTidslinje'
 import { addDaysIso } from '../../../../../shared/contractPlanner'
 import { oneflowContractUrl, type RecordContract } from '../../../../../hooks/useCustomerRecord'
@@ -135,11 +134,13 @@ const DATUM = /^\d{4}-\d{2}-\d{2}$/
 
 function Fakta({ etikett, varde, not, varnande }: { etikett: string; varde: string; not?: string | null; varnande?: 'gul' | 'rod' }) {
   return (
-    <div className="pt-4 flex flex-col gap-1 min-w-0">
-      <span className="text-xs text-slate-400">{etikett}</span>
-      <span className={`text-base font-semibold tabular-nums ${DATUM.test(varde) ? 'whitespace-nowrap' : ''} ${varnande === 'gul' ? 'text-amber-300' : varnande === 'rod' ? 'text-red-200' : 'text-slate-50'}`}>{varde}</span>
-      {not && <span className="text-xs text-slate-400">{not}</span>}
-    </div>
+    <Siffra
+      liten
+      varde={DATUM.test(varde) ? <span className="whitespace-nowrap">{varde}</span> : varde}
+      etikett={etikett}
+      not={not}
+      ton={varnande ?? 'neutral'}
+    />
   )
 }
 
@@ -204,14 +205,15 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
   const startFakta = <Fakta etikett="Startade" varde={t.start ?? 'Saknas'} not={t.start ? `Avtalsåret börjar ${dagOchManad(t.start)}` : null} />
 
   return (
-    <section aria-label="Löptid" className={`${KORT} px-5 py-5 sm:px-7 sm:py-6 flex flex-col gap-5`}>
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div className="flex flex-col gap-1 min-w-0">
-          <span className="text-xs uppercase tracking-wider font-semibold text-[#20c58f]">Löptid</span>
-          <h2 className="text-lg sm:text-xl font-semibold text-slate-50">{rubrik}</h2>
-          <p className="text-sm text-slate-400">{ingress}</p>
-        </div>
-        {t.lage === 'uppsagt' ? <StatusPunkt ton="rod">Uppsagt</StatusPunkt> : <StatusPunkt ton="gron">Aktivt</StatusPunkt>}
+    <Sektion
+      rubrik="Löptid"
+      label="Löptid"
+      hoger={t.lage === 'uppsagt' ? <StatusPunkt ton="rod">Uppsagt</StatusPunkt> : <StatusPunkt ton="gron">Aktivt</StatusPunkt>}
+    >
+      <div className="flex flex-col gap-5">
+      <div className="flex flex-col gap-1 min-w-0">
+        <p className="text-[15px] font-semibold text-slate-100">{rubrik}</p>
+        <p className="text-sm text-slate-400">{ingress}</p>
       </div>
 
       {/* Linjen. Markörer med ikon och streck ovanför, etiketter under (från sm) */}
@@ -262,7 +264,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
       </div>
 
       {/* Fakta */}
-      <div className="grid grid-cols-2 lg:grid-cols-5 gap-x-4 gap-y-1 border-t border-slate-800">
+      <Siffror min={128}>
         {t.lage === 'bindning' && (
           <>
             {signeratFakta}
@@ -316,7 +318,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
             <Fakta etikett="Sägs upp i dag" varde={t.sistaDagOmIdag ?? 'Okänt'} not="Sista dagen" varnande="gul" />
           </>
         )}
-      </div>
+      </Siffror>
 
       {t.lage === 'forlangning' && t.sistaUppsagningsdag && t.omMissasLoperTill && (
         <p className="text-sm text-slate-300">
@@ -344,6 +346,7 @@ export default function AvtalsTidslinje({ contract, onAngra }: { contract: Recor
           </button>
         </div>
       )}
-    </section>
+      </div>
+    </Sektion>
   )
 }

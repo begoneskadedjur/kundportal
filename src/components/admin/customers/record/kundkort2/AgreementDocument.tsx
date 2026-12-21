@@ -1,12 +1,13 @@
 // src/components/admin/customers/record/kundkort2/AgreementDocument.tsx
 // Översikten på kund- och avtalsnivå läser som ett avtal (Avtalskarta 2,
-// etapp 3a, skissen Kundkort.dc.html): huvud, § 1 Omfattning och pris,
+// etapp 3a; sektionsstil som flikarna Ärenden och Utrustning sedan skissen
+// skiss-region 2026-12-21): huvud, § 1 Omfattning och pris som tabell,
 // § 2 Ingår i premien, § 3 Tillägg utöver avtalet, § 4 Fakturering,
 // § 5 Löptid och signaturraden. Varje paragraf länkar till rätt flik eller
 // till avtalets inställningar (fliken Inställningar, AvtalsInstallningar).
 // Inga skrivningar här.
 
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { Icon } from '../../../../icons/Icon'
 import {
   BILLING_FREQUENCY_LABEL,
@@ -25,9 +26,9 @@ import { addonSummary, antal, includedServices, isoDate, kr, partLabel, taktText
 import type { RecordTab, Selection, TreeContract, TreeUnit } from './selection'
 import { expandedRowCount, layoutUnits, type RegionLookup } from './unitGroups'
 import type { ContractLine } from './useKundkortData'
-import { LANK } from './styles'
+import { LANK, SEKTION_LANK, TABELL, TABELL_HUVUD, TABELL_RAD } from './styles'
 import { nastaSistaUppsagningsdag } from '../../../../../shared/avtalsTidslinje'
-import { FaktaRad, Paragraf, StatusPunkt, TomText } from './ui'
+import { Fakta, FaktaLista, RadPil, Sektion, SektionsRubrik, StatusPunkt, TomText } from './ui'
 
 export interface AgreementDocumentProps {
   tc: TreeContract
@@ -57,6 +58,8 @@ export interface AgreementDocumentProps {
   onOpenAddons: () => void
   /** Besluta tillägg (beslutsrutan i kundkortet, AddonDecisionModal) */
   onDecideAddons: () => void
+  /** Löptiden (AvtalsTidslinje) mellan avtalets huvud och § 1 */
+  lopTid?: ReactNode
 }
 
 const INDEX_SERIES: Record<string, string> = {
@@ -98,68 +101,118 @@ const OMFATTNING_OPEN_MAX = 10
 /** Neutral färg för "Utan region" och regioner utan sparad färg */
 const NEUTRAL_GRUPP = '#64748b'
 
+/** § 1-tabellens kolumner: namn, takt, stationer (eller premie) och pilen */
+const KOLUMNER = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_110px_90px_22px]'
+
+/** Kolumnrubrikerna i § 1 (inte på mobil) */
+function TabellHuvud({ namn, mitt, hoger }: { namn: string; mitt: string; hoger: string }) {
+  return (
+    <div className={`hidden sm:grid ${KOLUMNER} ${TABELL_HUVUD}`}>
+      <span>{namn}</span>
+      <span>{mitt}</span>
+      <span className="text-right">{hoger}</span>
+      <span />
+    </div>
+  )
+}
+
 /**
- * Grupprubrik i § 1 (region eller Utan region): pil som fäller ut och ihop,
- * färgpunkt, namnet i ljusare text och sammanfattningen till höger. Klick på
- * namnet väljer regionen (onSelect) eller fäller ut (Utan region).
+ * Grupprad i § 1 (region eller Utan region): tunn färgmarkering, namnet,
+ * antal enheter och stationerna. Klick på namnet väljer regionen (onSelect)
+ * eller fäller ut (Utan region); pilen till höger fäller ut och ihop.
  */
 function GruppRad({
   open,
   namn,
   farg,
-  summa,
+  antalText,
+  takt,
+  stationer,
   onToggle,
   onSelect,
 }: {
   open: boolean
   namn: string
   farg: string
-  summa: string
+  antalText: string
+  takt: string
+  stationer: string
   onToggle: () => void
   onSelect: () => void
 }) {
   return (
-    <div className="flex items-stretch gap-1 border-b border-slate-800/70 last:border-b-0 pt-1">
+    <div className="flex items-stretch border-t border-slate-800/70 first:border-t-0 bg-slate-900/60">
+      <button
+        type="button"
+        onClick={onSelect}
+        className={`group flex-1 min-w-0 grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_110px_90px] gap-3 items-center min-h-[44px] pl-4 pr-1 py-2.5 text-left transition-colors hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f]`}
+      >
+        <span className="flex flex-wrap items-center gap-x-2.5 gap-y-0.5 min-w-0">
+          <span aria-hidden="true" className="h-4 w-1 rounded-full flex-shrink-0" style={{ backgroundColor: farg }} />
+          <span className="text-[13.5px] font-semibold text-slate-100 break-words">{namn}</span>
+          <span className="text-[11px] text-slate-500 whitespace-nowrap">{antalText}</span>
+        </span>
+        <span className="hidden sm:block text-xs text-slate-500">{takt}</span>
+        <span className="text-right text-xs tabular-nums text-slate-200 whitespace-nowrap">{stationer}</span>
+      </button>
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-label={`${open ? 'Fäll ihop' : 'Fäll ut'} ${namn}`}
         title={open ? 'Fäll ihop' : 'Fäll ut'}
-        className="flex-shrink-0 w-8 min-h-[44px] -ml-2 flex items-center justify-center rounded-lg text-slate-400 hover:bg-slate-800/40 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+        className="flex-shrink-0 w-11 sm:w-[46px] flex items-center justify-center text-slate-500 hover:bg-slate-800/40 hover:text-slate-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f]"
       >
         <Icon name={open ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
-      </button>
-      <button
-        type="button"
-        onClick={onSelect}
-        className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 min-h-[44px] py-2 px-2 rounded-lg text-left hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
-      >
-        <span className="flex items-center gap-2.5 min-w-0 flex-1">
-          <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: farg }} />
-          <span className="text-[15px] font-semibold text-slate-50 break-words">{namn}</span>
-        </span>
-        <span className="ml-auto text-sm text-slate-400 tabular-nums whitespace-nowrap">{summa}</span>
       </button>
     </div>
   )
 }
 
-/** Enhetsrad i § 1: namnet får radbryta, takt i mitten och stationer högerjusterat */
-function EnhetRad({ namn, referens, takt, stationer, onClick }: { namn: string; referens: string | null; takt: string; stationer: string; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_auto] gap-x-4 gap-y-0.5 items-center min-h-[44px] py-2 px-2 -mx-2 text-sm text-left rounded-lg hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
-    >
-      <span className="min-w-0 flex flex-col">
-        <span className="text-slate-100 break-words">{namn}</span>
-        {referens && <span className="text-xs text-slate-500 break-words">Er ref. {referens}</span>}
+/** Rad i § 1-tabellen: namnet (med not under), takt, stationer och pilen */
+function TabellRad({
+  namn,
+  under,
+  takt,
+  hoger,
+  farg,
+  onClick,
+}: {
+  namn: ReactNode
+  under?: ReactNode
+  takt: ReactNode
+  hoger: ReactNode
+  /** Gruppens färg som tunn linje framför en indragen enhet */
+  farg?: string
+  onClick?: () => void
+}) {
+  const inner = (
+    <>
+      <span className={`min-w-0 flex flex-col ${farg ? 'ml-[1.5px] pl-3 border-l-2' : ''}`} style={farg ? { borderLeftColor: farg } : undefined}>
+        <span className="text-[13.5px] text-slate-200 break-words">{namn}</span>
+        {under && <span className="text-[11.5px] text-slate-500 break-words">{under}</span>}
+        <span className="sm:hidden text-[11.5px] text-slate-400">{takt}</span>
       </span>
-      <span className="text-slate-300 row-start-2 col-start-1 sm:row-start-auto sm:col-start-auto">{takt}</span>
-      <span className="text-slate-300 tabular-nums text-right whitespace-nowrap row-start-1 col-start-2 sm:row-start-auto sm:col-start-auto">{stationer}</span>
+      <span className="hidden sm:block text-xs text-slate-400">{takt}</span>
+      <span className="text-right text-xs tabular-nums text-slate-200 whitespace-nowrap">{hoger}</span>
+      <span className="hidden sm:flex justify-end">{onClick && <RadPil />}</span>
+    </>
+  )
+  if (!onClick) return <div className={`grid ${KOLUMNER} gap-3 border-t border-slate-800/70 first:border-t-0 px-4 py-2.5 min-h-[44px] items-center`}>{inner}</div>
+  return (
+    <button type="button" onClick={onClick} className={`grid ${KOLUMNER} ${TABELL_RAD}`}>
+      {inner}
     </button>
+  )
+}
+
+/** Sista raden i § 1: Premie per år */
+function PremieRad({ varde }: { varde: string }) {
+  return (
+    <div className="flex flex-wrap justify-between gap-3 border-t border-slate-700 px-4 py-2.5 text-sm">
+      <span className="text-slate-400">Premie per år</span>
+      <span className="font-semibold text-slate-100 tabular-nums">{varde}</span>
+    </div>
   )
 }
 
@@ -219,16 +272,16 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
       return next
     })
   const omfRows = layoutUnits(tc.units, { regions, isOpen: omfIsOpen, showAll: omfShowAll })
-  const stationsText = (n: number | null) => (n == null ? '' : antal(n, 'station', 'stationer'))
-  const unitFakta = (u: TreeUnit) => {
+  const unitRow = (u: TreeUnit, farg?: string) => {
     const cs = siteFor(u.unitId)
     return (
-      <EnhetRad
+      <TabellRad
         key={u.unitId}
         namn={u.name}
-        referens={u.reference ?? null}
+        under={u.reference ? `Er ref. ${u.reference}` : null}
         takt={taktText(cs?.visit_frequency ?? c.visit_frequency, cs?.visits_per_year ?? c.visits_per_year, u.serviceMode === 'on_demand')}
-        stationer={u.stations == null ? '' : antal(u.stations, 'station', 'stationer')}
+        hoger={u.stations == null ? '' : u.stations.toLocaleString('sv-SE')}
+        farg={farg}
         onClick={() => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: u.unitId })}
       />
     )
@@ -237,220 +290,265 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
   const regionFarg = (regionId: string) => p.regionColors?.get(regionId) ?? NEUTRAL_GRUPP
   let gruppFarg = NEUTRAL_GRUPP
 
+  // Sammanfattningen i § 1:s rubrik
+  const regionCount = omfRows.filter((r) => r.type === 'region').length
+  const stationSum = tc.units.every((u) => u.stations != null) ? tc.units.reduce((s, u) => s + (u.stations ?? 0), 0) : null
+  const omfSumma =
+    tc.parts.length > 0
+      ? [antal(tc.parts.length, 'del', 'delar'), antal(tc.units.length, 'enhet', 'enheter')].join(' · ')
+      : tc.units.length > 0
+        ? [
+            regionCount > 0 ? antal(regionCount, 'region', 'regioner') : null,
+            antal(tc.units.length, 'enhet', 'enheter'),
+            stationSum != null ? antal(stationSum, 'station', 'stationer') : null,
+          ]
+            .filter(Boolean)
+            .join(' · ')
+        : null
+
+  const partLinks = (
+    <>
+      {p.onNewPart && (
+        <button type="button" className={SEKTION_LANK} onClick={p.onNewPart}>
+          Ny del
+        </button>
+      )}
+      {tc.parts.length === 0 && p.onSplit && (
+        <button type="button" className={SEKTION_LANK} onClick={p.onSplit}>
+          Dela upp i delar
+        </button>
+      )}
+    </>
+  )
+
   return (
-    <article aria-label={contractDisplayName(c)} className="rounded-2xl bg-slate-900 border border-slate-700/60 overflow-hidden">
-      <header className="px-5 pt-5 pb-4 border-b border-slate-800 flex flex-col gap-2">
-        <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <span className="text-[#20c58f] flex-shrink-0">
-              <Icon name="kund.avtal" size={32} />
-            </span>
-            <div className="min-w-0">
-              <h2 className="text-lg font-semibold text-slate-50 truncate">{contractDisplayName(c)}</h2>
-              <p className="text-sm text-slate-400 truncate">mellan BeGone och {owner.company_name}</p>
-            </div>
+    <article aria-label={contractDisplayName(c)} className="flex flex-col gap-10 min-w-0">
+      {/* Avtalets huvud i lätt form */}
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-[11px] font-bold uppercase tracking-[.15em] text-slate-400">
+            <Icon name="kund.avtal" size={16} className="text-[#20c58f] flex-shrink-0" />
+            <span className="break-words">Avtal mellan BeGone och {owner.company_name}</span>
           </div>
-          <StatusPunkt ton={status.ton}>{status.text}</StatusPunkt>
+          <h2 className="text-xl font-semibold text-slate-50 mt-1 break-words">{contractDisplayName(c)}</h2>
+          {headLine && <p className="text-sm text-slate-400">{headLine}</p>}
         </div>
-        {headLine && <p className="text-sm text-slate-300">{headLine}</p>}
+        <StatusPunkt ton={status.ton}>{status.text}</StatusPunkt>
       </header>
 
+      {p.lopTid}
+
       {/* § 1 Omfattning och pris */}
-      {tc.parts.length > 0 ? (
-        <Paragraf nr={1} rubrik="Omfattning och pris" lank="Inställningar" onLank={() => p.onTab('installningar')}>
-          {tc.parts.map((tp) => (
-            <FaktaRad
-              key={tp.part.id}
-              etikett={partLabel(tp.part)}
-              varde={`${antal(tp.units.length, 'enhet', 'enheter')} · ${taktText(tp.part.visit_frequency, tp.part.visits_per_year)}`}
-              not={tp.part.pricing_model === 'none' ? 'ingen egen premie' : kr(tp.premium)}
-              onClick={() => p.onSelect({ kind: 'del', contractId: c.id, partId: tp.part.id })}
-            />
-          ))}
-          {tc.direct.length > 0 && (
-            <FaktaRad etikett="Utan del" varde={antal(tc.direct.length, 'enhet', 'enheter')} not="placeras i en del" />
+      <section aria-label="Omfattning och pris" className="min-w-0">
+        <SektionsRubrik nr={1} rubrik="Omfattning och pris">
+          {omfSumma && <span className="text-xs text-slate-500">{omfSumma}</span>}
+          {tc.parts.length > 0 ? (
+            <button type="button" className={SEKTION_LANK} onClick={() => p.onTab('installningar')}>
+              Inställningar
+            </button>
+          ) : (
+            <button type="button" className={SEKTION_LANK} onClick={() => p.onOpenSettings('omfattning')}>
+              Ändra
+            </button>
           )}
-          <FaktaRad
-            etikett="Avrop"
-            varde={`${antal(tc.avrop.length, 'enhet', 'enheter')} · vid behov`}
-            not="per ärende"
-            onClick={() => p.onSelect({ kind: 'avrop', contractId: c.id })}
-          />
-          <FaktaRad etikett="Premie per år" not={kr(premium)} stark />
-          {p.onNewPart && (
-            <div className="flex flex-wrap gap-4 pt-2">
-              <button type="button" className={LANK} onClick={p.onNewPart}>
-                Ny del
+          {partLinks}
+        </SektionsRubrik>
+
+        {tc.parts.length > 0 ? (
+          <div className={TABELL}>
+            <TabellHuvud namn="Del" mitt="Takt" hoger="Premie" />
+            <div>
+              {tc.parts.map((tp) => (
+                <TabellRad
+                  key={tp.part.id}
+                  namn={partLabel(tp.part)}
+                  under={antal(tp.units.length, 'enhet', 'enheter')}
+                  takt={taktText(tp.part.visit_frequency, tp.part.visits_per_year)}
+                  hoger={tp.part.pricing_model === 'none' ? 'ingen egen premie' : kr(tp.premium)}
+                  onClick={() => p.onSelect({ kind: 'del', contractId: c.id, partId: tp.part.id })}
+                />
+              ))}
+              {tc.direct.length > 0 && (
+                <TabellRad namn="Utan del" under={antal(tc.direct.length, 'enhet', 'enheter')} takt="" hoger="placeras i en del" />
+              )}
+              <TabellRad
+                namn="Avrop"
+                under={antal(tc.avrop.length, 'enhet', 'enheter')}
+                takt="vid behov"
+                hoger="per ärende"
+                onClick={() => p.onSelect({ kind: 'avrop', contractId: c.id })}
+              />
+            </div>
+            <PremieRad varde={kr(premium)} />
+          </div>
+        ) : (
+          <div className={TABELL}>
+            {tc.units.length > 0 && <TabellHuvud namn={regionCount > 0 ? 'Region och enhet' : 'Enhet'} mitt="Takt" hoger="Stationer" />}
+            <div>
+              {tc.units.length === 0 && (
+                <>
+                  <p className="px-4 py-2.5 text-sm text-slate-500">Avtalet gäller {owner.site_name || owner.company_name}.</p>
+                  <div className="flex flex-wrap justify-between gap-3 border-t border-slate-800/70 px-4 py-2.5 text-sm">
+                    <span className="text-slate-400">Takt</span>
+                    <span className="text-slate-200">{taktText(c.visit_frequency, c.visits_per_year, c.billing_frequency === 'on_demand')}</span>
+                  </div>
+                </>
+              )}
+              {omfRows.map((r) => {
+                if (r.type === 'unit') return unitRow(r.unit, r.indent ? gruppFarg : undefined)
+                if (r.type === 'region') {
+                  const g = r.group
+                  const region = g.region
+                  gruppFarg = regionFarg(g.regionId)
+                  return (
+                    <GruppRad
+                      key={r.key}
+                      open={r.open}
+                      namn={g.name}
+                      farg={gruppFarg}
+                      antalText={g.units.length === 0 ? 'inga enheter' : antal(g.units.length, 'enhet', 'enheter')}
+                      takt="region"
+                      stationer={(g.stations ?? 0).toLocaleString('sv-SE')}
+                      onToggle={() => omfToggle(r.key)}
+                      onSelect={region ? () => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: region.unitId }) : () => omfToggle(r.key)}
+                    />
+                  )
+                }
+                if (r.type === 'utan-region') {
+                  gruppFarg = NEUTRAL_GRUPP
+                  return (
+                    <GruppRad
+                      key={r.key}
+                      open={r.open}
+                      namn="Utan region"
+                      farg={NEUTRAL_GRUPP}
+                      antalText={antal(r.units.length, 'enhet', 'enheter')}
+                      takt=""
+                      stationer={(r.stations ?? 0).toLocaleString('sv-SE')}
+                      onToggle={() => omfToggle(r.key)}
+                      onSelect={() => omfToggle(r.key)}
+                    />
+                  )
+                }
+                return (
+                  <button
+                    key={r.key}
+                    type="button"
+                    aria-expanded={r.showingAll}
+                    onClick={() => setOmfShowAll((v) => !v)}
+                    className="w-full flex items-center gap-1.5 border-t border-slate-800/70 first:border-t-0 px-4 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f]"
+                  >
+                    <Icon name={r.showingAll ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
+                    {r.showingAll ? 'Visa färre' : `Visa alla ${r.total} enheter`}
+                  </button>
+                )
+              })}
+            </div>
+            <PremieRad varde={premium > 0 ? kr(premium) : 'ingen fast premie'} />
+          </div>
+        )}
+      </section>
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-10">
+        {/* § 2 Ingår i premien */}
+        <Sektion nr={2} rubrik="Ingår i premien" lank="Ändra" onLank={() => p.onOpenSettings('innehall')}>
+          {included == null ? (
+            <TomText>Hämtar avtalets innehåll.</TomText>
+          ) : included.length === 0 ? (
+            <TomText>Inga tjänster ingår i premien ännu.</TomText>
+          ) : (
+            <p className="text-sm text-slate-300 leading-relaxed py-1">{included.join(', ')}.</p>
+          )}
+        </Sektion>
+
+        {/* § 3 Tillägg utöver avtalet. Länken öppnar Tillägg och utfall per del och enhet. */}
+        <Sektion nr={3} rubrik="Tillägg utöver avtalet" lank="Tillägg och utfall" onLank={p.onOpenAddons}>
+          {addons == null ? (
+            <TomText>Hämtar tilläggen.</TomText>
+          ) : (
+            <FaktaLista>
+              <Fakta etikett="Tilläggsstationer" not={`${kr(addons.perYear)}/år`}>
+                <span className="tabular-nums">{addons.stations.toLocaleString('sv-SE')}</span> · faktureras per år
+              </Fakta>
+              {addons.perRoundStations > 0 && <Fakta etikett="Per kontrollrunda">{antal(addons.perRoundStations, 'station', 'stationer')}</Fakta>}
+            </FaktaLista>
+          )}
+          {p.pendingAddonStations > 0 && (
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <StatusPunkt ton="gul">{antal(p.pendingAddonStations, 'tilläggsstation', 'tilläggsstationer')} att besluta</StatusPunkt>
+              <button type="button" className={LANK} onClick={p.onDecideAddons}>
+                Besluta tillägg
               </button>
             </div>
           )}
-        </Paragraf>
-      ) : (
-        <Paragraf nr={1} rubrik="Omfattning och pris" lank="Ändra" onLank={() => p.onOpenSettings('omfattning')}>
-          {tc.units.length === 0 && <TomText>Avtalet gäller {owner.site_name || owner.company_name}.</TomText>}
-          {omfRows.map((r) => {
-            if (r.type === 'unit') {
-              if (!r.indent) return <div key={r.key} className="border-b border-slate-800/70 last:border-b-0">{unitFakta(r.unit)}</div>
-              // Underordnad enhet: indrag med tunn vänsterlinje i gruppens färg
-              return (
-                <div key={r.key} className="ml-1 pl-5 border-l-2" style={{ borderLeftColor: gruppFarg }}>
-                  <div className="border-b border-slate-800/70">{unitFakta(r.unit)}</div>
-                </div>
-              )
-            }
-            if (r.type === 'region') {
-              const g = r.group
-              const region = g.region
-              gruppFarg = regionFarg(g.regionId)
-              return (
-                <GruppRad
-                  key={r.key}
-                  open={r.open}
-                  namn={g.name}
-                  farg={gruppFarg}
-                  summa={[antal(g.units.length, 'enhet', 'enheter'), stationsText(g.stations ?? 0)].join(' · ')}
-                  onToggle={() => omfToggle(r.key)}
-                  onSelect={region ? () => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: region.unitId }) : () => omfToggle(r.key)}
-                />
-              )
-            }
-            if (r.type === 'utan-region') {
-              gruppFarg = NEUTRAL_GRUPP
-              return (
-                <GruppRad
-                  key={r.key}
-                  open={r.open}
-                  namn="Utan region"
-                  farg={NEUTRAL_GRUPP}
-                  summa={[antal(r.units.length, 'enhet', 'enheter'), stationsText(r.stations ?? 0)].join(' · ')}
-                  onToggle={() => omfToggle(r.key)}
-                  onSelect={() => omfToggle(r.key)}
-                />
-              )
-            }
-            return (
-              <div key={r.key} className="border-b border-slate-800/70 last:border-b-0">
-                <button type="button" className={`${LANK} gap-1.5`} aria-expanded={r.showingAll} onClick={() => setOmfShowAll((v) => !v)}>
-                  <Icon name={r.showingAll ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
-                  {r.showingAll ? 'Visa färre' : `Visa alla ${r.total} enheter`}
-                </button>
-              </div>
-            )
-          })}
-          {tc.units.length === 0 && (
-            <FaktaRad etikett="Takt" varde={taktText(c.visit_frequency, c.visits_per_year, c.billing_frequency === 'on_demand')} />
-          )}
-          <FaktaRad etikett="Premie per år" not={premium > 0 ? kr(premium) : 'ingen fast premie'} stark />
-          {(p.onNewPart || p.onSplit) && (
-            <div className="flex flex-wrap gap-4 pt-2">
-              {p.onNewPart && (
-                <button type="button" className={LANK} onClick={p.onNewPart}>
-                  Ny del
-                </button>
-              )}
-              {p.onSplit && (
-                <button type="button" className={LANK} onClick={p.onSplit}>
-                  Dela upp i delar
-                </button>
-              )}
-            </div>
-          )}
-        </Paragraf>
-      )}
+        </Sektion>
 
-      {/* § 2 Ingår i premien */}
-      <Paragraf nr={2} rubrik="Ingår i premien" lank="Ändra" onLank={() => p.onOpenSettings('innehall')}>
-        {included == null ? (
-          <TomText>Hämtar avtalets innehåll.</TomText>
-        ) : included.length === 0 ? (
-          <TomText>Inga tjänster ingår i premien ännu.</TomText>
-        ) : (
-          <p className="text-sm text-slate-300 leading-relaxed py-1">{included.join(', ')}.</p>
-        )}
-      </Paragraf>
-
-      {/* § 3 Tillägg utöver avtalet. Länken öppnar Tillägg och utfall per del och enhet. */}
-      <Paragraf nr={3} rubrik="Tillägg utöver avtalet" lank="Tillägg och utfall" onLank={p.onOpenAddons}>
-        {addons == null ? (
-          <TomText>Hämtar tilläggen.</TomText>
-        ) : (
-          <>
-            <FaktaRad
-              etikett={antal(addons.stations, 'tilläggsstation', 'tilläggsstationer')}
-              varde="faktureras per år"
-              not={`${kr(addons.perYear)}/år`}
-            />
-            {addons.perRoundStations > 0 && (
-              <FaktaRad etikett={antal(addons.perRoundStations, 'station', 'stationer')} varde="per kontrollrunda" />
+        {/* § 4 Fakturering */}
+        <Sektion nr={4} rubrik="Fakturering" lank="Fakturor" onLank={() => p.onTab('fakturering')}>
+          <FaktaLista>
+            <Fakta etikett="Årspremie" not={premium > 0 ? kr(premium) : null}>
+              {c.billing_frequency ? (
+                BILLING_FREQUENCY_LABEL[c.billing_frequency] ?? c.billing_frequency
+              ) : (
+                <span className="text-amber-300">intervall ej satt</span>
+              )}
+            </Fakta>
+            {addons && addons.stations > 0 && (
+              <Fakta etikett="Tillägg" not={`${kr(addons.perYear)}/år`}>
+                egen faktura per år
+              </Fakta>
             )}
-          </>
-        )}
-        {p.pendingAddonStations > 0 && (
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-            <StatusPunkt ton="gul">{antal(p.pendingAddonStations, 'tilläggsstation', 'tilläggsstationer')} att besluta</StatusPunkt>
-            <button type="button" className={LANK} onClick={p.onDecideAddons}>
-              Besluta tillägg
-            </button>
-          </div>
-        )}
-      </Paragraf>
+            <Fakta etikett="Ärenden" not="Er referens från enheten">
+              {ADHOC_TEXT[p.adhocGrouping ?? 'per_case'] ?? 'per ärende'}
+            </Fakta>
+            {p.upcoming == null ? (
+              <Fakta etikett="Nästa faktura">
+                <span role="status" className="inline-flex items-center gap-2 text-slate-400">
+                  <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
+                  Räknas fram ur avtalet
+                </span>
+              </Fakta>
+            ) : nextInvoice?.planned ? (
+              <Fakta etikett="Nästa faktura" not={kr(nextInvoice.existingSubtotal ?? nextInvoice.planned.subtotal)}>
+                <span className="tabular-nums">
+                  {isoDate(nextInvoice.planned.invoiceDate)}, period från {isoDate(nextInvoice.planned.periodStart)}
+                </span>
+              </Fakta>
+            ) : beyondForContract ? (
+              <Fakta etikett="Nästa faktura" not={kr(beyondForContract.amount)}>
+                <span className="tabular-nums">
+                  {isoDate(beyondForContract.invoiceDate)}, period från {isoDate(beyondForContract.periodStart)}
+                </span>
+              </Fakta>
+            ) : (
+              <Fakta etikett="Nästa faktura">ingen planerad</Fakta>
+            )}
+          </FaktaLista>
+        </Sektion>
 
-      {/* § 4 Fakturering */}
-      <Paragraf nr={4} rubrik="Fakturering" lank="Fakturor" onLank={() => p.onTab('fakturering')}>
-        <FaktaRad
-          etikett="Årspremie"
-          varde={c.billing_frequency ? BILLING_FREQUENCY_LABEL[c.billing_frequency] ?? c.billing_frequency : 'intervall ej satt'}
-          not={premium > 0 ? kr(premium) : ''}
-        />
-        {addons && addons.stations > 0 && <FaktaRad etikett="Tillägg" varde="egen faktura per år" not={`${kr(addons.perYear)}/år`} />}
-        <FaktaRad etikett="Ärenden" varde={ADHOC_TEXT[p.adhocGrouping ?? 'per_case'] ?? 'per ärende'} not="Er referens från enheten" />
-        {p.upcoming == null ? (
-          <FaktaRad
-            etikett="Nästa faktura"
-            varde={
-              <span role="status" className="inline-flex items-center gap-2 text-slate-400">
-                <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
-                Räknas fram ur avtalet
-              </span>
-            }
-          />
-        ) : nextInvoice?.planned ? (
-          <FaktaRad
-            etikett="Nästa faktura"
-            varde={`${isoDate(nextInvoice.planned.invoiceDate)}, period från ${isoDate(nextInvoice.planned.periodStart)}`}
-            not={kr(nextInvoice.existingSubtotal ?? nextInvoice.planned.subtotal)}
-          />
-        ) : beyondForContract ? (
-          <FaktaRad
-            etikett="Nästa faktura"
-            varde={`${isoDate(beyondForContract.invoiceDate)}, period från ${isoDate(beyondForContract.periodStart)}`}
-            not={kr(beyondForContract.amount)}
-          />
-        ) : (
-          <FaktaRad etikett="Nästa faktura" varde="ingen planerad" />
-        )}
-      </Paragraf>
+        {/* § 5 Löptid */}
+        <Sektion nr={5} rubrik="Löptid" lank="Ändra" onLank={() => p.onOpenSettings('loptid')}>
+          <FaktaLista>
+            <Fakta etikett="Avtalstid">
+              <span className="tabular-nums">{start ? `${isoDate(start)} till ${end ? isoDate(end) : 'tills vidare'}` : 'startdag saknas'}</span>
+            </Fakta>
+            {c.renewal_mode === 'option' && (
+              <Fakta etikett="Option" not={c.option_decision_deadline ? `besked senast ${isoDate(c.option_decision_deadline)}` : null}>
+                <span className="tabular-nums">{c.option_until ? `till ${isoDate(c.option_until)}` : 'option'}</span>
+              </Fakta>
+            )}
+            {c.renewal_mode === 'rolling' && <Fakta etikett="Förlängning">ett år i taget</Fakta>}
+            <Fakta etikett="Uppsägning" not={notice ? `senast ${notice}` : null}>
+              {c.notice_period_months ? antal(c.notice_period_months, 'månad', 'månader') : 'ej satt'}
+            </Fakta>
+            <Fakta etikett="Prisjustering" not={index.not || null}>
+              {index.varde}
+            </Fakta>
+          </FaktaLista>
+        </Sektion>
+      </div>
 
-      {/* § 5 Löptid */}
-      <Paragraf nr={5} rubrik="Löptid" lank="Ändra" onLank={() => p.onOpenSettings('loptid')}>
-        <FaktaRad etikett="Avtalstid" varde={start ? `${isoDate(start)} till ${end ? isoDate(end) : 'tills vidare'}` : 'startdag saknas'} />
-        {c.renewal_mode === 'option' && (
-          <FaktaRad
-            etikett="Option"
-            varde={c.option_until ? `till ${isoDate(c.option_until)}` : 'option'}
-            not={c.option_decision_deadline ? `besked senast ${isoDate(c.option_decision_deadline)}` : ''}
-          />
-        )}
-        {c.renewal_mode === 'rolling' && <FaktaRad etikett="Förlängning" varde="ett år i taget" />}
-        <FaktaRad
-          etikett="Uppsägning"
-          varde={c.notice_period_months ? antal(c.notice_period_months, 'månad', 'månader') : 'ej satt'}
-          not={notice ? `senast ${notice}` : ''}
-        />
-        <FaktaRad etikett="Prisjustering" varde={index.varde} not={index.not} />
-      </Paragraf>
-
-      <footer className="px-5 py-3 border-t border-slate-800 flex flex-wrap items-center justify-between gap-3 text-xs text-slate-500">
+      <footer className="-mt-4 flex flex-wrap items-center justify-between gap-3 border-t border-slate-800 text-xs text-slate-500">
         <span>{signed ? `Signerat ${isoDate(signed)}` : 'Signeringsdatum saknas'}</span>
         <button type="button" onClick={() => p.onOpenSettings('avtalet')} className="min-h-[44px] px-2 -mx-2 text-xs text-slate-500 hover:text-slate-300 underline-offset-2 hover:underline">
           Avtalets inställningar

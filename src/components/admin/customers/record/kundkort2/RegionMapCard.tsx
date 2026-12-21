@@ -3,7 +3,8 @@
 // gräns i regionens färg, utomhusstationerna på regionraden och hos de
 // vanliga enheterna i regionen med de riktiga stationsikonerna, och ett
 // filter (Alla, Regionen, en rad per enhet). Klick på en station öppnar
-// samma stationsdetalj som Utrustning-fliken. Inga redigeringar.
+// samma stationsdetalj som Utrustning-fliken. Inga redigeringar. Sektionsstil
+// med filterknappar som i Utrustning och kartan direkt under.
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useGoogleMaps } from '../../../../../hooks/useGoogleMaps'
@@ -14,7 +15,8 @@ import { buildStationMarkerIcon } from '../../../../shared/equipment/stationMark
 import { stationIconPaths } from '../../../../shared/stationIcons'
 import { EquipmentDetailSheet } from '../../../../shared/equipment/EquipmentDetailSheet'
 import { Icon } from '../../../../icons/Icon'
-import { KORT } from './styles'
+import { SektionsRubrik } from './ui'
+import { filterKnapp } from './styles'
 import {
   buildFilterRows,
   filterStations,
@@ -181,64 +183,50 @@ export function RegionMapCard({
   )
 
   return (
-    <section aria-label="Karta" className={`${KORT} px-5 py-5 sm:px-7 sm:py-6 flex flex-col gap-4`}>
-      <div className="flex flex-col gap-1">
-        <span className="text-xs uppercase tracking-wider font-semibold text-[#20c58f]">Karta</span>
-        <h2 className="text-lg font-semibold text-slate-50">Stationer i {regionName}</h2>
-        {shape === null || (shape && !polygon) ? (
-          <p className="text-sm text-amber-300">Regionen har ingen ritad gräns, rita den under Hantera regioner.</p>
-        ) : null}
-      </div>
+    <section aria-label="Karta" className="min-w-0">
+      <SektionsRubrik rubrik="Karta">
+        <span className="text-xs text-slate-500 break-words">Stationer i {regionName}</span>
+      </SektionsRubrik>
+      {shape === null || (shape && !polygon) ? (
+        <p className="text-sm text-amber-300 mb-3">Regionen har ingen ritad gräns, rita den under Hantera regioner.</p>
+      ) : null}
 
-      <div className="grid grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)] gap-4 items-start">
-        {/* Filter: ovanför kartan på mobil, bredvid från lg */}
-        <nav aria-label="Visa stationer för" className="flex flex-col gap-0.5 max-h-[220px] lg:max-h-[420px] overflow-y-auto -mx-1 px-1">
-          {error && <p className="text-sm text-red-300 py-2">{error}</p>}
-          {!rows && !error && (
-            <p role="status" className="flex items-center gap-2 text-sm text-slate-400 py-2">
-              <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
-              Hämtar stationerna
-            </p>
-          )}
-          {rows?.map((r) => {
-            const current = r.key === filter
-            const dot = r.key === 'alla' || r.key === 'region' ? color : null
-            return (
-              <button
-                key={r.key}
-                type="button"
-                onClick={() => setFilter(r.key)}
-                aria-pressed={current}
-                className={`flex items-center gap-2.5 min-h-[44px] px-2.5 py-1.5 rounded-xl text-left transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] ${
-                  current ? 'bg-slate-800 text-slate-50' : 'text-slate-300 hover:bg-slate-800/50'
-                } ${r.key.startsWith('enhet:') ? 'pl-5' : ''}`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`w-2.5 h-2.5 rounded-full flex-shrink-0 ${dot ? '' : current ? 'bg-[#20c58f]' : 'bg-slate-600'}`}
-                  style={dot ? { backgroundColor: dot } : undefined}
-                />
-                <span className="flex-1 min-w-0 flex flex-col">
-                  <span className={`text-sm break-words ${current ? 'font-semibold' : ''}`}>{r.label}</span>
-                  <span className="text-xs text-slate-400">{r.meta}</span>
-                </span>
-              </button>
-            )
-          })}
-        </nav>
+      {/* Filter som i Utrustning-fliken: Alla, Regionen och en knapp per enhet */}
+      <nav aria-label="Visa stationer för" className="flex flex-wrap gap-1.5 mb-3">
+        {error && <p className="text-sm text-red-300 py-1">{error}</p>}
+        {!rows && !error && (
+          <p role="status" className="flex items-center gap-2 text-sm text-slate-400 py-1">
+            <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
+            Hämtar stationerna
+          </p>
+        )}
+        {rows?.map((r) => {
+          const current = r.key === filter
+          const dot = r.key === 'alla' || r.key === 'region' ? color : null
+          return (
+            <button key={r.key} type="button" onClick={() => setFilter(r.key)} aria-pressed={current} title={r.meta} className={filterKnapp(current)}>
+              {dot && <span aria-hidden="true" className="w-2 h-2 rounded-full flex-shrink-0" style={{ backgroundColor: dot }} />}
+              <span className="break-words text-left">{r.label}</span>
+              <span className="tabular-nums opacity-70 whitespace-nowrap">
+                {r.outdoor.toLocaleString('sv-SE')}
+                {r.indoor > 0 ? ` + ${r.indoor.toLocaleString('sv-SE')} inne` : ''}
+              </span>
+            </button>
+          )
+        })}
+      </nav>
 
-        <div className="relative rounded-xl overflow-hidden border border-slate-700" style={{ height: MAP_HEIGHT }}>
-          {mapError ? (
-            <div className="h-full grid place-items-center text-sm text-slate-400 px-4 text-center">Kartan kunde inte laddas.</div>
-          ) : (
-            <div ref={mapDivRef} className="w-full h-full" />
-          )}
-          {data && shown.length === 0 && (
-            <p className="absolute left-3 bottom-3 px-3 py-2 rounded-lg bg-slate-900/90 border border-slate-700 text-xs text-slate-300">
-              Inga utomhusstationer med läge här.
-            </p>
-          )}
-        </div>
+      <div className="relative rounded-lg overflow-hidden border border-slate-700" style={{ height: MAP_HEIGHT }}>
+        {mapError ? (
+          <div className="h-full grid place-items-center text-sm text-slate-400 px-4 text-center">Kartan kunde inte laddas.</div>
+        ) : (
+          <div ref={mapDivRef} className="w-full h-full" />
+        )}
+        {data && shown.length === 0 && (
+          <p className="absolute left-3 bottom-3 px-3 py-2 rounded-lg bg-slate-900/90 border border-slate-700 text-xs text-slate-300">
+            Inga utomhusstationer med läge här.
+          </p>
+        )}
       </div>
 
       <EquipmentDetailSheet equipment={selected} isOpen={!!selected} onClose={() => setSelected(null)} readOnly />
