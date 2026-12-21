@@ -12,6 +12,8 @@ export interface PrefillService {
   service_code: string | null
   unit_price: number
   quantity: number
+  /** Enhet ur kundens prislista: timme eller null (= styck) */
+  unit?: 'st' | 'timme' | null
   total_price: number
   vat_rate?: number
   rot_rut_type?: 'ROT' | 'RUT' | null
@@ -43,6 +45,7 @@ export function mapBillingItemsToPrefillServices(
       service_code: item.service_code,
       unit_price: item.unit_price,
       quantity: item.quantity,
+      unit: item.unit === 'timme' ? ('timme' as const) : null,
       total_price: item.total_price,
       vat_rate: item.vat_rate,
       rot_rut_type: item.rot_rut_type,

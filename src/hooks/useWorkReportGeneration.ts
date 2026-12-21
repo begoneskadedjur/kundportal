@@ -136,7 +136,7 @@ export const useWorkReportGeneration = (caseData: TechnicianCase) => {
     // Hämta produkter/tjänster (utan priser – priser ska ej visas i rapport)
     const { data: billingItems } = await supabase
       .from('case_billing_items')
-      .select('article_name, quantity, article_code')
+      .select('article_name, quantity, article_code, unit')
       .eq('case_id', caseData.id)
       .eq('case_type', caseTypeForPrep)
       .eq('item_type', 'service')

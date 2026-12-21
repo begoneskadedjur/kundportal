@@ -39,6 +39,7 @@ import { invoiceWorkAddress } from '../shared/invoiceWorkAddress'
 import { InvoiceDeliveryService } from './invoiceDeliveryService'
 import { toFortnoxDeliveryType, isInvoiceDeliveryMethod } from '../shared/invoiceDelivery'
 import { buildFortnoxInvoiceRows, fortnoxText, type InvoiceAddonLine, type InvoiceItemLike } from '../shared/invoiceAddonLines'
+import { FORTNOX_TIMME_ENHET } from '../shared/serviceUnit'
 import { fakturaArRadmodell, fakturaAvdrag, fakturaBrister, fastighetKravs, fastighetText, personnummer12, type Avdrag } from '../shared/rotRutOffert'
 import { workAddressText } from '../shared/invoiceWorkAddress'
 import { createSystemComment } from './communicationService'
@@ -658,7 +659,22 @@ export async function sendInvoiceToFortnox(invoiceId: string, opts: FortnoxSendO
       if (typeof value === 'string') fortnoxPayload[key] = fortnoxText(value)
     }
 
-    const fortnoxInvoice = await FortnoxService.createInvoice(fortnoxPayload)
+    // Timrader (Per timme i kundens prislista) bär Fortnox enhetskod för timme.
+    // Avvisar Fortnox enheten finns koden inte i enhetsregistret: säg det
+    // tydligt i stället för att skapa enheten härifrån.
+    const harTimrader = invoiceRows.some(r => 'Unit' in r && !!r.Unit)
+    let fortnoxInvoice: Awaited<ReturnType<typeof FortnoxService.createInvoice>>
+    try {
+      fortnoxInvoice = await FortnoxService.createInvoice(fortnoxPayload)
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err)
+      if (harTimrader && /enhet|unit/i.test(msg)) {
+        throw new Error(
+          `Fortnox godtog inte enheten "${FORTNOX_TIMME_ENHET}" på timraderna (${msg}). Lägg upp enheten för timme i Fortnox enhetsregister (Inställningar, Enheter) eller rätta koden i src/shared/serviceUnit.ts.`
+        )
+      }
+      throw err
+    }
 
     // 4b. Registrera ROT/RUT-avdraget (fastighetsbeteckning) mot fakturan.
     // Fel här får inte stoppa flödet — fakturan finns redan i Fortnox;

@@ -29,6 +29,7 @@ import { CaseBillingService } from './caseBillingService'
 import { selectInvoiceableCaseRows, sumInvoiceableRows, isZeroAmount } from '../shared/caseInvoiceRows'
 import { CustomerContractArticleService } from './customerContractArticleService'
 import { resolveContractForCustomer } from './contractResolver'
+import { invoiceItemUnit } from '../shared/serviceUnit'
 
 export class ContractBillingService {
   /**
@@ -465,6 +466,8 @@ export class ContractBillingService {
         // Bara tjänstens namn: mappade artiklar nämns aldrig på fakturan
         article_name: item.service_name || item.article_name,
         quantity: item.quantity,
+        // Timrad (Per timme i kundens prislista) följer med till fakturan
+        unit: invoiceItemUnit(item),
         unit_price: item.unit_price,
         total_price: item.total_price,
         vat_rate: item.vat_rate,

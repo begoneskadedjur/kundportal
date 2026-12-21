@@ -12,7 +12,7 @@ import toast from 'react-hot-toast'
 import { supabase } from '../../lib/supabase'
 import { CaseBillingService } from '../../services/caseBillingService'
 import { ServiceCatalogService } from '../../services/servicesCatalogService'
-import { PriceListService } from '../../services/priceListService'
+import { PriceListService, type ServicePriceEntry } from '../../services/priceListService'
 import { ContractCoverageService, type ContractCoverage } from '../../services/contractCoverageService'
 import { PricingSettingsService } from '../../services/pricingSettingsService'
 import type { PricingSettings } from '../../types/pricingSettings'
@@ -64,6 +64,7 @@ import {
   sammanstallRotRut, type Avdrag, type RadRoll,
 } from '../../shared/rotRutOffert'
 import NumberField from '../ui/NumberField'
+import { effectiveServiceUnit, formatQuantityWithUnit, isHourUnit, lineAmount, pricePerUnitLabel, storedUnit, type ServiceUnit } from '../../shared/serviceUnit'
 import InfoKnapp from './rotRut/InfoKnapp'
 import { AVSER_HJALP, RAD_HJALP, RAD_UNDERTEXT, TIMMAR_UNDERTEXT, typAvArbeteText } from '../../constants/rotRutHjalp'
 
@@ -155,6 +156,8 @@ export default function CaseServiceSelector({
   })
   // Map { service_id → fast kundpris } från kundens prislista (tomt om saknas)
   const [customerServicePrices, setCustomerServicePrices] = useState<Record<string, number>>({})
+  // Map { service_id → effektiv enhet } ur samma prislisterad ('st' när raden inte satts till timme)
+  const [customerServiceUnits, setCustomerServiceUnits] = useState<Record<string, ServiceUnit>>({})
   // Map { article_id → { custom_price, quantity_tiers } } — avropsavtal med fasta artikelpriser/mängdrabatt
   const [customerArticlePrices, setCustomerArticlePrices] = useState<Record<string, CustomerArticlePrice>>({})
   const [loading, setLoading] = useState(true)
@@ -308,13 +311,20 @@ export default function CaseServiceSelector({
           ServiceCatalogService.getAllActiveServices(),
           PricingSettingsService.get(),
           // Avtalssteget: avtalets prislista → kundens prislista (avtalet vinner per tjänst)
-          customerId ? PriceListService.getServicePricesForCase(customerId, caseContractId) : Promise.resolve({} as Record<string, number>),
+          customerId ? PriceListService.getServicePriceEntriesForCase(customerId, caseContractId) : Promise.resolve({} as Record<string, ServicePriceEntry>),
           customerId ? PriceListService.getCustomerArticlePrices(customerId, caseContractId) : Promise.resolve({}),
         ])
         setPricingSettings(settingsData)
         setArticles(articlesData)
         setAddonServices(allServicesData)
-        setCustomerServicePrices(customerPricesData)
+        const customerPricesMap: Record<string, number> = {}
+        const customerUnitsMap: Record<string, ServiceUnit> = {}
+        for (const [sid, e] of Object.entries(customerPricesData)) {
+          customerPricesMap[sid] = e.price
+          customerUnitsMap[sid] = e.unit
+        }
+        setCustomerServicePrices(customerPricesMap)
+        setCustomerServiceUnits(customerUnitsMap)
         setCustomerArticlePrices(customerArticlePricesData)
 
         // Hämta primär tjänst
@@ -338,7 +348,7 @@ export default function CaseServiceSelector({
           )
           const freshItems = allStatusItems.filter(i => i.status === 'pending')
           if (stillMissing) {
-            const customerPrice = customerPricesData[svc.id]
+            const customerPrice = customerPricesMap[svc.id]
             // Etablering av ett bokat avtal ingår alltid i avtalet: premien
             // faktureras på avtalsfakturan, aldrig på etableringsärendet
             // (Heimstaden Maria 5, 2026-11-09).
@@ -354,6 +364,7 @@ export default function CaseServiceSelector({
                 service_code: svc.code,
                 service_name: svc.name,
                 quantity: 1,
+                unit: customerUnitsMap[svc.id] ?? 'st',
                 unit_price: priceToUse,
                 vat_rate: 25,
                 added_by_technician_id: technicianId || undefined,
@@ -593,6 +604,7 @@ export default function CaseServiceSelector({
       id: crypto.randomUUID(), case_id: '', case_type: caseType, customer_id: customerId ?? null,
       article_id: null, article_code: null, article_name: svc.name,
       service_id: svc.id, service_code: svc.code ?? null, service_name: svc.name, item_type: 'service',
+      unit: storedUnit(customerServiceUnits[svc.id]),
       quantity: 1, unit_price: 0, discount_percent: 0, discounted_price: 0, total_price: 0, vat_rate: 25,
       price_source: 'standard', added_by_technician_id: technicianId ?? null, added_by_technician_name: technicianName ?? null,
       status: 'pending', requires_approval: false, notes: null, rot_rut_type: null, fastighetsbeteckning: null,
@@ -655,7 +667,7 @@ export default function CaseServiceSelector({
         const svc = rotTjanster[r]!
         await CaseBillingService.addServiceToCase({
           case_id: caseId!, case_type: caseType, customer_id: customerId, service_id: svc.id,
-          service_code: svc.code, service_name: svc.name, quantity: 1, unit_price: 0, vat_rate: 25,
+          service_code: svc.code, service_name: svc.name, quantity: 1, unit: customerServiceUnits[svc.id] ?? 'st', unit_price: 0, vat_rate: 25,
           added_by_technician_id: technicianId || undefined, added_by_technician_name: technicianName || undefined,
         })
       }
@@ -726,7 +738,10 @@ export default function CaseServiceSelector({
       if (i.id !== id) return i
       const merged = { ...i, ...updates }
       merged.discounted_price = calculateDiscountedPrice(merged.unit_price, merged.discount_percent)
-      merged.total_price = calculateTotalPrice(merged.discounted_price, merged.quantity)
+      // Timrader: decimalt antal, beloppet avrundat till öre (styck som förut)
+      merged.total_price = isHourUnit(merged.unit)
+        ? lineAmount(merged.quantity, merged.unit_price, merged.discount_percent)
+        : calculateTotalPrice(merged.discounted_price, merged.quantity)
       return merged
     })
     setAllItems(updated)
@@ -759,6 +774,7 @@ export default function CaseServiceSelector({
         service_code: svc.code ?? null,
         service_name: svc.name,
         item_type: 'service',
+        unit: storedUnit(customerServiceUnits[svc.id]),
         quantity: 1,
         unit_price: price,
         discount_percent: 0,
@@ -797,6 +813,7 @@ export default function CaseServiceSelector({
         service_code: svc.code,
         service_name: svc.name,
         quantity: 1,
+        unit: customerServiceUnits[svc.id] ?? 'st',
         unit_price: priceToUse,
         vat_rate: 25,
         added_by_technician_id: technicianId || undefined,
@@ -930,7 +947,11 @@ export default function CaseServiceSelector({
     if (!item) return
     const isDosage = item.article?.is_dosage_product && item.article?.dosage_unit
     const minQty = isDosage ? 0.1 : 1
-    const newQty = Math.max(minQty, item.quantity + delta)
+    // Timrad (Per timme i kundens prislista): ±1 timme, decimalerna behålls,
+    // aldrig 0 eller under. Styckrader som förut.
+    const hourRow = item.item_type === 'service' && isHourUnit(item.unit)
+    if (hourRow && item.quantity + delta <= 0) return
+    const newQty = hourRow ? item.quantity + delta : Math.max(minQty, item.quantity + delta)
     const tierPrice = tierPriceForQty(item.article_id, newQty, !!isDosage)
     if (draftMode && !caseId) {
       const patch: Partial<CaseBillingItemWithRelations> = { quantity: newQty }
@@ -959,7 +980,10 @@ export default function CaseServiceSelector({
     if (!item) return
     const isDosage = item.article?.is_dosage_product && item.article?.dosage_unit
     const minQty = isDosage ? 0.1 : 1
-    const newQty = Math.max(minQty, absoluteQty)
+    // Timrad: teknikerns timmar som de skrivits, decimaler tillåtna, ingen avrundning
+    const hourRow = item.item_type === 'service' && isHourUnit(item.unit)
+    if (hourRow && !(absoluteQty > 0)) return
+    const newQty = hourRow ? absoluteQty : Math.max(minQty, absoluteQty)
     if (newQty === item.quantity) return
     const tierPrice = tierPriceForQty(item.article_id, newQty, !!isDosage)
     if (draftMode && !caseId) {
@@ -1035,7 +1059,9 @@ export default function CaseServiceSelector({
       return n
     })
     const discounted = calculateDiscountedPrice(newPrice, item.discount_percent)
-    const total = calculateTotalPrice(discounted, item.quantity)
+    const total = isHourUnit(item.unit)
+      ? lineAmount(item.quantity, newPrice, item.discount_percent)
+      : calculateTotalPrice(discounted, item.quantity)
     if (draftMode && !caseId) {
       updateDraftItem(id, { unit_price: newPrice, discounted_price: discounted, total_price: total })
       return
@@ -1920,7 +1946,10 @@ export default function CaseServiceSelector({
     const displayUnitPrice = splitTotalExkl != null
       ? (isPrivate ? Math.round(splitTotalExkl * priceMultiplier) : Math.round(splitTotalExkl * 100) / 100)
       : isPrivate ? Math.round(item.unit_price * priceMultiplier) : item.unit_price
-    const priceUnitLabel = splitTotalExkl != null ? 'kr totalt' : 'kr/st'
+    // Enheten är radens ögonblicksbild ur kundens prislista: timme eller styck
+    const rowUnit = effectiveServiceUnit(item.unit)
+    const hourRow = rowUnit === 'timme'
+    const priceUnitLabel = splitTotalExkl != null ? 'kr totalt' : pricePerUnitLabel(rowUnit)
     const svc = item.service ?? addonServices.find(s => s.id === item.service_id) ?? null
     // ROT/RUT-val visas BARA på tjänster som själva är avdragsberättigade
     // (arbetstidstjänster i katalogen). Avdrag på paketpriser där material
@@ -2035,17 +2064,30 @@ export default function CaseServiceSelector({
               <button type="button" onClick={() => handleQuantityChange(item.id, -1)} aria-label="Färre" className="w-6 h-6 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-slate-300">
                 <Icon name="allman.minus" className="w-3 h-3" />
               </button>
-              <NumberField
-                value={item.quantity}
-                integer
-                min={1}
-                aria-label="Antal"
-                onCommit={n => handleQuantitySet(item.id, n)}
-                className="w-10 px-1 py-0.5 text-sm text-center bg-slate-700 border border-slate-600 rounded text-white focus:outline-none focus:ring-1 focus:ring-[#20c58f]"
-              />
+              {hourRow ? (
+                <NumberField
+                  value={item.quantity}
+                  min={0.0001}
+                  decimals={4}
+                  aria-label="Antal timmar"
+                  title="Timmar, decimaler går bra (t.ex. 1,75)"
+                  onCommit={n => handleQuantitySet(item.id, n)}
+                  className="w-14 px-1 py-0.5 text-sm text-center bg-slate-700 border border-slate-600 rounded text-white focus:outline-none focus:ring-1 focus:ring-[#20c58f]"
+                />
+              ) : (
+                <NumberField
+                  value={item.quantity}
+                  integer
+                  min={1}
+                  aria-label="Antal"
+                  onCommit={n => handleQuantitySet(item.id, n)}
+                  className="w-10 px-1 py-0.5 text-sm text-center bg-slate-700 border border-slate-600 rounded text-white focus:outline-none focus:ring-1 focus:ring-[#20c58f]"
+                />
+              )}
               <button type="button" onClick={() => handleQuantityChange(item.id, 1)} aria-label="Fler" className="w-6 h-6 flex items-center justify-center rounded bg-slate-700 hover:bg-slate-600 text-slate-300">
                 <Icon name="allman.plus" className="w-3 h-3" />
               </button>
+              {hourRow && <span className="text-xs text-slate-400">timmar</span>}
             </div>
           )}
           {/* Pris */}
@@ -2085,9 +2127,9 @@ export default function CaseServiceSelector({
           )}
         </div>
         {/* Radens summa när antalet är fler än ett (à-pris × antal, efter rabatt) */}
-        {!readOnly && splitTotalExkl == null && Number(item.quantity) > 1 && (
+        {splitTotalExkl == null && (hourRow || (!readOnly && Number(item.quantity) > 1)) && (
           <p className="text-xs text-slate-400 mt-1 text-right">
-            {Number(item.quantity).toLocaleString('sv-SE')} st, totalt{' '}
+            {formatQuantityWithUnit(Number(item.quantity), rowUnit)}, totalt{' '}
             <span className="font-semibold text-slate-200">{formatPrice(Number(item.total_price || 0) * priceMultiplier)}</span>
           </p>
         )}

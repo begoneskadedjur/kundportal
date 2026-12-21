@@ -497,7 +497,7 @@ export function PrislistaGrupp({ d }: { d: GruppData }) {
                   {(s.price as number) <= 0 ? (
                     <span className="text-slate-500 whitespace-nowrap tabular-nums">ingår · 0 kr</span>
                   ) : (
-                    <span className="text-slate-100 font-semibold whitespace-nowrap tabular-nums">{formatKr(s.price as number)}</span>
+                    <span className="text-slate-100 font-semibold whitespace-nowrap tabular-nums">{formatKr(s.price as number)}{s.unit === 'timme' ? '/timme' : ''}</span>
                   )}
                 </div>
               ))}

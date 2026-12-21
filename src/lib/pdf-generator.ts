@@ -2,6 +2,7 @@
 import puppeteer from 'puppeteer-core'
 import chromium from '@sparticuz/chromium'
 import { BEGONE_LOGO_DATA_URI } from './begoneLogo'
+import { formatQuantityWithUnit, isHourUnit } from '../shared/serviceUnit'
 
 // Färgpalett enligt Begones dokumentstandard (samma formspråk som interna dokument)
 const colors = {
@@ -62,6 +63,8 @@ export interface BillingItem {
   article_name: string;
   quantity: number;
   article_code: string | null;
+  /** 'timme' = timrad (Per timme i kundens prislista), annars styck */
+  unit?: string | null;
 }
 
 export interface ReportImage {
@@ -290,7 +293,7 @@ export const generateWorkReportHTML = (
           ${billingItems.map(item => `
             <tr>
               <td>${esc(item.article_name)}</td>
-              <td class="num">${esc(item.quantity)}</td>
+              <td class="num">${isHourUnit(item.unit) ? esc(formatQuantityWithUnit(Number(item.quantity), item.unit)) : esc(item.quantity)}</td>
             </tr>
           `).join('')}
         </tbody>

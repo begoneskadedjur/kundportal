@@ -20,6 +20,8 @@
     "src/lib/supabase-admin.ts",
     "src/lib/pdf-generator.ts",
     "src/lib/begoneLogo.ts",
+    // Tjänsteradens enhet (timme/styck) i ärenderapporterna
+    "src/shared/serviceUnit.ts",
     "src/types/database.ts",
     "src/types/leads.ts",
     // Specialrapporter (api/special-report-pdf)

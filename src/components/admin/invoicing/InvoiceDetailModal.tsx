@@ -101,6 +101,7 @@ import {
 } from './ContractInvoicePriceEditor'
 import type { CaseType } from '../../../types/communication'
 import type { CasePreparationWithDetails } from '../../../types/casePreparations'
+import { formatQuantityWithUnit, isHourUnit } from '../../../shared/serviceUnit'
 
 /**
  * Avgränsar ett ärendes case_billing_items till DEN HÄR fakturan.
@@ -1549,7 +1550,9 @@ export default function InvoiceDetailModal({
                             <td className="px-3 py-2 text-right text-sm text-slate-300 tabular-nums whitespace-nowrap">
                               {addonLine
                                 ? `${formatHours(Number(item.quantity))} ${addonLine.kind === 'labour' ? 'h' : 'st'}`
-                                : item.quantity}
+                                : isHourUnit(item.unit)
+                                  ? formatQuantityWithUnit(Number(item.quantity), item.unit)
+                                  : item.quantity}
                             </td>
                             <td className="px-3 py-2 text-right text-sm text-slate-300 whitespace-nowrap">
                               <ContractInvoicePriceCell edit={contractPriceEdit} item={item}>

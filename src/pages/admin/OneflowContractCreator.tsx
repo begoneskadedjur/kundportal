@@ -130,6 +130,8 @@ interface WizardData {
     service_code: string | null
     unit_price: number
     quantity: number
+    /** Enhet ur kundens prislista: 'timme' eller null (= styck) */
+    unit?: 'st' | 'timme' | null
     total_price: number
     vat_rate?: number
     rot_rut_type?: 'ROT' | 'RUT' | null
@@ -1695,6 +1697,7 @@ export default function OneflowContractCreator() {
                 article_code: null,
                 article_name: s.service_name ?? null,
                 quantity: s.quantity,
+                unit: s.unit === 'timme' ? 'timme' : null,
                 unit_price: s.unit_price,
                 // Ärendets rabatt följer med. Godkänd rabatt på ärendet ärvs via
                 // discount_source_item_id (triggern trg_cbi_discount_approval)
@@ -1724,6 +1727,7 @@ export default function OneflowContractCreator() {
                 service_code: i.service_code,
                 service_name: i.service_name,
                 quantity: i.quantity,
+                unit: i.item_type === 'service' && i.unit === 'timme' ? 'timme' : null,
                 unit_price: i.unit_price,
                 discount_percent: i.discount_percent,
                 discounted_price: i.discounted_price,

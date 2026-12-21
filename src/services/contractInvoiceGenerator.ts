@@ -1792,7 +1792,7 @@ export class ContractInvoiceGenerator {
 
     let q = supabase
       .from('contract_billing_items')
-      .select('id, total_price, article_name, article_code, quantity, unit_price, vat_rate, discount_percent, case_id, billing_period_start, visit_id, visit_number, case_billing_item_id')
+      .select('id, total_price, article_name, article_code, quantity, unit, unit_price, vat_rate, discount_percent, case_id, billing_period_start, visit_id, visit_number, case_billing_item_id')
       .eq('customer_id', customerId)
       .eq('item_type', 'ad_hoc')
       .is('invoice_id', null)
@@ -1941,6 +1941,7 @@ export class ContractInvoiceGenerator {
       article_name: string | null
       article_code: string | null
       quantity: number
+      unit?: string | null
       unit_price: number
       total_price: number
       vat_rate: number
@@ -1953,6 +1954,8 @@ export class ContractInvoiceGenerator {
       article_name: i.article_name ?? 'Merförsäljning',
       article_code: i.article_code,
       quantity: i.quantity,
+      // Timrad från ärendet (Per timme i kundens prislista), annars styck
+      unit: i.unit === 'timme' ? 'timme' : null,
       unit_price: i.unit_price,
       total_price: i.total_price,
       vat_rate: i.vat_rate,

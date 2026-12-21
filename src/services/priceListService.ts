@@ -21,6 +21,20 @@ import {
   QuantityTier
 } from '../types/articles'
 import { createTtlCache } from '../utils/ttlCache'
+import { effectiveServiceUnit, type ServiceUnit } from '../shared/serviceUnit'
+
+/** Fast tjänstepris med effektiv enhet (prislistans 'timme', annars 'st'). */
+export interface ServicePriceEntry {
+  price: number
+  unit: ServiceUnit
+}
+
+/** Bara priserna ur en map med pris + enhet (bakåtkompatibel form). */
+export function pricesOnly(entries: Record<string, ServicePriceEntry>): Record<string, number> {
+  const out: Record<string, number> = {}
+  for (const [id, e] of Object.entries(entries)) out[id] = e.price
+  return out
+}
 
 /** Delens prislista per kund och avtal, fem minuter. */
 const partPriceListCache = createTtlCache<string | null>(5 * 60 * 1000)
@@ -189,6 +203,7 @@ export class PriceListService {
         .from('price_list_items')
         .update({
           custom_price: input.custom_price,
+          ...(input.unit !== undefined ? { unit: input.unit === 'timme' ? 'timme' : null } : {}),
           updated_at: new Date().toISOString()
         })
         .eq('id', existing.id)
@@ -205,7 +220,8 @@ export class PriceListService {
         price_list_id: input.price_list_id,
         service_id: input.service_id,
         article_id: null,
-        custom_price: input.custom_price
+        custom_price: input.custom_price,
+        unit: input.unit === 'timme' ? 'timme' : null
       })
       .select()
       .single()
@@ -232,25 +248,31 @@ export class PriceListService {
     }
 
     const now = new Date().toISOString()
-    const updates: { id: string; custom_price: number }[] = []
+    const updates: { id: string; custom_price: number; unit?: 'timme' | null }[] = []
     const inserts: {
       price_list_id: string
       service_id: string
       article_id: null
       custom_price: number
+      unit: 'timme' | null
     }[] = []
 
     for (const item of items) {
       const key = `${item.price_list_id}:${item.service_id}`
       const existingId = existingMap.get(key)
       if (existingId) {
-        updates.push({ id: existingId, custom_price: item.custom_price })
+        updates.push({
+          id: existingId,
+          custom_price: item.custom_price,
+          ...(item.unit !== undefined ? { unit: item.unit === 'timme' ? ('timme' as const) : null } : {}),
+        })
       } else {
         inserts.push({
           price_list_id: item.price_list_id,
           service_id: item.service_id,
           article_id: null,
-          custom_price: item.custom_price
+          custom_price: item.custom_price,
+          unit: item.unit === 'timme' ? 'timme' : null
         })
       }
     }
@@ -263,7 +285,11 @@ export class PriceListService {
     for (const upd of updates) {
       const { error } = await supabase
         .from('price_list_items')
-        .update({ custom_price: upd.custom_price, updated_at: now })
+        .update({
+          custom_price: upd.custom_price,
+          ...(upd.unit !== undefined ? { unit: upd.unit } : {}),
+          updated_at: now
+        })
         .eq('id', upd.id)
       if (error) throw new Error(`Databasfel (update): ${error.message}`)
     }
@@ -287,19 +313,20 @@ export class PriceListService {
   static async getEffectiveServicePrice(
     serviceId: string,
     customerId?: string | null
-  ): Promise<{ price: number; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
+  ): Promise<{ price: number; unit: ServiceUnit; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
+    // Enheten följer raden som ger priset: 'timme' när den satts där, annars 'st'.
     // 0. Avtalets prislista (avtal som bor på/täcker kundraden)
     if (customerId) {
       const contractListId = await this.resolveContractPriceListId(customerId)
       if (contractListId) {
         const { data: priceItem } = await supabase
           .from('price_list_items')
-          .select('custom_price')
+          .select('custom_price, unit')
           .eq('price_list_id', contractListId)
           .eq('service_id', serviceId)
           .maybeSingle()
 
-        if (priceItem) return { price: priceItem.custom_price, source: 'contract_list' }
+        if (priceItem) return { price: priceItem.custom_price, unit: effectiveServiceUnit(priceItem.unit), source: 'contract_list' }
       }
     }
 
@@ -311,12 +338,12 @@ export class PriceListService {
       if (partListId) {
         const { data: priceItem } = await supabase
           .from('price_list_items')
-          .select('custom_price')
+          .select('custom_price, unit')
           .eq('price_list_id', partListId)
           .eq('service_id', serviceId)
           .maybeSingle()
 
-        if (priceItem) return { price: priceItem.custom_price, source: 'part_list' }
+        if (priceItem) return { price: priceItem.custom_price, unit: effectiveServiceUnit(priceItem.unit), source: 'part_list' }
       }
     }
 
@@ -331,12 +358,12 @@ export class PriceListService {
       if (customer?.price_list_id) {
         const { data: priceItem } = await supabase
           .from('price_list_items')
-          .select('custom_price')
+          .select('custom_price, unit')
           .eq('price_list_id', customer.price_list_id)
           .eq('service_id', serviceId)
           .maybeSingle()
 
-        if (priceItem) return { price: priceItem.custom_price, source: 'customer_list' }
+        if (priceItem) return { price: priceItem.custom_price, unit: effectiveServiceUnit(priceItem.unit), source: 'customer_list' }
       }
     }
 
@@ -345,12 +372,12 @@ export class PriceListService {
     if (defaultList) {
       const { data: priceItem } = await supabase
         .from('price_list_items')
-        .select('custom_price')
+        .select('custom_price, unit')
         .eq('price_list_id', defaultList.id)
         .eq('service_id', serviceId)
         .maybeSingle()
 
-      if (priceItem) return { price: priceItem.custom_price, source: 'default' }
+      if (priceItem) return { price: priceItem.custom_price, unit: effectiveServiceUnit(priceItem.unit), source: 'default' }
     }
 
     return null
@@ -586,21 +613,35 @@ export class PriceListService {
      */
     contractId?: string | null
   ): Promise<Record<string, number>> {
+    return pricesOnly(await this.getServicePriceEntriesForCase(customerId, contractId))
+  }
+
+  /**
+   * Som getServicePricesForCase men med effektiv enhet per tjänst:
+   * {service_id: {price, unit}}. Enheten följer raden som ger priset
+   * (avtalets lista vinner per tjänst), 'st' när raden inte satts till timme.
+   */
+  static async getServicePriceEntriesForCase(
+    customerId: string,
+    contractId?: string | null
+  ): Promise<Record<string, ServicePriceEntry>> {
     const [contractListId, customerPrices] = await Promise.all([
       this.resolveContractPriceListId(customerId, contractId ?? null),
-      this.getCustomerServicePrices(customerId),
+      this.getCustomerServicePriceEntries(customerId),
     ])
     if (!contractListId) return customerPrices
 
     const { data: items } = await supabase
       .from('price_list_items')
-      .select('service_id, custom_price')
+      .select('service_id, custom_price, unit')
       .eq('price_list_id', contractListId)
       .not('service_id', 'is', null)
 
-    const contractPrices: Record<string, number> = {}
+    const contractPrices: Record<string, ServicePriceEntry> = {}
     for (const item of items || []) {
-      if (item.service_id) contractPrices[item.service_id] = item.custom_price
+      if (item.service_id) {
+        contractPrices[item.service_id] = { price: item.custom_price, unit: effectiveServiceUnit(item.unit) }
+      }
     }
     return { ...customerPrices, ...contractPrices }
   }
@@ -610,6 +651,11 @@ export class PriceListService {
    * Används av konsumenter som laddar flera tjänster samtidigt.
    */
   static async getCustomerServicePrices(customerId: string): Promise<Record<string, number>> {
+    return pricesOnly(await this.getCustomerServicePriceEntries(customerId))
+  }
+
+  /** Kundens fasta tjänstepriser med effektiv enhet: {service_id: {price, unit}}. */
+  static async getCustomerServicePriceEntries(customerId: string): Promise<Record<string, ServicePriceEntry>> {
     const { data: customer } = await supabase
       .from('customers')
       .select('price_list_id')
@@ -620,13 +666,13 @@ export class PriceListService {
 
     const { data: items } = await supabase
       .from('price_list_items')
-      .select('service_id, custom_price')
+      .select('service_id, custom_price, unit')
       .eq('price_list_id', customer.price_list_id)
       .not('service_id', 'is', null)
 
-    const map: Record<string, number> = {}
+    const map: Record<string, ServicePriceEntry> = {}
     for (const item of items || []) {
-      if (item.service_id) map[item.service_id] = item.custom_price
+      if (item.service_id) map[item.service_id] = { price: item.custom_price, unit: effectiveServiceUnit(item.unit) }
     }
     return map
   }
@@ -824,7 +870,7 @@ export class PriceListService {
 
     const { data: sourceItems, error: fetchError } = await supabase
       .from('price_list_items')
-      .select('article_id, service_id, custom_price, discount_percent, quantity_tiers')
+      .select('article_id, service_id, custom_price, discount_percent, quantity_tiers, unit')
       .eq('price_list_id', sourceId)
 
     if (fetchError) throw new Error(`Databasfel vid kopiering: ${fetchError.message}`)
@@ -836,7 +882,8 @@ export class PriceListService {
         service_id: item.service_id,
         custom_price: item.custom_price,
         discount_percent: item.discount_percent ?? 0,
-        quantity_tiers: item.quantity_tiers ?? null
+        quantity_tiers: item.quantity_tiers ?? null,
+        unit: item.unit === 'timme' ? 'timme' : null
       }))
 
       const { error: insertError } = await supabase.from('price_list_items').insert(rows)

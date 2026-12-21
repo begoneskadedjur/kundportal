@@ -15,6 +15,7 @@
 
 import { timelineForProposal, timelineFromRow, type AddonTimeline, type AddonTimelineRow } from './addonEconomics'
 import { toVatInclusivePrice } from './fortnoxCustomerNumbers'
+import { FORTNOX_TIMME_ENHET, isHourUnit } from './serviceUnit'
 
 /** Ärendets rad (case_billing_items) med det tidslinjen och kopplingen behöver. */
 export interface AddonCaseRow extends AddonTimelineRow {
@@ -53,6 +54,8 @@ export interface InvoiceItemLike {
   line_kind?: string | null
   /** ROT/RUT (3.127.0): timmar till Skatteverket. Saknas = radens antal. */
   house_work_hours?: number | null
+  /** 'timme' = timrad (Per timme i kundens prislista), annars styck */
+  unit?: string | null
 }
 
 export type InvoiceAddonKind = 'station' | 'labour'
@@ -168,6 +171,8 @@ export type FortnoxInvoiceRow =
       ArticleNumber?: string
       Description: string
       DeliveredQuantity: number
+      /** Fortnox enhetskod, bara på timrader */
+      Unit?: string
       Price: number
       VAT: number
       Discount?: number
@@ -273,6 +278,11 @@ export function buildFortnoxInvoiceRows(
     husarbete?: boolean
     /** ROT/RUT-offertens radmodell: rader på 0 kr visas inte för kunden */
     hoppaOverNollrader?: boolean
+    /**
+     * Fortnox enhetskod för timme. Skickas som Unit BARA på rader med
+     * enheten 'timme'; övriga rader skickas utan Unit precis som förut.
+     */
+    hourUnitCode?: string
   }
 ): FortnoxInvoiceRow[] {
   const addonByItem = new Map((opts.addonLines ?? []).map((l) => [l.invoiceItemId, l]))
@@ -294,6 +304,7 @@ export function buildFortnoxInvoiceRows(
       ArticleNumber: item.article_code || undefined,
       Description: split ? split.main : fortnoxText(name).slice(0, 200),
       DeliveredQuantity: Number(item.quantity),
+      ...(isHourUnit(item.unit) ? { Unit: opts.hourUnitCode ?? FORTNOX_TIMME_ENHET } : {}),
       Price: opts.vatIncluded ? toVatInclusivePrice(Number(item.unit_price), item.vat_rate) : Number(item.unit_price),
       VAT: item.vat_rate,
       ...(item.discount_percent > 0 ? { Discount: item.discount_percent, DiscountType: 'PERCENT' as const } : {}),

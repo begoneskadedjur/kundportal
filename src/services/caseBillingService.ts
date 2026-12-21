@@ -30,7 +30,8 @@ import {
   calculateMarginPercent,
   itemRequiresApproval
 } from '../types/caseBilling'
-import { PriceListService } from './priceListService'
+import { PriceListService, type ServicePriceEntry } from './priceListService'
+import { isHourUnit, lineAmount, storedUnit, type ServiceUnit } from '../shared/serviceUnit'
 import { DEFAULT_ROT_PERCENT, DEFAULT_RUT_PERCENT } from '../utils/rotRutConstants'
 import { selectInvoiceableCaseRows, caseInvoiceSubtotal } from '../shared/caseInvoiceRows'
 import { arRotRutRadmodell, fakturaAvdrag, type Avdrag } from '../shared/rotRutOffert'
@@ -179,7 +180,7 @@ export class CaseBillingService {
   static async getEffectiveServicePrice(
     serviceId: string,
     customerId?: string | null
-  ): Promise<{ price: number; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
+  ): Promise<{ price: number; unit: ServiceUnit; source: 'contract_list' | 'part_list' | 'customer_list' | 'default' } | null> {
     return PriceListService.getEffectiveServicePrice(serviceId, customerId)
   }
 
@@ -198,6 +199,11 @@ export class CaseBillingService {
    */
   static async getServicePricesForCase(customerId: string, contractId?: string | null): Promise<Record<string, number>> {
     return PriceListService.getServicePricesForCase(customerId, contractId)
+  }
+
+  /** Som ovan med effektiv enhet per tjänst ({price, unit}, 'st' utan timme i prislistan). */
+  static async getServicePriceEntriesForCase(customerId: string, contractId?: string | null): Promise<Record<string, ServicePriceEntry>> {
+    return PriceListService.getServicePriceEntriesForCase(customerId, contractId)
   }
 
   /**
@@ -354,7 +360,11 @@ export class CaseBillingService {
 
     // Beräkna nya priser
     const discountedPrice = calculateDiscountedPrice(existing.unit_price, discountPercent)
-    const totalPrice = calculateTotalPrice(discountedPrice, quantity)
+    // Timrader (decimalt antal): beloppet avrundas till öre, 1,75 × 557 = 974,75.
+    // Styckrader räknas exakt som förut.
+    const totalPrice = isHourUnit(existing.unit)
+      ? lineAmount(quantity, existing.unit_price, discountPercent)
+      : calculateTotalPrice(discountedPrice, quantity)
 
     const { data, error } = await supabase
       .from('case_billing_items')
@@ -425,11 +435,27 @@ export class CaseBillingService {
    */
   static async addServiceToCase(input: AddCaseServiceInput): Promise<CaseBillingItem> {
     const quantity = input.quantity ?? 1
+    // Enhetens ögonblicksbild: anroparens värde, annars kundens prislista
+    // (avtalets lista → kundens). Utan rad satt till timme blir det styck (null).
+    let unit: 'timme' | null = null
+    if (input.unit !== undefined) {
+      unit = storedUnit(input.unit)
+    } else if (input.customer_id && input.service_id) {
+      try {
+        const entries = await PriceListService.getServicePriceEntriesForCase(input.customer_id, null)
+        unit = storedUnit(entries[input.service_id]?.unit)
+      } catch {
+        unit = null
+      }
+    }
     const discountPercent = input.discount_percent ?? 0
     const vatRate = input.vat_rate ?? 25
 
     const discountedPrice = calculateDiscountedPrice(input.unit_price, discountPercent)
-    const totalPrice = calculateTotalPrice(discountedPrice, quantity)
+    // Timrader: beloppet avrundat till öre (1,75 × 557 = 974,75)
+    const totalPrice = unit === 'timme'
+      ? lineAmount(quantity, input.unit_price, discountPercent)
+      : calculateTotalPrice(discountedPrice, quantity)
 
     const { data, error } = await supabase
       .from('case_billing_items')
@@ -446,6 +472,7 @@ export class CaseBillingService {
         article_code: null,
         article_name: input.service_name, // används för bakåtkompatibilitet
         quantity,
+        unit,
         unit_price: input.unit_price,
         discount_percent: discountPercent,
         discounted_price: discountedPrice,

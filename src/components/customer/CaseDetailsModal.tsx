@@ -57,6 +57,7 @@ import { FloorPlanService } from '../../services/floorPlanService'
 import { IndoorStationService } from '../../services/indoorStationService'
 import type { EquipmentPlacementWithRelations } from '../../types/database'
 import type { FloorPlanWithRelations, IndoorStationWithRelations } from '../../types/indoor'
+import { formatQuantityWithUnit, isHourUnit } from '../../shared/serviceUnit'
 
 interface CaseDetailsModalProps {
   caseId: string
@@ -189,11 +190,13 @@ export default function CaseDetailsModal({
     visit_number: number
     description: string
     quantity: number
+    unit?: string | null
   }>>([])
   const [currentBillingItems, setCurrentBillingItems] = useState<Array<{
     id: string
     description: string
     quantity: number
+    unit?: string | null
   }>>([])
   const [currentArticleItems, setCurrentArticleItems] = useState<Array<{
     id: string
@@ -510,13 +513,13 @@ export default function CaseDetailsModal({
           .order('visit_date', { ascending: false }),
         supabase
           .from('case_billing_items')
-          .select('visit_number, article_name, service_name, quantity')
+          .select('visit_number, article_name, service_name, quantity, unit')
           .eq('case_id', caseId)
           .eq('item_type', 'service')
           .not('visit_number', 'is', null),
         supabase
           .from('case_billing_items')
-          .select('id, article_name, service_name, quantity')
+          .select('id, article_name, service_name, quantity, unit')
           .eq('case_id', caseId)
           .eq('item_type', 'service')
           .eq('status', 'pending')
@@ -533,10 +536,10 @@ export default function CaseDetailsModal({
       setVisitBillingItems(
         (billingRes.data || [])
           .filter(i => i.visit_number != null)
-          .map(i => ({ visit_number: i.visit_number as number, description: i.service_name ?? i.article_name ?? '', quantity: i.quantity }))
+          .map(i => ({ visit_number: i.visit_number as number, description: i.service_name ?? i.article_name ?? '', quantity: i.quantity, unit: i.unit ?? null }))
       )
       setCurrentBillingItems(
-        (currentRes.data || []).map(i => ({ id: i.id, description: i.service_name ?? i.article_name ?? '', quantity: i.quantity }))
+        (currentRes.data || []).map(i => ({ id: i.id, description: i.service_name ?? i.article_name ?? '', quantity: i.quantity, unit: i.unit ?? null }))
       )
       setCurrentArticleItems(articleRes.data || [])
 
@@ -1484,8 +1487,8 @@ export default function CaseDetailsModal({
                               <div key={item.id}>
                                 <div className="flex items-center justify-between text-sm">
                                   <span className="text-white font-medium">{customerFriendlyServiceName(item.description)}</span>
-                                  {item.quantity !== 1 && (
-                                    <span className="text-slate-500 text-xs ml-2 flex-shrink-0">× {item.quantity}</span>
+                                  {(item.quantity !== 1 || isHourUnit(item.unit)) && (
+                                    <span className="text-slate-500 text-xs ml-2 flex-shrink-0">× {isHourUnit(item.unit) ? formatQuantityWithUnit(item.quantity, item.unit) : item.quantity}</span>
                                   )}
                                 </div>
                                 {mappedArticles.length > 0 && (
@@ -1620,7 +1623,7 @@ export default function CaseDetailsModal({
                               <div className="space-y-0.5">
                                 {itemsForVisit.map((item, i) => (
                                   <p key={i} className="text-xs text-slate-400">
-                                    {item.description}{item.quantity !== 1 ? ` × ${item.quantity}` : ''}
+                                    {item.description}{isHourUnit(item.unit) ? ` × ${formatQuantityWithUnit(item.quantity, item.unit)}` : item.quantity !== 1 ? ` × ${item.quantity}` : ''}
                                   </p>
                                 ))}
                               </div>

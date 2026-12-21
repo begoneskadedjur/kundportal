@@ -12,6 +12,7 @@ import type { InvoiceStatus } from '../../types/invoice'
 import CaseContextImagePreview from '../communication/CaseContextImagePreview'
 import { formatVisitTechnicians } from '../../services/visitService'
 import { hamtaKundhistorik, TYP_ETIKETT, type KundhistorikRad } from '../../services/teknikerDagService'
+import { formatQuantityWithUnit, isHourUnit } from '../../shared/serviceUnit'
 
 interface CaseInvoice {
   id: string
@@ -56,6 +57,8 @@ interface BillingItem {
   service_name: string | null
   article_name: string | null
   quantity: number
+  /** 'timme' = timrad, annars styck */
+  unit?: string | null
   unit_price: number
   total_price: number
   visit_number: number | null
@@ -155,7 +158,7 @@ export default function VisitHistoryPanel({ caseId, caseTitle, customerId, onClo
         // rader UTAN visit_number visas i gruppen "Fakturerat (ej besökskopplat)"
         supabase
           .from('case_billing_items')
-          .select('id, service_name, article_name, quantity, unit_price, total_price, visit_number, status')
+          .select('id, service_name, article_name, quantity, unit, unit_price, total_price, visit_number, status')
           .eq('case_id', caseId),
         supabase
           .from('invoices')
@@ -455,7 +458,7 @@ export default function VisitHistoryPanel({ caseId, caseTitle, customerId, onClo
                             <div key={item.id} className="flex items-center justify-between text-xs">
                               <span className="text-slate-300 truncate mr-2">
                                 {item.service_name || item.article_name}
-                                {item.quantity !== 1 && <span className="text-slate-500 ml-1">× {item.quantity}</span>}
+                                {(item.quantity !== 1 || isHourUnit(item.unit)) && <span className="text-slate-500 ml-1">× {isHourUnit(item.unit) ? formatQuantityWithUnit(item.quantity, item.unit) : item.quantity}</span>}
                               </span>
                               <span className="text-slate-400 flex-shrink-0">
                                 {item.total_price.toLocaleString('sv-SE')} kr
@@ -489,7 +492,7 @@ export default function VisitHistoryPanel({ caseId, caseTitle, customerId, onClo
                     <div key={item.id} className="flex items-center justify-between text-xs">
                       <span className="text-slate-300 truncate mr-2">
                         {item.service_name || item.article_name}
-                        {item.quantity !== 1 && <span className="text-slate-500 ml-1">× {item.quantity}</span>}
+                        {(item.quantity !== 1 || isHourUnit(item.unit)) && <span className="text-slate-500 ml-1">× {isHourUnit(item.unit) ? formatQuantityWithUnit(item.quantity, item.unit) : item.quantity}</span>}
                       </span>
                       <span className="text-slate-400 flex-shrink-0">
                         {item.total_price.toLocaleString('sv-SE')} kr

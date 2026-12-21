@@ -18,6 +18,7 @@ import { calculateInvoiceTotals, calculateDueDate, deriveInvoiceCaseType } from 
 import { CaseBillingService } from './caseBillingService'
 import { PaymentTermsService } from './paymentTermsService'
 import { selectInvoiceableCaseRows, caseInvoiceSubtotal, isZeroAmount } from '../shared/caseInvoiceRows'
+import { invoiceItemUnit } from '../shared/serviceUnit'
 import { arPrivatpersonsNummer, arRotRutRadmodell, fakturaAvdrag, fakturaRadIRadmodell, fastighetKravs, type Avdrag } from '../shared/rotRutOffert'
 
 // ─── ROT/RUT-arbetsrader ──────────────────────────────────────────────────
@@ -302,6 +303,7 @@ export class InvoiceService {
         article_code: item.article_code,
         article_name: item.article_name,
         quantity: item.quantity,
+        unit: invoiceItemUnit(item),
         unit_price: item.unit_price,
         discount_percent: item.discount_percent,
         total_price: item.total_price,
@@ -386,6 +388,7 @@ export class InvoiceService {
             article_code: keepsPrice ? (item.service_code || item.article_code) : item.article_code,
             article_name: laborRowName(item, billingItems) ?? item.article_name,
             quantity: item.quantity,
+            unit: invoiceItemUnit(item),
             unit_price: keepsPrice ? item.unit_price : 0,
             discount_percent: keepsPrice ? item.discount_percent : 0,
             total_price: keepsPrice ? item.total_price : 0,
@@ -446,6 +449,7 @@ export class InvoiceService {
             article_code: displayCode,
             article_name: rm ? rm.namn : displayName,
             quantity: item.quantity,
+            unit: invoiceItemUnit(item),
             unit_price: item.unit_price,
             discount_percent: item.discount_percent,
             total_price: item.total_price,
@@ -1136,6 +1140,7 @@ export class InvoiceService {
             article_code: keepsPrice ? (item.service_code || item.article_code) : item.article_code,
             article_name: laborRowName(item, billingItems) ?? item.article_name,
             quantity: item.quantity,
+            unit: invoiceItemUnit(item),
             unit_price: keepsPrice ? item.unit_price : 0,
             discount_percent: keepsPrice ? item.discount_percent : 0,
             total_price: keepsPrice ? item.total_price : 0,
@@ -1184,6 +1189,7 @@ export class InvoiceService {
               ? (item.service_name || item.article_name)
               : item.article_name),
             quantity: item.quantity,
+            unit: invoiceItemUnit(item),
             unit_price: item.unit_price,
             discount_percent: item.discount_percent,
             total_price: item.total_price,

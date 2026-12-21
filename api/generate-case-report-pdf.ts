@@ -7,6 +7,7 @@ import chromium from '@sparticuz/chromium'
 import { createClient } from '@supabase/supabase-js'
 import { requireAuthenticated } from './_lib/auth'
 import { BEGONE_LOGO_DATA_URI } from '../src/lib/begoneLogo'
+import { formatQuantityWithUnit, isHourUnit } from '../src/shared/serviceUnit'
 
 // Färgpalett enligt Begones dokumentstandard (används av single-case-mallen)
 const docColors = {
@@ -284,7 +285,7 @@ export const generateSingleCaseHTML = (
           ${billingItems.map((item: any) => `
             <tr>
               <td>${esc(item.article_name)}</td>
-              <td class="num">${esc(item.quantity)}</td>
+              <td class="num">${isHourUnit(item.unit) ? esc(formatQuantityWithUnit(Number(item.quantity), item.unit)) : esc(item.quantity)}</td>
             </tr>
           `).join('')}
         </tbody>
@@ -986,7 +987,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       // Artikelrader är interna kostnader och ska aldrig visas i kundrapporter.
       const { data: billingItems } = await supabase
         .from('case_billing_items')
-        .select('article_name, quantity')
+        .select('article_name, quantity, unit')
         .eq('case_id', caseData.id)
         .eq('case_type', 'contract')
         .eq('item_type', 'service')

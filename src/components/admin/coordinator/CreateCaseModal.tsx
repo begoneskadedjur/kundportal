@@ -1715,6 +1715,8 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
                 service_code: item.service_code || undefined,
                 service_name: item.service_name || item.article_name,
                 quantity: item.quantity,
+                // Enheten från tjänsteväljaren (ögonblicksbild ur kundens prislista)
+                ...(item.unit !== undefined ? { unit: item.unit } : {}),
                 unit_price: item.unit_price,
                 discount_percent: item.discount_percent || 0,
                 vat_rate: item.vat_rate || 25,

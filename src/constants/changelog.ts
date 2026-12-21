@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.167.0',
+    date: '2026-12-21',
+    title: 'Timpris per tjänst i kundens prislista',
+    items: [
+      { kind: 'nyhet', text: 'En tjänst i kundens prislista kan sättas till Per timme. Allt annat är styck som förut' },
+      { kind: 'nyhet', text: 'En timtjänst visar kr/timme i ärendet och teknikern anger timmarna, även med decimaler som 1,75' },
+      { kind: 'nyhet', text: 'Timmarna följer med till fakturautkastet, fakturan, rapporterna och Fortnox, till exempel Sanering Geting 1,75 tim à 557 kr' },
+    ],
+  },
+  {
     version: '3.166.0',
     date: '2026-12-21',
     title: 'Ny översikt i kundkortet',

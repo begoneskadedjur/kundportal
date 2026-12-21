@@ -88,6 +88,8 @@ interface ContractRequestBody {
     service_code?: string | null
     service_name?: string | null
     quantity: number
+    /** Tjänsteradens enhet ur kundens prislista: 'timme' eller null (= styck) */
+    unit?: 'st' | 'timme' | null
     unit_price: number
     discount_percent?: number
     discounted_price?: number
@@ -1141,6 +1143,7 @@ export default async function handler(
           article_code: item.article_code || null,
           article_name: item.article_name || item.service_name || '',
           quantity: item.quantity,
+          unit: item.item_type === 'service' && item.unit === 'timme' ? 'timme' : null,
           unit_price: item.unit_price,
           discount_percent: item.discount_percent ?? 0,
           discounted_price: item.discounted_price ?? item.unit_price,

@@ -265,6 +265,8 @@ export interface PriceListItem {
   custom_price: number
   discount_percent: number | null
   quantity_tiers: QuantityTier[] | null
+  /** Tjänsteradens enhet: 'timme' eller 'st'/null (= styck, standard) */
+  unit?: 'st' | 'timme' | null
   created_at: string
   updated_at: string
 }
@@ -297,6 +299,11 @@ export interface UpsertPriceListServiceInput {
   price_list_id: string
   service_id: string
   custom_price: number
+  /**
+   * Enhet: 'timme' = Per timme, 'st'/null = Per styck (standard).
+   * Utelämnad = rör inte radens enhet vid uppdatering.
+   */
+  unit?: 'st' | 'timme' | null
 }
 
 /**

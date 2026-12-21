@@ -132,6 +132,8 @@ export interface InvoiceItem {
   fastighetsbeteckning: string | null
   /** ROT/RUT: timmar till Fortnox. Saknas = radens antal (äldre rader). */
   house_work_hours?: number | null
+  /** Enhet: 'timme' = timrad (Per timme i kundens prislista), null/'st' = styck */
+  unit?: 'st' | 'timme' | null
   created_at: string
 }
 

@@ -48,6 +48,12 @@ export interface CaseBillingItem {
   service_name: string | null
   // Gemensamma fält
   item_type: CaseBillingItemType
+  /**
+   * Tjänsteradens enhet, ögonblicksbild från kundens prislista när raden
+   * lades till: 'timme' = antalet är timmar (decimaler tillåtna),
+   * null/'st' = styck (standard). Används aldrig från services.unit.
+   */
+  unit?: 'st' | 'timme' | null
   /** Avtalsinnehåll (§ 5): premium = ingår i årspremien, per_year = egen rad på årsfakturan, per_round = tilläggsstation per kontrollrunda */
   billing_model?: 'premium' | 'per_year' | 'per_month' | 'per_round' | null
   /** § 5-rad för tilläggsstationer: enheten raden avser */
@@ -197,6 +203,11 @@ export interface AddCaseServiceInput {
   service_code?: string
   service_name: string
   quantity?: number
+  /**
+   * Enhetens ögonblicksbild ('timme' eller 'st'/null). Utelämnad = slås upp
+   * i kundens prislista när raden skapas.
+   */
+  unit?: 'st' | 'timme' | null
   unit_price: number
   discount_percent?: number
   vat_rate?: number

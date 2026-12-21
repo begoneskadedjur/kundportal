@@ -29,9 +29,14 @@ interface PriceListItemsEditorProps {
 
 type PriceMode = 'guide' | 'fixed'
 
+type PriceUnit = 'st' | 'timme'
+
 interface ServicePriceState {
   mode: PriceMode
   customPrice: string
+  /** Per styck (standard) eller Per timme */
+  unit: PriceUnit
+  originalUnit: PriceUnit
   isSaving: boolean
   savedAt: number | null
   isDirty: boolean
@@ -74,9 +79,12 @@ export function PriceListItemsEditor({
       const initialStates: Record<string, ServicePriceState> = {}
       data.forEach(item => {
         if (item.service_id && item.custom_price !== null) {
+          const unit: PriceUnit = item.unit === 'timme' ? 'timme' : 'st'
           initialStates[item.service_id] = {
             mode: 'fixed',
             customPrice: item.custom_price.toString(),
+            unit,
+            originalUnit: unit,
             isSaving: false,
             savedAt: null,
             isDirty: false,
@@ -159,6 +167,8 @@ export function PriceListItemsEditor({
       newStates[serviceId] = {
         mode: 'fixed',
         customPrice: calculatedPrice.toString(),
+        unit: currentState?.unit ?? 'st',
+        originalUnit: currentState?.originalUnit ?? 'st',
         isSaving: false,
         savedAt: null,
         isDirty: true,
@@ -199,6 +209,8 @@ export function PriceListItemsEditor({
       newStates[serviceId] = {
         mode: 'fixed',
         customPrice: priceStr,
+        unit: currentState?.unit ?? 'st',
+        originalUnit: currentState?.originalUnit ?? 'st',
         isSaving: false,
         savedAt: null,
         isDirty: true,
@@ -255,7 +267,8 @@ export function PriceListItemsEditor({
         await PriceListService.upsertPriceListServiceItem({
           price_list_id: priceListId,
           service_id: serviceId,
-          custom_price: price
+          custom_price: price,
+          unit: state.unit
         })
         setPriceStates(prev => ({
           ...prev,
@@ -265,7 +278,8 @@ export function PriceListItemsEditor({
             savedAt: Date.now(),
             isDirty: false,
             originalMode: 'fixed',
-            originalCustomPrice: state.customPrice
+            originalCustomPrice: state.customPrice,
+            originalUnit: state.unit
           }
         }))
         toast.success('Pris sparat')
@@ -308,6 +322,7 @@ export function PriceListItemsEditor({
           ...prev[serviceId],
           mode: 'fixed',
           customPrice: state.originalCustomPrice,
+          unit: state.originalUnit,
           isDirty: false
         }
       }))
@@ -324,14 +339,18 @@ export function PriceListItemsEditor({
       newCustomPrice = service.base_price?.toString() || '0'
     }
 
+    const unit: PriceUnit = currentState?.unit ?? 'st'
+    const originalUnit: PriceUnit = currentState?.originalUnit ?? 'st'
     const isDirty = newMode !== originalMode ||
-      (newMode === 'fixed' && newCustomPrice !== originalCustomPrice)
+      (newMode === 'fixed' && (newCustomPrice !== originalCustomPrice || unit !== originalUnit))
 
     setPriceStates(prev => ({
       ...prev,
       [serviceId]: {
         mode: newMode,
         customPrice: newCustomPrice,
+        unit,
+        originalUnit,
         isSaving: false,
         savedAt: null,
         isDirty,
@@ -346,7 +365,8 @@ export function PriceListItemsEditor({
     if (!currentState) return
 
     const isDirty = value !== currentState.originalCustomPrice ||
-                    currentState.mode !== currentState.originalMode
+                    currentState.mode !== currentState.originalMode ||
+                    currentState.unit !== currentState.originalUnit
 
     setPriceStates(prev => ({
       ...prev,
@@ -355,6 +375,19 @@ export function PriceListItemsEditor({
         customPrice: value,
         isDirty
       }
+    }))
+  }
+
+  /** Per styck (standard) eller Per timme: timrader får timmar i ärendet och på fakturan */
+  const handleUnitChange = (serviceId: string, unit: PriceUnit) => {
+    const currentState = priceStates[serviceId]
+    if (!currentState) return
+    const isDirty = unit !== currentState.originalUnit ||
+                    currentState.customPrice !== currentState.originalCustomPrice ||
+                    currentState.mode !== currentState.originalMode
+    setPriceStates(prev => ({
+      ...prev,
+      [serviceId]: { ...prev[serviceId], unit, isDirty }
     }))
   }
 
@@ -377,7 +410,7 @@ export function PriceListItemsEditor({
     setIsBulkSaving(true)
     try {
       const removals: string[] = []
-      const upserts: { price_list_id: string; service_id: string; custom_price: number }[] = []
+      const upserts: { price_list_id: string; service_id: string; custom_price: number; unit: PriceUnit }[] = []
 
       const zeroCount = dirtyEntries.filter(([, s]) => s.mode !== 'guide' && parseFloat(s.customPrice) === 0).length
       if (zeroCount > 0 && !window.confirm(`${zeroCount} rad${zeroCount === 1 ? '' : 'er'} sparas med 0 kr, alltså gratis per ärende för alla kunder på listan. Ingår tjänsten i premien hör den hemma i § 4 på avtalet.\n\nSpara ändå?`)) {
@@ -393,7 +426,8 @@ export function PriceListItemsEditor({
           upserts.push({
             price_list_id: priceListId,
             service_id: serviceId,
-            custom_price: price
+            custom_price: price,
+            unit: state.unit
           })
         }
       }
@@ -417,7 +451,8 @@ export function PriceListItemsEditor({
               savedAt: Date.now(),
               isDirty: false,
               originalMode: 'fixed',
-              originalCustomPrice: state.customPrice
+              originalCustomPrice: state.customPrice,
+              originalUnit: state.unit
             }
           }
         }
@@ -691,6 +726,15 @@ export function PriceListItemsEditor({
                             className="flex-1 min-w-0 px-2 py-1.5 bg-slate-900 border border-[#20c58f]/50 rounded text-sm text-white text-right focus:outline-none focus:ring-1 focus:ring-[#20c58f] min-h-[44px]"
                           />
                           <span className="text-xs text-slate-500">kr</span>
+                          <select
+                            value={state?.unit ?? 'st'}
+                            onChange={(e) => handleUnitChange(service.id, e.target.value as PriceUnit)}
+                            aria-label="Enhet"
+                            className="bg-slate-800 border border-slate-600 rounded px-2 py-1.5 text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#20c58f] min-h-[44px]"
+                          >
+                            <option value="st">Per styck</option>
+                            <option value="timme">Per timme</option>
+                          </select>
                         </div>
                       )}
 
@@ -846,6 +890,16 @@ export function PriceListItemsEditor({
                                 className="w-24 px-2 py-1 bg-slate-900 border border-[#20c58f]/50 rounded text-sm text-white text-right focus:outline-none focus:ring-1 focus:ring-[#20c58f]"
                               />
                               <span className="text-xs text-slate-500">kr</span>
+                              <select
+                                value={state?.unit ?? 'st'}
+                                onChange={(e) => handleUnitChange(service.id, e.target.value as PriceUnit)}
+                                aria-label="Enhet"
+                                title="Per timme: teknikern anger timmar på raden och fakturan visar timmar"
+                                className="bg-slate-800 border border-slate-600 rounded px-2 py-1 text-xs text-white focus:outline-none focus:ring-1 focus:ring-[#20c58f]"
+                              >
+                                <option value="st">Per styck</option>
+                                <option value="timme">Per timme</option>
+                              </select>
                             </div>
                           )}
 

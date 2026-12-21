@@ -22,6 +22,8 @@ export interface AvropService {
   groupName: string
   /** null = inget fast pris → prissätts via Prisguiden (separat offert) */
   price: number | null
+  /** Prislisteradens enhet: 'timme' = per timme, annars per styck */
+  unit?: 'st' | 'timme'
 }
 
 export interface AvropCatalog {
@@ -64,10 +66,11 @@ export function useAvropCatalog(
 
         // Prislistans fasta priser
         let priceByService = new Map<string, number>()
+        const hourServices = new Set<string>()
         if (priceListId) {
           const { data: items } = await supabase
             .from('price_list_items')
-            .select('service_id, custom_price')
+            .select('service_id, custom_price, unit')
             .eq('price_list_id', priceListId)
             .not('service_id', 'is', null)
           priceByService = new Map(
@@ -75,6 +78,7 @@ export function useAvropCatalog(
               .filter((i) => i.service_id != null)
               .map((i) => [i.service_id as string, Number(i.custom_price)])
           )
+          for (const i of items ?? []) if (i.service_id && i.unit === 'timme') hourServices.add(i.service_id)
         }
 
         type ServiceRow = {
@@ -94,6 +98,7 @@ export function useAvropCatalog(
             code: s.code,
             groupName: g?.name ?? 'Övrigt',
             price: priceByService.has(s.id) ? (priceByService.get(s.id) as number) : null,
+            unit: hourServices.has(s.id) ? 'timme' : 'st',
           }
           return { item, isContract: !!s.is_contract_service }
         })
@@ -186,7 +191,7 @@ export default function ContractPriceListSection({ catalog, loading, priceListLa
                     </span>
                   ) : (
                     <span className="tabular-nums text-[#262e38] font-semibold whitespace-nowrap shrink-0">
-                      {formatKr(s.price as number)}
+                      {formatKr(s.price as number)}{s.unit === 'timme' ? '/timme' : ''}
                     </span>
                   )}
                 </div>
