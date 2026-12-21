@@ -103,15 +103,34 @@ export default function SiteSelector({
     )
   })
 
-  // Group sites by region
+  // Regionskund: gruppera på regionen (regionraden först, sedan enheterna som
+  // ligger i den, enheter utan region sist). Övriga kunder: textkolumnen region.
+  const isRegionalGrouping = sites.some(s => s.is_regional)
+  const groupKey = (site: SiteOption): string => {
+    if (!isRegionalGrouping) return site.region || 'Övriga'
+    if (site.is_regional) return site.site_name
+    const region = site.region_customer_id ? sites.find(s => s.id === site.region_customer_id) : null
+    return region ? region.site_name : 'Utan region'
+  }
   const sitesByRegion = filteredSites.reduce((acc, site) => {
-    const region = site.region || 'Övriga'
+    const region = groupKey(site)
     if (!acc[region]) {
       acc[region] = []
     }
     acc[region].push(site)
     return acc
   }, {} as Record<string, SiteOption[]>)
+  if (isRegionalGrouping) {
+    for (const list of Object.values(sitesByRegion)) {
+      list.sort((a, b) => (a.is_regional === b.is_regional ? a.site_name.localeCompare(b.site_name, 'sv') : a.is_regional ? -1 : 1))
+    }
+    // "Utan region" sist
+    const utan = sitesByRegion['Utan region']
+    if (utan) {
+      delete sitesByRegion['Utan region']
+      sitesByRegion['Utan region'] = utan
+    }
+  }
 
   const selectedSite = sites.find(s => s.id === value)
 
