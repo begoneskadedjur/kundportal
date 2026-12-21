@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   adhocInvoiceParty,
+  expandSiteIdsWithRegionUnits,
+  unitsInRegion,
   billedOnRegionalHq,
   isInternalEmail,
   regionalKindLabel,
@@ -104,5 +106,32 @@ describe('siteHierarchy', () => {
     expect(regionalKindLabel(skola, hq)).toBe('Enhet')
     expect(regionalKindLabel(skola, { is_regional: false })).toBeNull()
     expect(siteCaption(skola)).toBe('Enhet Skolan')
+  })
+})
+
+describe('expandSiteIdsWithRegionUnits', () => {
+  const sites = [
+    { id: 'r1', is_regional: true, region_customer_id: null },
+    { id: 'r2', is_regional: true, region_customer_id: null },
+    { id: 'u1', is_regional: false, region_customer_id: 'r1' },
+    { id: 'u2', is_regional: false, region_customer_id: 'r1' },
+    { id: 'u3', is_regional: false, region_customer_id: 'r2' },
+    { id: 'u4', is_regional: false, region_customer_id: null },
+  ]
+
+  it('vald region ger även enheterna i regionen', () => {
+    expect([...expandSiteIdsWithRegionUnits(['r1'], sites)].sort()).toEqual(['r1', 'u1', 'u2'])
+  })
+
+  it('vald enhet ger bara enheten', () => {
+    expect([...expandSiteIdsWithRegionUnits(['u3'], sites)]).toEqual(['u3'])
+  })
+
+  it('tomt val ger inget', () => {
+    expect(expandSiteIdsWithRegionUnits(null, sites).size).toBe(0)
+  })
+
+  it('unitsInRegion listar regionens vanliga enheter', () => {
+    expect(unitsInRegion('r1', sites).map(s => s.id)).toEqual(['u1', 'u2'])
   })
 })

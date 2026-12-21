@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.163.0',
+    date: '2026-12-21',
+    title: 'Regioner: säker borttagning, tillägg följer stationen, åtkomst via region',
+    items: [
+      { kind: 'buggfix', text: 'Hantera regioner stoppar borttagning av en region med historik, som ärenden, fakturerade rader eller enheter i regionen, och säger varför. Inget ändras förrän alla regioner kan tas bort' },
+      { kind: 'buggfix', text: 'Ej fakturerade pro rata-rader för tilläggsstationer följer stationen när den byter region eller enhet, och faktureras med den nya enhetens märkning' },
+      { kind: 'nyhet', text: 'En kundanvändare med en region ser även de vanliga enheterna i regionen. Användarfönstret visar vilka enheter regionen ger tillgång till' },
+    ],
+  },
+  {
     version: '3.162.0',
     date: '2026-12-21',
     title: 'Regionskunder med enheter i regionerna',

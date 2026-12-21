@@ -440,6 +440,8 @@ export class ContractBillingService {
     }
     const claimedIds = new Set((claimedRows || []).map(r => r.id as string))
     const toInvoice = caseBillingItems.filter(i => claimedIds.has(i.id))
+    const rowCustomerId = (item: { is_addon_prorata_line?: boolean | null; site_customer_id?: string | null }) =>
+      item.is_addon_prorata_line && item.site_customer_id ? item.site_customer_id : customerId
     if (toInvoice.length === 0) {
       // En annan körning hann före: inget nytt att fakturera
       return { created: 0, totalAmount: 0, invoiceId: null }
@@ -451,7 +453,10 @@ export class ContractBillingService {
     const rows = toInvoice.map(item => {
       const requiresApproval = (item.discount_percent || 0) > 0
       return {
-        customer_id: customerId,
+        // Pro rata-rad vars stationer flyttats till en annan enhet (site_customer_id
+        // satt av triggern station_sync_addon_lines_unit_move) faktureras på den
+        // enheten. Övriga rader på ärendets kund som förut.
+        customer_id: rowCustomerId(item),
         article_id: item.article_id,
         // Tjänsterader bär koden i service_code (article_code är null) -
         // samma fallback som invoiceService, annars tappas artikelnumret
@@ -521,24 +526,32 @@ export class ContractBillingService {
     let invoiceId: string | null = null
     let invoiceError: string | undefined
     try {
-      const { data: customer } = await supabase
-        .from('customers')
-        .select('adhoc_invoice_grouping')
-        .eq('id', customerId)
-        .single()
-      const grouping = (customer?.adhoc_invoice_grouping ?? 'per_case') as 'per_case' | 'monthly_batch'
       const { ContractInvoiceGenerator } = await import('./contractInvoiceGenerator')
-      invoiceId = await ContractInvoiceGenerator.generateAdhocInvoiceForCase({
-        customerId,
-        caseId,
-        completedAt: completedDate,
-        grouping,
-      })
-      // Vi skapade precis rader ovan - null betyder att generatorn inte kunde
-      // läsa tillbaka dem (t.ex. RLS som döljer raderna för användaren) och
-      // det får ALDRIG passera som "inget att fakturera"
-      if (!invoiceId) {
-        throw new Error('Faktureringsraderna kunde inte läsas tillbaka - fakturan skapades inte. Raderna finns kvar och kan faktureras från Merförsäljning-fliken.')
+      // En faktura per kund som fick rader: ärendets kund först, sedan enheter
+      // som flyttade pro rata-rader hör till. Utan flyttade rader bara ärendets kund.
+      const invoiceCustomers = [...new Set(toInvoice.map(rowCustomerId))]
+        .sort((a, b) => (a === customerId ? -1 : b === customerId ? 1 : 0))
+      for (const invoiceCustomerId of invoiceCustomers) {
+        const { data: customer } = await supabase
+          .from('customers')
+          .select('adhoc_invoice_grouping')
+          .eq('id', invoiceCustomerId)
+          .single()
+        const grouping = (customer?.adhoc_invoice_grouping ?? 'per_case') as 'per_case' | 'monthly_batch'
+        const createdId = await ContractInvoiceGenerator.generateAdhocInvoiceForCase({
+          customerId: invoiceCustomerId,
+          caseId,
+          completedAt: completedDate,
+          grouping,
+          ignoreCaseMarking: invoiceCustomerId !== customerId,
+        })
+        // Vi skapade precis rader ovan - null betyder att generatorn inte kunde
+        // läsa tillbaka dem (t.ex. RLS som döljer raderna för användaren) och
+        // det får ALDRIG passera som "inget att fakturera"
+        if (!createdId) {
+          throw new Error('Faktureringsraderna kunde inte läsas tillbaka - fakturan skapades inte. Raderna finns kvar och kan faktureras från Merförsäljning-fliken.')
+        }
+        invoiceId = invoiceId ?? createdId
       }
     } catch (err) {
       invoiceError = err instanceof Error ? err.message : String(err)

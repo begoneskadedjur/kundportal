@@ -34,6 +34,29 @@ interface ManageRegionsModalProps {
 
 type Step = 'regions' | 'boundaries' | 'confirm'
 
+interface DeletionBlocker {
+  table_name: string
+  column_name: string
+  row_count: number
+  label: string
+  detail: string | null
+}
+
+/**
+ * Det som hindrar att regionen raderas (SQL: region_deletion_blockers, läser
+ * alla FK:er mot customers). Tom lista = regionen kan tas bort. Kastar vid fel.
+ */
+async function fetchDeletionBlockers(customerId: string): Promise<DeletionBlocker[]> {
+  const { data, error } = await supabase.rpc('region_deletion_blockers', { p_customer_id: customerId })
+  if (error) throw new Error(`Kunde inte kontrollera regionens historik: ${error.message}`)
+  return (data ?? []) as DeletionBlocker[]
+}
+
+function deletionBlockedMessage(name: string, blockers: DeletionBlocker[]): string {
+  const parts = blockers.map(b => (b.detail ? `${b.label} (${b.detail})` : b.label))
+  return `${name} har ${parts.join(', ')} och kan inte tas bort. Flytta gränsen i stället.`
+}
+
 interface RegionEntry extends PanelRegion {
   /** ID from DB — null if newly added */
   dbId: string | null
@@ -58,6 +81,9 @@ export default function ManageRegionsModal({
   const [initializing, setInitializing] = useState(false)
   const [regions, setRegions] = useState<RegionEntry[]>([])
   const [stations, setStations] = useState<Station[]>([])
+  // Regioner som inte får raderas: tempId -> svenskt skäl
+  const [blockedReasons, setBlockedReasons] = useState<Record<string, string>>({})
+  const [checkingDeleteId, setCheckingDeleteId] = useState<string | null>(null)
 
   // Form state for new region
   const [newName, setNewName] = useState('')
@@ -172,6 +198,8 @@ export default function ManageRegionsModal({
     setStep('regions')
     setRegions([])
     setStations([])
+    setBlockedReasons({})
+    setCheckingDeleteId(null)
     setNewName('')
     setNewCode('')
     setFormError('')
@@ -203,10 +231,41 @@ export default function ManageRegionsModal({
     setNewColorIndex(prev => (prev + 1) % REGION_COLORS.length)
   }
 
-  const toggleDelete = (tempId: string) => {
+  const setMarked = (tempId: string, marked: boolean) => {
     setRegions(prev => prev.map(r =>
-      r.tempId === tempId ? { ...r, markedForDeletion: !r.markedForDeletion } : r
+      r.tempId === tempId ? { ...r, markedForDeletion: marked } : r
     ))
+  }
+
+  // En region med historik (ärenden, fakturerade rader, täckning, vanliga
+  // enheter i regionen ...) kan inte markeras för borttagning.
+  const toggleDelete = async (tempId: string) => {
+    const region = regions.find(r => r.tempId === tempId)
+    if (!region) return
+    if (region.markedForDeletion || !region.dbId) {
+      setMarked(tempId, !region.markedForDeletion)
+      return
+    }
+    setCheckingDeleteId(tempId)
+    try {
+      const blockers = await fetchDeletionBlockers(region.dbId)
+      if (blockers.length > 0) {
+        const message = deletionBlockedMessage(region.site_name, blockers)
+        setBlockedReasons(prev => ({ ...prev, [tempId]: message }))
+        toast.error(message, { duration: 8000 })
+        return
+      }
+      setBlockedReasons(prev => {
+        const next = { ...prev }
+        delete next[tempId]
+        return next
+      })
+      setMarked(tempId, true)
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunde inte kontrollera regionen')
+    } finally {
+      setCheckingDeleteId(null)
+    }
   }
 
   const removeNew = (tempId: string) => {
@@ -274,6 +333,24 @@ export default function ManageRegionsModal({
       const orgId = organization.customers[0]?.organization_id
 
       if (!orgId) throw new Error('organization_id saknas')
+
+      // 0. Kontrollera ALLA regioner som ska tas bort innan något ändras.
+      //    Raderingen är inte transaktionell: en FK som stoppar DELETE sist
+      //    lämnade annars polygoner raderade och rader flyttade.
+      if (toDelete.length > 0) {
+        const blocked: Record<string, string> = {}
+        for (const r of toDelete) {
+          const blockers = await fetchDeletionBlockers(r.dbId!)
+          if (blockers.length > 0) blocked[r.tempId] = deletionBlockedMessage(r.site_name, blockers)
+        }
+        if (Object.keys(blocked).length > 0) {
+          setBlockedReasons(prev => ({ ...prev, ...blocked }))
+          setRegions(prev => prev.map(r => (blocked[r.tempId] ? { ...r, markedForDeletion: false } : r)))
+          setStep('regions')
+          for (const message of Object.values(blocked)) toast.error(message, { duration: 8000 })
+          return
+        }
+      }
 
       // 1. Create new enhet-rows (moved: delete happens after station reassignment)
       let newDbIds: Record<string, string> = {}
@@ -569,10 +646,14 @@ export default function ManageRegionsModal({
                         <div className="flex-1 min-w-0">
                           <p className="text-sm font-medium text-white">{r.site_name}</p>
                           <p className="text-xs text-slate-400">Kod: {r.region}</p>
+                          {blockedReasons[r.tempId] && !r.markedForDeletion && (
+                            <p className="text-xs text-amber-400 mt-0.5">{blockedReasons[r.tempId]}</p>
+                          )}
                         </div>
                         {r.dbId ? (
                           <button
                             onClick={() => toggleDelete(r.tempId)}
+                            disabled={checkingDeleteId !== null}
                             className={`p-1 transition-colors ${r.markedForDeletion ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-red-400'}`}
                             title={r.markedForDeletion ? 'Ångra borttagning' : 'Markera för borttagning'}
                           >
@@ -667,11 +748,12 @@ export default function ManageRegionsModal({
                           }`}
                         >
                           <div className="w-3 h-3 rounded-full flex-shrink-0" style={{ backgroundColor: r.color }} />
-                          <span className="flex-1 text-xs text-white truncate">{r.site_name}</span>
+                          <span className="flex-1 text-xs text-white truncate" title={blockedReasons[r.tempId]}>{r.site_name}</span>
                           <span className="text-xs text-slate-500">{r.region}</span>
                           {r.dbId ? (
                             <button
                               onClick={() => toggleDelete(r.tempId)}
+                              disabled={checkingDeleteId !== null}
                               className={`p-0.5 transition-colors ${r.markedForDeletion ? 'text-slate-400 hover:text-white' : 'text-slate-500 hover:text-red-400'}`}
                               title={r.markedForDeletion ? 'Ångra borttagning' : 'Markera för borttagning'}
                             >

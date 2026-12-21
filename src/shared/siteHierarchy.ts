@@ -162,3 +162,29 @@ export function regionalKindLabel(
   if (!root?.is_regional || !row.parent_customer_id) return null
   return siteKindLabel(siteKind(row)) || null
 }
+
+/**
+ * Siter som en regionchef eller platsansvarig når hos en regionskund: de valda
+ * site_ids plus de vanliga enheter (is_regional false) vars region_customer_id
+ * är en av de valda. site_ids sparas oförändrade; utvidgningen görs vid läsning.
+ * Används bara när organisationen är regional (MultisiteContext, UserModal).
+ */
+export function expandSiteIdsWithRegionUnits(
+  siteIds: readonly string[] | null | undefined,
+  sites: ReadonlyArray<Pick<SiteHierarchyRow, 'id' | 'is_regional' | 'region_customer_id'>>
+): Set<string> {
+  const selected = new Set(siteIds ?? [])
+  const result = new Set(selected)
+  for (const s of sites) {
+    if (!s.is_regional && s.region_customer_id && selected.has(s.region_customer_id)) result.add(s.id)
+  }
+  return result
+}
+
+/** Vanliga enheter som en vald region ger tillgång till (för UserModal). */
+export function unitsInRegion<T extends Pick<SiteHierarchyRow, 'id' | 'is_regional' | 'region_customer_id'>>(
+  regionId: string,
+  sites: readonly T[]
+): T[] {
+  return sites.filter(s => !s.is_regional && s.region_customer_id === regionId)
+}

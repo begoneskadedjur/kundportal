@@ -30,6 +30,18 @@ interface Site {
   kind?: 'region' | 'enhet'
   /** Bara regionskunder: namnet på regionen en vanlig enhet ligger i */
   regionName?: string | null
+  /** Bara regionskunder: regionen en vanlig enhet ligger i (customers.region_customer_id) */
+  regionId?: string | null
+}
+
+/**
+ * Regionskund: en vald region ger i portalen även de vanliga enheterna i
+ * regionen (MultisiteContext). site_ids sparas som valt; det här bara visar det.
+ */
+function regionalAccessNote(region: Site, sites: Site[]): string | null {
+  if (region.kind !== 'region') return null
+  const names = sites.filter(s => s.kind === 'enhet' && s.regionId === region.id).map(s => s.site_name)
+  return names.length > 0 ? `Ger även tillgång till ${names.join(', ')}` : null
 }
 
 /** Regionskund: platsansvarig heter efter vad som valts (region, enhet eller båda) */
@@ -217,6 +229,7 @@ export default function UserModal({
           m.regionName = !row?.is_regional && row?.region_customer_id
             ? nameById.get(row.region_customer_id) || null
             : null
+          m.regionId = !row?.is_regional ? row?.region_customer_id ?? null : null
         }
         // Regioner först, sedan enheter
         mapped.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'region' ? -1 : 1))
@@ -489,6 +502,13 @@ export default function UserModal({
                       <div>
                         <p className="text-sm text-white font-medium">{site.site_name}</p>
                         <p className="text-xs text-slate-400">{is_regional && site.kind ? regionalSiteKindLabel(site) : site.region}</p>
+                        {is_regional && selectedSites.includes(site.id) && regionalAccessNote(site, sites) && (
+                          <p className="text-xs text-[#20c58f] mt-0.5">{regionalAccessNote(site, sites)}</p>
+                        )}
+                        {is_regional && site.kind === 'enhet' && site.regionId && !selectedSites.includes(site.id)
+                          && selectedSites.includes(site.regionId) && (
+                          <p className="text-xs text-slate-500 mt-0.5">Ingår via regionen {site.regionName}</p>
+                        )}
                       </div>
                     </label>
                     </React.Fragment>
@@ -528,9 +548,14 @@ export default function UserModal({
                       {selectedSites.map(siteId => {
                         const site = sites.find(s => s.id === siteId)
                         return site ? (
-                          <li key={siteId} className="flex items-center gap-1.5">
-                            <MapPin className="w-3 h-3 text-[#20c58f]" />
-                            {site.site_name} <span className="text-slate-500">({is_regional && site.kind ? regionalSiteKindLabel(site) : site.region})</span>
+                          <li key={siteId}>
+                            <div className="flex items-center gap-1.5">
+                              <MapPin className="w-3 h-3 text-[#20c58f]" />
+                              {site.site_name} <span className="text-slate-500">({is_regional && site.kind ? regionalSiteKindLabel(site) : site.region})</span>
+                            </div>
+                            {is_regional && regionalAccessNote(site, sites) && (
+                              <p className="ml-4.5 pl-0.5 text-slate-400">{regionalAccessNote(site, sites)}</p>
+                            )}
                           </li>
                         ) : null
                       })}

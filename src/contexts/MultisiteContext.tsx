@@ -17,6 +17,11 @@ import {
   formatOrganizationData 
 } from '../utils/multisiteHelpers'
 import toast from 'react-hot-toast'
+import { expandSiteIdsWithRegionUnits } from '../shared/siteHierarchy'
+
+/** PostgREST-filter: valda siter plus vanliga enheter vars region är en av dem (regionskund). */
+const regionalSiteFilter = (ids: readonly string[]): string =>
+  `id.in.(${ids.join(',')}),region_customer_id.in.(${ids.join(',')})`
 
 /**
  * Site med regionsmärkning. is_regional=true betyder region (polygon i customer_regions),
@@ -172,7 +177,10 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
         .eq('is_active', true)
 
       if (impersonatedRoleType !== 'verksamhetschef' && impersonatedSiteIds && impersonatedSiteIds.length > 0) {
-        sitesQuery = sitesQuery.in('id', impersonatedSiteIds)
+        // Regionskund: en vald region ger även de vanliga enheterna i regionen
+        sitesQuery = orgData?.is_regional
+          ? sitesQuery.or(regionalSiteFilter(impersonatedSiteIds))
+          : sitesQuery.in('id', impersonatedSiteIds)
       }
 
       const { data: sitesData } = await sitesQuery
@@ -308,11 +316,16 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
         .eq('is_active', true)
 
       // Apply role-based filtering
+      // Regionskund: en vald region ger även de vanliga enheterna i regionen
+      // (customers.region_customer_id). Övriga organisationer som förut.
+      const regionalOrg = orgData?.is_regional === true
       if (roleData.role_type === 'regionchef' && roleData.site_ids && roleData.site_ids.length > 0) {
         // FIX: Regionchef uses site_ids, not region filtering
-        sitesQuery = sitesQuery.in('id', roleData.site_ids)
+        sitesQuery = regionalOrg ? sitesQuery.or(regionalSiteFilter(roleData.site_ids)) : sitesQuery.in('id', roleData.site_ids)
       } else if (roleData.role_type === 'platsansvarig' && roleData.site_ids) {
-        sitesQuery = sitesQuery.in('id', roleData.site_ids)
+        sitesQuery = regionalOrg && roleData.site_ids.length > 0
+          ? sitesQuery.or(regionalSiteFilter(roleData.site_ids))
+          : sitesQuery.in('id', roleData.site_ids)
       }
 
       const { data: sitesData, error: sitesError } = await sitesQuery
@@ -412,6 +425,13 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
     ? getPermissionsForRole(userRole.role_type)
     : defaultPermissions
 
+  // Regionskund: valda regioner ger även regionens vanliga enheter. Andra
+  // organisationer: exakt site_ids som förut.
+  const isRegionalOrg = organization?.is_regional === true
+  const allowedSiteIds = isRegionalOrg
+    ? expandSiteIdsWithRegionUnits(userRole?.site_ids, sites)
+    : null
+
   // Get accessible sites based on role
   const accessibleSites = sites.filter(site => {
     if (!userRole) return false
@@ -422,11 +442,11 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
     
     if (userRole.role_type === 'regionchef') {
       // FIX: Regionchef uses site_ids, not region
-      return userRole.site_ids?.includes(site.id) || false
+      return allowedSiteIds ? allowedSiteIds.has(site.id) : userRole.site_ids?.includes(site.id) || false
     }
     
     if (userRole.role_type === 'platsansvarig') {
-      return userRole.site_ids?.includes(site.id) || false
+      return allowedSiteIds ? allowedSiteIds.has(site.id) : userRole.site_ids?.includes(site.id) || false
     }
     
     return false
@@ -436,6 +456,12 @@ export function MultisiteProvider({ children }: MultisiteProviderProps) {
   const canAccessSite = (siteId: string): boolean => {
     if (!userRole) return false
     
+    // Regionskund: regionchef och platsansvarig når det accessibleSites har,
+    // dvs. valda siter plus vanliga enheter i valda regioner
+    if (isRegionalOrg && (userRole.role_type === 'regionchef' || userRole.role_type === 'platsansvarig')) {
+      return accessibleSites.some(site => site.id === siteId)
+    }
+
     // Använd hjälpfunktionen för grundläggande access
     const hasBasicAccess = canUserAccessSite(userRole, siteId)
     

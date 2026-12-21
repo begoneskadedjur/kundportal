@@ -1768,6 +1768,8 @@ export class ContractInvoiceGenerator {
     caseId: string
     completedAt: Date | string
     grouping: 'per_case' | 'monthly_batch'
+    /** Kunden är inte ärendets kund (flyttade pro rata-rader): ärendets märkning gäller inte */
+    ignoreCaseMarking?: boolean
   }): Promise<string | null> {
     const { customerId, caseId, completedAt } = params
 
@@ -1832,7 +1834,11 @@ export class ContractInvoiceGenerator {
     // gäller kedjan enhet -> region -> huvudkund.
     let invoiceMarking: string | null = null
     if (grouping === 'per_case') {
-      const { data: caseRow } = await supabase.from('cases').select('invoice_marking').eq('id', caseId).maybeSingle()
+      // Pro rata-rader som följt en station till en annan enhet faktureras med
+      // den enhetens kedja, aldrig med ärendets (den gamla enhetens) märkning.
+      const { data: caseRow } = params.ignoreCaseMarking
+        ? { data: null }
+        : await supabase.from('cases').select('invoice_marking').eq('id', caseId).maybeSingle()
       invoiceMarking = caseRow?.invoice_marking?.trim() || chainMarking
     } else {
       invoiceMarking = chainMarking
