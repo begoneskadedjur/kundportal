@@ -60,7 +60,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     items: [
       { kind: 'nyhet', text: 'En tjänst i kundens prislista kan sättas till Per timme. Allt annat är styck som förut' },
       { kind: 'nyhet', text: 'En timtjänst visar kr/timme i ärendet och teknikern anger timmarna, även med decimaler som 1,75' },
-      { kind: 'nyhet', text: 'Timmarna följer med till fakturautkastet, fakturan, rapporterna och Fortnox, till exempel Sanering Geting 1,75 tim à 557 kr' },
+      { kind: 'nyhet', text: 'Timmarna följer med till fakturautkastet, fakturan, rapporterna och Fortnox, till exempel Sanering Geting 1,75 h à 557 kr' },
     ],
   },
   {

@@ -12,11 +12,11 @@ export type ServiceUnit = 'st' | 'timme'
 /**
  * Fortnox enhetskod för timme på fakturaraden (Unit). Skickas BARA på rader
  * med enheten 'timme'; övriga rader skickas utan Unit precis som förut.
- * Enhetsregistret i Fortnox kan inte läsas med portalens OAuth-scope
- * (kräver "settings"), så koden är satt här. Ändra på ett ställe om
- * registret använder en annan kod.
+ * Koden är avläst ur Begones enhetsregister i Fortnox 2026-12-21
+ * (GET /3/units: förp, h "timmar", km, st, utl). Ändra på ett ställe om
+ * registret ändras.
  */
-export const FORTNOX_TIMME_ENHET = 'tim'
+export const FORTNOX_TIMME_ENHET = 'h'
 
 /** Effektiv enhet: prislistans värde om det är 'timme', annars alltid 'st'. */
 export function effectiveServiceUnit(unit: string | null | undefined): ServiceUnit {
