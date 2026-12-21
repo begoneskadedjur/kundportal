@@ -64,6 +64,8 @@
     "src/shared/invoiceDelivery.ts",
     // Fortnox-fakturans statusregel (webhook och edge-funktionen fortnox-sync)
     "src/shared/fortnoxInvoiceSync.ts",
+    // Fortnox-fakturor blir portalfakturor (api/_lib/fortnoxFakturaSkapare.ts, kundkort 3 etapp 3)
+    "src/shared/fortnoxFakturaSkapare.ts",
 
     // Signeringsbehandlingen av avtal (api/_lib/contractSigning.ts): ärende-
     // statusar, premie/org.nr-regler, fakturarader och andelar av premien

@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.170.0',
+    date: '2026-12-21',
+    title: 'Fakturor skickade direkt i Fortnox finns i portalen',
+    items: [
+      { kind: 'nyhet', text: 'Fakturor som skickats direkt i Fortnox finns nu som vanliga fakturor i portalen, med status från Fortnox' },
+      { kind: 'andring', text: 'Varje natt läggs nya sådana fakturor in automatiskt. Fakturor där kunden eller perioden är osäker hoppas över' },
+      { kind: 'buggfix', text: 'Kundkortets fakturerade belopp tar nu med fakturor som bara fanns i Fortnox' },
+    ],
+  },
+  {
     version: '3.169.0',
     date: '2026-12-21',
     title: 'Kundkortets siffror stämmer och laddar snabbare',

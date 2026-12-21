@@ -118,6 +118,10 @@
       "schedule": "50 4 * * *"
     },
     {
+      "path": "/api/cron/fortnox-skapa-portalfakturor",
+      "schedule": "20 5 * * *"
+    },
+    {
       "path": "/api/cron/sync-scb-index",
       "schedule": "30 7 * * *"
     },
