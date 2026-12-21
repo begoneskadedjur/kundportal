@@ -6,7 +6,7 @@
 // till avtalets inställningar (fliken Inställningar, AvtalsInstallningar).
 // Inga skrivningar här.
 
-import { useState, type ReactNode } from 'react'
+import { useState } from 'react'
 import { Icon } from '../../../../icons/Icon'
 import {
   BILLING_FREQUENCY_LABEL,
@@ -44,6 +44,8 @@ export interface AgreementDocumentProps {
   pendingAddonStations: number
   /** Regionskundens regioner: § 1 grupperar enheterna per region */
   regions?: RegionLookup | null
+  /** Regionernas färg (customer_regions.color) per region-id */
+  regionColors?: Map<string, string>
   onSelect: (sel: Selection) => void
   onTab: (tab: RecordTab) => void
   onOpenSettings: (group: SettingsGroup) => void
@@ -93,10 +95,31 @@ const ADHOC_TEXT: Record<string, string> = {
 /** § 1: fler rader än så börjar hopfällda per region */
 const OMFATTNING_OPEN_MAX = 10
 
-/** Rubrikrad i § 1 (region eller Utan region) med pil som fäller ut och ihop */
-function GruppRad({ open, namn, onToggle, children }: { open: boolean; namn: string; onToggle: () => void; children: ReactNode }) {
+/** Neutral färg för "Utan region" och regioner utan sparad färg */
+const NEUTRAL_GRUPP = '#64748b'
+
+/**
+ * Grupprubrik i § 1 (region eller Utan region): pil som fäller ut och ihop,
+ * färgpunkt, namnet i ljusare text och sammanfattningen till höger. Klick på
+ * namnet väljer regionen (onSelect) eller fäller ut (Utan region).
+ */
+function GruppRad({
+  open,
+  namn,
+  farg,
+  summa,
+  onToggle,
+  onSelect,
+}: {
+  open: boolean
+  namn: string
+  farg: string
+  summa: string
+  onToggle: () => void
+  onSelect: () => void
+}) {
   return (
-    <div className="flex items-center gap-3 border-b border-slate-800/70 last:border-b-0">
+    <div className="flex items-stretch gap-1 border-b border-slate-800/70 last:border-b-0 pt-1">
       <button
         type="button"
         onClick={onToggle}
@@ -107,8 +130,36 @@ function GruppRad({ open, namn, onToggle, children }: { open: boolean; namn: str
       >
         <Icon name={open ? 'avtalskarta.oppen' : 'avtalskarta.stangd'} size={16} />
       </button>
-      <div className="flex-1 min-w-0">{children}</div>
+      <button
+        type="button"
+        onClick={onSelect}
+        className="flex-1 min-w-0 flex flex-wrap items-center gap-x-3 gap-y-0.5 min-h-[44px] py-2 px-2 rounded-lg text-left hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+      >
+        <span className="flex items-center gap-2.5 min-w-0 flex-1">
+          <span aria-hidden="true" className="w-2.5 h-2.5 rounded-full flex-shrink-0" style={{ backgroundColor: farg }} />
+          <span className="text-[15px] font-semibold text-slate-50 break-words">{namn}</span>
+        </span>
+        <span className="ml-auto text-sm text-slate-400 tabular-nums whitespace-nowrap">{summa}</span>
+      </button>
     </div>
+  )
+}
+
+/** Enhetsrad i § 1: namnet får radbryta, takt i mitten och stationer högerjusterat */
+function EnhetRad({ namn, referens, takt, stationer, onClick }: { namn: string; referens: string | null; takt: string; stationer: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full grid grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1fr)_minmax(0,9rem)_auto] gap-x-4 gap-y-0.5 items-center min-h-[44px] py-2 px-2 -mx-2 text-sm text-left rounded-lg hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+    >
+      <span className="min-w-0 flex flex-col">
+        <span className="text-slate-100 break-words">{namn}</span>
+        {referens && <span className="text-xs text-slate-500 break-words">Er ref. {referens}</span>}
+      </span>
+      <span className="text-slate-300 row-start-2 col-start-1 sm:row-start-auto sm:col-start-auto">{takt}</span>
+      <span className="text-slate-300 tabular-nums text-right whitespace-nowrap row-start-1 col-start-2 sm:row-start-auto sm:col-start-auto">{stationer}</span>
+    </button>
   )
 }
 
@@ -172,17 +223,19 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
   const unitFakta = (u: TreeUnit) => {
     const cs = siteFor(u.unitId)
     return (
-      <FaktaRad
+      <EnhetRad
         key={u.unitId}
-        etikett={u.name}
-        varde={[u.reference ? `Er ref. ${u.reference}` : null, taktText(cs?.visit_frequency ?? c.visit_frequency, cs?.visits_per_year ?? c.visits_per_year, u.serviceMode === 'on_demand')]
-          .filter(Boolean)
-          .join(' · ')}
-        not={u.stations == null ? '' : antal(u.stations, 'station', 'stationer')}
+        namn={u.name}
+        referens={u.reference ?? null}
+        takt={taktText(cs?.visit_frequency ?? c.visit_frequency, cs?.visits_per_year ?? c.visits_per_year, u.serviceMode === 'on_demand')}
+        stationer={u.stations == null ? '' : antal(u.stations, 'station', 'stationer')}
         onClick={() => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: u.unitId })}
       />
     )
   }
+  // Färgen för gruppen som de indragna enhetsraderna under hör till
+  const regionFarg = (regionId: string) => p.regionColors?.get(regionId) ?? NEUTRAL_GRUPP
+  let gruppFarg = NEUTRAL_GRUPP
 
   return (
     <article aria-label={contractDisplayName(c)} className="rounded-2xl bg-slate-900 border border-slate-700/60 overflow-hidden">
@@ -237,37 +290,42 @@ export default function AgreementDocument(p: AgreementDocumentProps) {
           {tc.units.length === 0 && <TomText>Avtalet gäller {owner.site_name || owner.company_name}.</TomText>}
           {omfRows.map((r) => {
             if (r.type === 'unit') {
-              if (!r.indent) return unitFakta(r.unit)
+              if (!r.indent) return <div key={r.key} className="border-b border-slate-800/70 last:border-b-0">{unitFakta(r.unit)}</div>
+              // Underordnad enhet: indrag med tunn vänsterlinje i gruppens färg
               return (
-                <div key={r.key} className="pl-11 border-b border-slate-800/70 last:border-b-0">
-                  {unitFakta(r.unit)}
+                <div key={r.key} className="ml-1 pl-5 border-l-2" style={{ borderLeftColor: gruppFarg }}>
+                  <div className="border-b border-slate-800/70">{unitFakta(r.unit)}</div>
                 </div>
               )
             }
             if (r.type === 'region') {
               const g = r.group
               const region = g.region
+              gruppFarg = regionFarg(g.regionId)
               return (
-                <GruppRad key={r.key} open={r.open} namn={g.name} onToggle={() => omfToggle(r.key)}>
-                  <FaktaRad
-                    etikett={g.name}
-                    varde={`Region · ${antal(g.units.length, 'enhet', 'enheter')}`}
-                    not={stationsText(g.stations)}
-                    onClick={region ? () => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: region.unitId }) : () => omfToggle(r.key)}
-                  />
-                </GruppRad>
+                <GruppRad
+                  key={r.key}
+                  open={r.open}
+                  namn={g.name}
+                  farg={gruppFarg}
+                  summa={[antal(g.units.length, 'enhet', 'enheter'), stationsText(g.stations ?? 0)].join(' · ')}
+                  onToggle={() => omfToggle(r.key)}
+                  onSelect={region ? () => p.onSelect({ kind: 'enhet', contractId: c.id, unitId: region.unitId }) : () => omfToggle(r.key)}
+                />
               )
             }
             if (r.type === 'utan-region') {
+              gruppFarg = NEUTRAL_GRUPP
               return (
-                <GruppRad key={r.key} open={r.open} namn="Utan region" onToggle={() => omfToggle(r.key)}>
-                  <FaktaRad
-                    etikett="Utan region"
-                    varde={antal(r.units.length, 'enhet', 'enheter')}
-                    not={stationsText(r.stations)}
-                    onClick={() => omfToggle(r.key)}
-                  />
-                </GruppRad>
+                <GruppRad
+                  key={r.key}
+                  open={r.open}
+                  namn="Utan region"
+                  farg={NEUTRAL_GRUPP}
+                  summa={[antal(r.units.length, 'enhet', 'enheter'), stationsText(r.stations ?? 0)].join(' · ')}
+                  onToggle={() => omfToggle(r.key)}
+                  onSelect={() => omfToggle(r.key)}
+                />
               )
             }
             return (

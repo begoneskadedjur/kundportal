@@ -15,6 +15,13 @@ export const kontaktIcons = {
       <path d="M3.8 6.5 12 12.8l8.2-6.3" />
     </>
   ),
+  // Kontaktperson: huvud och axlar
+  'kontakt.person': (
+    <>
+      <circle cx="12" cy="8" r="3.2" />
+      <path d="M5.5 20.5a6.5 6.5 0 0 1 13 0" />
+    </>
+  ),
   // Möte: två personer vid ett bordsstreck
   'kontakt.mote': (
     <>

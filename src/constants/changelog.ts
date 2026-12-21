@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.165.0',
+    date: '2026-12-21',
+    title: 'Regionkarta och tydligare enhetskort',
+    items: [
+      { kind: 'nyhet', text: 'När en region är vald visar Översikt en karta med regionens gräns och stationerna hos regionen och dess enheter. Välj en enhet i listan bredvid för att se bara dess stationer, och klicka på en station för att öppna den' },
+      { kind: 'andring', text: 'Kortet för en region eller enhet har nyckeltalen i ett rutnät och kontakten i ett eget block med klickbar e-post och telefon. Er referens visar om den kommer från enheten, regionen eller huvudkunden' },
+      { kind: 'andring', text: 'Paragraf 1 Omfattning och pris visar regionerna som tydliga rubriker med färg och summering. Enheternas namn klipps inte längre och stationerna syns alltid' },
+    ],
+  },
+  {
     version: '3.164.0',
     date: '2026-12-21',
     title: 'Kortare enhetslista i kundkortet',

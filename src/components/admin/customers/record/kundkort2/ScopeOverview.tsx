@@ -3,11 +3,15 @@
 // etapp 3a): delens fakta med enhetslista, avropets enheter och enhetskortet
 // (del, takt, nästa kontroll, referens, kontakt, stationer, tillägg, läge).
 
+import type { ReactNode } from 'react'
 import type { RecordInspectionSession } from '../../../../../hooks/useCustomerRecord'
+import type { EffectiveSource } from '../../../../../types/contractParts'
+import { isInternalEmail, resolveSiteMarking, siteDisplayName, type MarkingSource, type SiteHierarchyRow } from '../../../../../shared/siteHierarchy'
+import { Icon } from '../../../../icons/Icon'
 import { addonSummary, antal, isoDate, kr, partLabel, taktText } from './agreement'
 import { UNIT_TODO_TEXT, type Selection, type TreeContract, type TreePart, type TreeUnit } from './selection'
 import type { ContractLine, StationInfo } from './useKundkortData'
-import { KORT, kallText } from './styles'
+import { KORT } from './styles'
 import { FaktaRad, Paragraf, StatusPunkt, TomText } from './ui'
 import { useUnitEffective } from './useUnitEffective'
 
@@ -87,9 +91,37 @@ export function ContractUnitsOverview({ units, onSelect }: { units: TreeUnit[]; 
   )
 }
 
+/** Nyckeltal i enhetskortet: etikett ovanför, värdet i större ljus text, kort förklaring under */
+function Nyckeltal({ etikett, varde, not }: { etikett: string; varde: ReactNode; not?: ReactNode }) {
+  return (
+    <div className="pt-4 flex flex-col gap-1 min-w-0">
+      <span className="text-xs text-slate-400">{etikett}</span>
+      <span className="text-base font-semibold tabular-nums text-slate-50 break-words">{varde}</span>
+      {not ? <span className="text-xs text-slate-400">{not}</span> : null}
+    </div>
+  )
+}
+
+/** Varifrån ett värde kommer, som diskret undertext under värdet */
+function kallaText(source: EffectiveSource | MarkingSource | null | undefined, partName: string | null, regionName: string | null): string {
+  if (!source) return ''
+  if (source === 'enhet') return 'eget värde'
+  if (source === 'region') return `ärvd från regionen${regionName ? ` ${regionName}` : ''}`
+  if (source === 'del') return `ärvd från ${partName || 'delen'}`
+  if (source === 'avtal') return 'ärvd från avtalet'
+  return 'ärvd från huvudkunden'
+}
+
+/** Regionsrader har syntetiska adresser (region-…@intern.begone.se) som aldrig visas */
+const visibleEmail = (v: string | null | undefined) => (v && !isInternalEmail(v) ? v : null)
+
 export function UnitCard({
   unit,
   unitName,
+  kindLabel,
+  site,
+  region,
+  hq,
   tc,
   inspections,
   stations,
@@ -98,13 +130,19 @@ export function UnitCard({
 }: {
   unit: TreeUnit | null
   unitName: string
+  /** "Region", "Enhet", "Enhet i Centrum" eller null (vanlig kund) */
+  kindLabel: string | null
+  /** Kundraden för enheten/regionen, regionen den ligger i och huvudkunden (märkningskedjan) */
+  site: SiteHierarchyRow | null
+  region: SiteHierarchyRow | null
+  hq: SiteHierarchyRow | null
   tc: TreeContract | null
   inspections: RecordInspectionSession[]
   stations: StationInfo | null
   lines: ContractLine[] | null
   pendingAddonStations: number
 }) {
-  const unitId = unit?.unitId ?? null
+  const unitId = unit?.unitId ?? site?.id ?? null
   const { value: eff, loading } = useUnitEffective(unitId, tc?.contract.id ?? null)
   const partName = eff?.part_name ? (eff.part_position ? `Pos. ${eff.part_position} ${eff.part_name}` : eff.part_name) : null
   const now = new Date().toISOString()
@@ -114,51 +152,117 @@ export function UnitCard({
   const addons = lines && unitId ? addonSummary(lines, new Set([unitId])) : null
   const total = unitId ? stations?.total.get(unitId) ?? 0 : 0
   const addonCount = unitId ? stations?.addon.get(unitId) ?? 0 : 0
+  const onDemand = unit?.serviceMode === 'on_demand'
+  const regionName = region && region.id !== site?.id ? siteDisplayName(region) : null
+
+  // Er referens: enhetens, delens eller avtalets egen (contract_unit_effective),
+  // annars kedjan enhet -> region -> huvudkund (resolveSiteMarking)
+  const effRef = eff?.billing_reference
+  const chain = resolveSiteMarking(site, region && region.id !== site?.id ? region : null, hq)
+  const ref =
+    effRef?.value && (effRef.source === 'enhet' || effRef.source === 'del' || effRef.source === 'avtal')
+      ? { value: effRef.value, source: effRef.source as EffectiveSource | MarkingSource }
+      : chain.marking
+        ? { value: chain.marking, source: chain.source as EffectiveSource | MarkingSource | null }
+        : effRef?.value
+          ? { value: effRef.value, source: effRef.source as EffectiveSource | MarkingSource | null }
+          : null
+
+  const person = eff?.contact_person.value ?? null
+  const email = visibleEmail(eff?.contact_email.value)
+  const phone = eff?.contact_phone.value ?? null
+  const contactSource = eff?.contact_person.source ?? eff?.contact_email.source ?? eff?.contact_phone.source ?? null
+  const address = site?.contact_address?.trim() || null
+
+  const del = !tc ? null : partName ?? (onDemand ? 'Avrop' : tc.parts.length > 0 ? 'Ingen del' : null)
 
   return (
-    <div className={KORT}>
-      <Paragraf rubrik={unitName}>
-        {!tc && <TomText>Enheten ligger inte i något avtal.</TomText>}
-        {tc && (
-          <>
-            <FaktaRad
-              etikett="Del"
-              varde={partName ?? (unit?.serviceMode === 'on_demand' ? 'Avrop' : tc.parts.length > 0 ? 'Ingen del' : 'Avtalet')}
-            />
-            <FaktaRad
-              etikett="Takt"
-              varde={unit?.serviceMode === 'on_demand' ? 'vid behov' : taktText(eff?.visit_frequency.value, eff?.visit_frequency.visits_per_year)}
-              not={unit?.serviceMode === 'on_demand' ? '' : kallText(eff?.visit_frequency.source, 'enhet', partName)}
-            />
-            <FaktaRad etikett="Nästa kontroll" varde={next ? isoDate(next.scheduled_at) : 'ingen bokad'} not={next?.technician_name ?? ''} />
-            <FaktaRad
-              etikett="Er referens"
-              varde={eff?.billing_reference.value ?? (loading ? '' : 'saknas')}
-              not={loading ? '' : kallText(eff?.billing_reference.source, 'enhet', partName)}
-            />
-            <FaktaRad
-              etikett="Kontakt"
-              varde={[eff?.contact_person.value, eff?.contact_email.value, eff?.contact_phone.value].filter(Boolean).join(', ') || (loading ? '' : 'saknas')}
-              not={loading ? '' : kallText(eff?.contact_person.source, 'enhet', partName)}
-            />
-          </>
-        )}
-        <FaktaRad
+    <section aria-label={unitName} className={`${KORT} px-5 py-5 sm:px-7 sm:py-6 flex flex-col gap-5`}>
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div className="flex flex-col gap-1 min-w-0">
+          <span className="text-xs uppercase tracking-wider font-semibold text-[#20c58f]">{kindLabel ?? 'Enhet'}</span>
+          <h2 className="text-lg sm:text-xl font-semibold text-slate-50 break-words">{unitName}</h2>
+          {address && <p className="text-sm text-slate-300">{address}</p>}
+          <p className="text-sm text-slate-400">
+            {!tc ? 'Ligger inte i något avtal.' : del ? `Ingår i ${del}` : 'Ingår i avtalet'}
+          </p>
+        </div>
+        {unit && <UnitState u={unit} />}
+      </div>
+
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-x-4 gap-y-1 border-t border-slate-800">
+        <Nyckeltal
           etikett="Stationer"
-          varde={stations ? `${antal(total, 'station', 'stationer')}, varav ${antal(addonCount, 'tillägg', 'tillägg')}` : 'räknas'}
+          varde={stations ? total.toLocaleString('sv-SE') : 'räknas'}
+          not={stations ? `varav ${antal(addonCount, 'tillägg', 'tillägg')}` : null}
         />
-        {tc && (
-          <FaktaRad
-            etikett="Tillägg"
-            varde={addons ? `${antal(addons.stations, 'station', 'stationer')} per år` : ''}
-            not={addons ? `${kr(addons.perYear)}/år` : ''}
-          />
-        )}
-        {pendingAddonStations > 0 && (
-          <FaktaRad etikett="Att besluta" varde={<StatusPunkt ton="gul">{antal(pendingAddonStations, 'tilläggsstation', 'tilläggsstationer')}</StatusPunkt>} />
-        )}
-        {unit && <FaktaRad etikett="Läge" varde={<UnitState u={unit} />} />}
-      </Paragraf>
-    </div>
+        <Nyckeltal
+          etikett="Tillägg"
+          varde={tc ? (addons ? `${kr(addons.perYear)}/år` : '') : 'inget avtal'}
+          not={tc && addons ? `${antal(addons.stations, 'station', 'stationer')} per år` : null}
+        />
+        <Nyckeltal
+          etikett="Takt"
+          varde={!tc ? 'inget avtal' : onDemand ? 'vid behov' : taktText(eff?.visit_frequency.value, eff?.visit_frequency.visits_per_year)}
+          not={tc && !onDemand ? kallaText(eff?.visit_frequency.source, partName, regionName) : null}
+        />
+        <Nyckeltal etikett="Nästa kontroll" varde={next ? isoDate(next.scheduled_at) : 'Ingen bokad'} not={next?.technician_name ?? null} />
+      </div>
+
+      {pendingAddonStations > 0 && (
+        <StatusPunkt ton="gul">{`${antal(pendingAddonStations, 'tilläggsstation', 'tilläggsstationer')} att besluta`}</StatusPunkt>
+      )}
+
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div className="rounded-xl bg-slate-950/40 border border-slate-800 px-4 py-3 flex flex-col gap-2 min-w-0">
+          <span className="text-xs text-slate-400">Kontakt</span>
+          {loading && !eff ? (
+            <span className="text-sm text-slate-400">Hämtar</span>
+          ) : !person && !email && !phone ? (
+            <span className="text-sm text-slate-300">Saknas</span>
+          ) : (
+            <>
+              {person && (
+                <span className="flex items-center gap-2 text-sm text-slate-100 min-w-0">
+                  <Icon name="kontakt.person" size={16} className="text-slate-400 flex-shrink-0" />
+                  <span className="break-words font-medium">{person}</span>
+                </span>
+              )}
+              {email && (
+                <a
+                  href={`mailto:${email}`}
+                  className="flex items-center gap-2 text-sm text-slate-100 hover:text-[#20c58f] min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+                >
+                  <Icon name="kontakt.mejl" size={16} className="text-slate-400 flex-shrink-0" />
+                  <span className="break-all underline decoration-slate-600 underline-offset-2">{email}</span>
+                </a>
+              )}
+              {phone && (
+                <a
+                  href={`tel:${phone.replace(/[^+\d]/g, '')}`}
+                  className="flex items-center gap-2 text-sm text-slate-100 hover:text-[#20c58f] min-w-0 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+                >
+                  <Icon name="kontakt.telefon" size={16} className="text-slate-400 flex-shrink-0" />
+                  <span className="tabular-nums underline decoration-slate-600 underline-offset-2">{phone}</span>
+                </a>
+              )}
+              {contactSource && <span className="text-xs text-slate-500">{kallaText(contactSource, partName, regionName)}</span>}
+            </>
+          )}
+        </div>
+
+        <div className="rounded-xl bg-slate-950/40 border border-slate-800 px-4 py-3 flex flex-col gap-1 min-w-0">
+          <span className="text-xs text-slate-400">Er referens (fakturamärkning)</span>
+          {loading && !eff ? (
+            <span className="text-sm text-slate-400">Hämtar</span>
+          ) : (
+            <>
+              <span className="text-base font-semibold text-slate-50 break-words">{ref?.value ?? 'Saknas'}</span>
+              {ref?.source && <span className="text-xs text-slate-500">{kallaText(ref.source, partName, regionName)}</span>}
+            </>
+          )}
+        </div>
+      </div>
+    </section>
   )
 }

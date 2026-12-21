@@ -71,7 +71,9 @@ import { useFrameworkAgreements } from '../../../../hooks/useFrameworkAgreements
 import { Icon } from '../../../icons/Icon'
 import type { SettingsGroup } from './contractCompleteness'
 import ContractTree from './kundkort2/ContractTree'
-import { regionalKindLabel } from '../../../../shared/siteHierarchy'
+import { regionalKindLabel, unitsInRegion } from '../../../../shared/siteHierarchy'
+import { RegionMapCard } from './kundkort2/RegionMapCard'
+import { useRegionShapes } from './kundkort2/useRegionMap'
 import { partLabel } from './kundkort2/agreement'
 import { buildRegionLookup } from './kundkort2/unitGroups'
 import AgreementDocument from './kundkort2/AgreementDocument'
@@ -463,6 +465,24 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
 
   const selection = useMemo(() => parseSelection(rawUrval, model), [rawUrval, model])
   const scope = useMemo(() => resolveScope(selection, model), [selection, model])
+
+  // Regionskund: regionernas färg och gräns (§ 1 och kortet Karta) och, när en
+  // region är vald, de vanliga enheterna i regionen till kartan
+  const regionIds = useMemo(
+    () => (full && root.is_regional ? units.filter((u) => u.is_regional).map((u) => u.id) : []),
+    [full, root.is_regional, units]
+  )
+  const regionShapes = useRegionShapes(regionIds)
+  const regionColors = useMemo(() => {
+    const m = new Map<string, string>()
+    for (const [id, sh] of regionShapes ?? []) if (sh.color) m.set(id, sh.color)
+    return m
+  }, [regionShapes])
+  const selectedRegionId = selection.kind === 'enhet' && regionIds.includes(selection.unitId) ? selection.unitId : null
+  const regionMapUnits = useMemo(
+    () => (selectedRegionId ? unitsInRegion(selectedRegionId, units).map((u) => ({ id: u.id, name: customerRowName(u) })) : []),
+    [selectedRegionId, units]
+  )
 
   // Anteckningar (customer_notes): bara admin och koordinator
   const isOffice =
@@ -877,6 +897,7 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
           adhocGrouping={customer.adhoc_invoice_grouping}
           pendingAddonStations={pendingStationsFor(tc.contract.id, null)}
           regions={regionLookup}
+          regionColors={regionColors}
           onSelect={select}
           onTab={setActiveTab}
           onOpenSettings={(g) => openSettingsGroup(tc.contract.id, g)}
@@ -1032,17 +1053,47 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
     }
     if (selection.kind === 'enhet') {
       const unitIds = new Set([selection.unitId])
-      return (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+      // Rubrikens etikett: Region, Enhet eller "Enhet i Centrum" (regionskund)
+      const unitRegion = selUnitCustomer && root.is_regional
+        ? selUnitCustomer.is_regional
+          ? selUnitCustomer
+          : selUnitCustomer.region_customer_id
+            ? customerById.get(selUnitCustomer.region_customer_id) ?? null
+            : null
+        : null
+      const kind = selUnitCustomer ? regionalKindLabel(selUnitCustomer, root) : null
+      const kindLabel =
+        kind === 'Enhet' && unitRegion && unitRegion.id !== selUnitCustomer?.id ? `Enhet i ${customerRowName(unitRegion)}` : kind
+      const unitCard = (
           <UnitCard
             unit={selUnit}
             unitName={crumbs[crumbs.length - 1].label}
+            kindLabel={kindLabel}
+            site={selUnitCustomer}
+            region={unitRegion}
+            hq={root}
             tc={selContract}
             inspections={data.inspections}
             stations={stationInfo}
             lines={selContract && contractLines ? contractLines.get(selContract.contract.id) ?? [] : null}
             pendingAddonStations={pendingStationsFor(selContract?.contract.id ?? null, unitIds)}
           />
+      )
+      return (
+        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_280px] gap-4 items-start">
+          {selectedRegionId === selection.unitId ? (
+            <div className="flex flex-col gap-4 min-w-0">
+              {unitCard}
+              <RegionMapCard
+                regionId={selectedRegionId}
+                regionName={crumbs[crumbs.length - 1].label}
+                shape={regionShapes === null ? undefined : regionShapes.get(selectedRegionId) ?? null}
+                units={regionMapUnits}
+              />
+            </div>
+          ) : (
+            unitCard
+          )}
           {sideColumn(selContract ? buildTodos(selContract, workItems, unitIds) : [], selection)}
         </div>
       )
