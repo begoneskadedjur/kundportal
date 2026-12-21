@@ -483,17 +483,18 @@ export class ContractInvoiceGenerator {
    * customer_id gav noll avtal och "Fakturorna stämmer redan med avtalen".
    */
   private static async liveContractsForFamily(customerId: string): Promise<ContractWithBilling[]> {
-    const [own, { data: unitRows }] = await Promise.all([
-      ContractService.getActiveContracts(customerId),
-      supabase.from('customers').select('id').eq('parent_customer_id', customerId),
-    ])
+    const { data: unitRows } = await supabase.from('customers').select('id').eq('parent_customer_id', customerId)
     const unitIds = (unitRows ?? []).map((u) => (u as { id: string }).id)
+    // Kundens och alla enheters avtal i en läsning (förut två frågor per
+    // enhet: WBAB:s 53 enheter gav över hundra anrop per plan)
+    const byCustomer = await ContractService.getActiveContractsForCustomers([customerId, ...unitIds])
+    const own = byCustomer.get(customerId) ?? []
     if (unitIds.length === 0) return own
 
     const seen = new Set(own.map((c) => c.id))
     const all = [...own]
-    // Enheternas avtal hämtas parallellt, gås igenom i samma ordning som förut
-    const perUnit = await Promise.all(unitIds.map((unitId) => ContractService.getActiveContracts(unitId)))
+    // Enheternas avtal gås igenom i samma ordning som förut
+    const perUnit = unitIds.map((unitId) => byCustomer.get(unitId) ?? [])
     for (const unitContracts of perUnit) {
       for (const c of unitContracts) {
         // Synth-avtal från en enhets kundrad är inte ett eget avtal att
@@ -521,6 +522,40 @@ export class ContractInvoiceGenerator {
     const mode = (customer as { contract_invoice_mode?: string | null } | null)?.contract_invoice_mode ?? 'per_contract'
     if (mode === 'consolidated') return this.planConsolidatedForCustomer(customerId)
     return this.planAllForCustomer(customerId)
+  }
+
+  /** Senaste delade planen per kund (planCombinedShared) */
+  private static delade = new Map<string, { at: number; fresh: boolean; promise: Promise<BillingPlan[]> }>()
+
+  /**
+   * planCombinedForCustomer delad mellan vyer som visar samma kund (kundkortets
+   * kommande fakturor och avtalets inställningsgrupper i flera avsnitt).
+   * Planeraren läser många tabeller och synkar tilläggsraderna före varje
+   * plan; samma plan räknad parallellt flera gånger gav statement timeout.
+   *
+   * - Utan fresh: en plan som räknas eller räknats de senaste maxAgeMs (60 s)
+   *   återanvänds. Används när en vy monteras.
+   * - fresh: räknar om (efter en ändring). Vyer som räknar om i samma
+   *   ögonblick (inom 1 s) delar körningen. Den nya planen blir den delade.
+   *
+   * Planerna får inte ändras av anroparen (mergePlans gör nya listor).
+   */
+  static planCombinedShared(customerId: string, opts: { fresh?: boolean; maxAgeMs?: number } = {}): Promise<BillingPlan[]> {
+    const now = Date.now()
+    const hit = this.delade.get(customerId)
+    if (hit) {
+      const age = now - hit.at
+      if (!opts.fresh && age < (opts.maxAgeMs ?? 60000)) return hit.promise
+      if (opts.fresh && hit.fresh && age < 1000) return hit.promise
+    }
+    const promise = this.planCombinedForCustomer(customerId)
+    const entry = { at: now, fresh: !!opts.fresh, promise }
+    this.delade.set(customerId, entry)
+    // Ett fel delas inte vidare: nästa anrop räknar om
+    promise.catch(() => {
+      if (this.delade.get(customerId) === entry) this.delade.delete(customerId)
+    })
+    return promise
   }
 
   /** Slå ihop flera planer till en för förhandsvisning. Apply klarar den ihopslagna planen. */

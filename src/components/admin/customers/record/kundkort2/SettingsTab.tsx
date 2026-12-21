@@ -284,7 +284,7 @@ export function ContractSettings({ tc, onOpenGroup, children }: { tc: TreeContra
  * 0 kr som standard. Tas som tjänst 133 på avetableringen när avtalet sägs upp;
  * priset kan ändras i ärendet som vanligt.
  */
-function AvetableringsAvgift({ tc }: { tc: TreeContract }) {
+export function AvetableringsAvgift({ tc }: { tc: TreeContract }) {
   const nu = Number(tc.contract.decommission_fee ?? 0) || 0
   const [varde, setVarde] = useState(String(nu))
   const [sparar, setSparar] = useState(false)

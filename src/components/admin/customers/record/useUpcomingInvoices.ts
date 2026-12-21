@@ -12,7 +12,7 @@
 // parallellt (fliken är monterad men dold). upcoming = null medan den räknas,
 // vyerna visar då en laddningsmarkering.
 
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { ContractInvoiceGenerator, type BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
 import { nextRenewal, DEFAULT_INVOICE_LEAD_DAYS, type PlanningContract } from '../../../../shared/contractPlanner'
 import { contractDisplayName, formatDateSv, formatKr, formatMonthSv, type RecordContract } from '../../../../hooks/useCustomerRecord'
@@ -75,6 +75,10 @@ export function useUpcomingInvoices(
   // antal avtal och fakturor, men annan sista dag), så att utkasten som finns
   // till och med sista dagen står kvar i listan och tidslinjen
   const contractsKey = contracts.map((c) => `${c.id}:${c.terminated_at ?? ''}:${c.effective_end_date ?? ''}`).join('|')
+  // Första planen delas med avtalets inställningsgrupper (planCombinedShared),
+  // omräkningar efter ändringar räknas färskt. Nyckeln, inte antalet
+  // körningar, avgör (StrictMode kör effekten två gånger)
+  const forraNyckel = useRef<string | null>(null)
   useEffect(() => {
     if (useShared) return
     if (contracts.length === 0) {
@@ -84,10 +88,13 @@ export function useUpcomingInvoices(
     let cancelled = false
     setUpcoming(null)
     setError(null)
+    const nyckel = `${rootId}|${contractsKey}|${invoiceCount}|${attempt}`
+    const fresh = forraNyckel.current !== null && forraNyckel.current !== nyckel
+    forraNyckel.current = nyckel
     ;(async () => {
       try {
         const plans = await medTidsgrans(
-          ContractInvoiceGenerator.planCombinedForCustomer(rootId),
+          ContractInvoiceGenerator.planCombinedShared(rootId, { fresh }),
           PLAN_TIDSGRANS_MS,
           'Kunde inte räkna fram kommande fakturor inom 15 sekunder.'
         )

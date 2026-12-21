@@ -24,6 +24,20 @@ const CONTRACT_BILLING_COLUMNS = `
 `
 
 const ACTIVE_CONTRACT_STATUSES = ['signed', 'active'] as const
+
+/** Kundradens kolumner som synth-avtalet byggs av (buildSyntheticContract) */
+const SYNTH_CUSTOMER_COLUMNS = `
+  id, oneflow_contract_id, annual_value, total_contract_value,
+  contract_start_date, contract_end_date, contract_length, contract_type,
+  billing_frequency, billing_anchor_month, billing_active, billing_paused_until, terminated_at,
+  termination_reason, notice_period_months, effective_end_date,
+  agreement_text, contact_address, contact_person, contact_email,
+  contact_phone, company_name, organization_number, billing_email,
+  billing_address, customer_group_id
+`
+
+/** Kund-id per fråga när många kundrader läses på en gång (håller adressen kort) */
+const ID_PER_FRAGA = 100
 const SYNTHETIC_IMPORTED_PREFIX = 'imported-'
 
 export interface ContractWithSourceData extends Contract {
@@ -1911,6 +1925,59 @@ export class ContractService {
   }
 
   /**
+   * getActiveContracts för många kundrader på en gång: en fråga för avtalen
+   * och en för kundraderna som behöver synth-avtal, i stället för två frågor
+   * per kundrad (WBAB har 53 enheter). Samma regler som getActiveContracts:
+   * levande avtal i display_order, annars kundradens synth-avtal om det är
+   * levande. Varje id i customerIds finns som nyckel i svaret.
+   */
+  static async getActiveContractsForCustomers(customerIds: ReadonlyArray<string>): Promise<Map<string, ContractWithBilling[]>> {
+    const ids = [...new Set(customerIds)]
+    const out = new Map<string, ContractWithBilling[]>(ids.map((id) => [id, []]))
+    if (ids.length === 0) return out
+    const bitar = (list: string[]) => {
+      const res: string[][] = []
+      for (let i = 0; i < list.length; i += ID_PER_FRAGA) res.push(list.slice(i, i + ID_PER_FRAGA))
+      return res
+    }
+
+    const results = await Promise.all(
+      bitar(ids).map((chunk) =>
+        supabase
+          .from('contracts')
+          .select(CONTRACT_BILLING_COLUMNS)
+          .in('customer_id', chunk)
+          .in('status', ACTIVE_CONTRACT_STATUSES as unknown as string[])
+          .order('display_order', { ascending: true })
+          .order('created_at', { ascending: true })
+          // range() så att PostgREST aldrig klipper tyst vid 1 000 rader
+          .range(0, 4999)
+      )
+    )
+    for (const { data, error } of results) {
+      if (error) throw new Error(`Kunde inte hämta kontrakt: ${error.message}`)
+      for (const c of (data ?? []) as unknown as ContractWithBilling[]) {
+        if (!c.customer_id || !isLiveContract(c)) continue
+        out.get(c.customer_id)?.push(c)
+      }
+    }
+
+    const utan = ids.filter((id) => (out.get(id) ?? []).length === 0)
+    if (utan.length > 0) {
+      const rows = await Promise.all(bitar(utan).map((chunk) => supabase.from('customers').select(SYNTH_CUSTOMER_COLUMNS).in('id', chunk)))
+      for (const { data, error } of rows) {
+        // Som buildSyntheticContract: kan kundraden inte läsas blir det inget synth-avtal
+        if (error) continue
+        for (const row of data ?? []) {
+          const synth = ContractService.syntheticFromCustomerRow(row)
+          if (synth && isLiveContract(synth) && synth.customer_id) out.set(synth.customer_id, [synth])
+        }
+      }
+    }
+    return out
+  }
+
+  /**
    * Som getActiveContracts men inkluderar terminerade och inaktiva. För historikvyer.
    * Gör INTE synth-fallback — vi vill kunna se "kunden har inget kontrakt" här.
    */
@@ -2016,23 +2083,16 @@ export class ContractService {
    * avtalskund (varken oneflow_contract_id, annual_value eller contract_start_date satt).
    */
   private static async buildSyntheticContract(customerId: string): Promise<ContractWithBilling | null> {
-    const { data: c, error } = await supabase
-      .from('customers')
-      .select(`
-        id, oneflow_contract_id, annual_value, total_contract_value,
-        contract_start_date, contract_end_date, contract_length, contract_type,
-        billing_frequency, billing_anchor_month, billing_active, billing_paused_until, terminated_at,
-        termination_reason, notice_period_months, effective_end_date,
-        agreement_text, contact_address, contact_person, contact_email,
-        contact_phone, company_name, organization_number, billing_email,
-        billing_address, customer_group_id
-      `)
-      .eq('id', customerId)
-      .maybeSingle()
+    const { data: c, error } = await supabase.from('customers').select(SYNTH_CUSTOMER_COLUMNS).eq('id', customerId).maybeSingle()
 
     if (error || !c) return null
+    return ContractService.syntheticFromCustomerRow(c)
+  }
 
+  /** Synth-avtalet ur en kundrad (SYNTH_CUSTOMER_COLUMNS), null när raden saknar avtalsdata */
+  private static syntheticFromCustomerRow(c: unknown): ContractWithBilling | null {
     const cust = c as any
+    const customerId: string = cust.id
     const hasContractData =
       !!cust.oneflow_contract_id ||
       (cust.annual_value != null && Number(cust.annual_value) > 0) ||

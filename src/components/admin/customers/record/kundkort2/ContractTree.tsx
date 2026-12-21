@@ -41,6 +41,11 @@ interface Props {
   regions?: RegionLookup | null
   /** Kundens id: utfällt och hopfällt sparas per kund */
   customerId?: string
+  /**
+   * valjare = väljaren i raden Du tittar på (kundkort 3): bara listan, alltid
+   * med sökfält i fokus, på alla skärmar. trad (standard) = gamla trädet.
+   */
+  variant?: 'trad' | 'valjare'
 }
 
 interface Node {
@@ -108,9 +113,11 @@ export default function ContractTree({
   unitKind = NO_KIND,
   regions = null,
   customerId,
+  variant = 'trad',
 }: Props) {
+  const valjare = variant === 'valjare'
   const totalUnits = useMemo(() => new Set(model.contracts.flatMap((c) => c.units.map((u) => u.unitId))).size + looseUnits.length, [model, looseUnits])
-  const searchable = totalUnits > 15
+  const searchable = valjare || totalUnits > 15
   const [query, setQuery] = useState('')
   // Fällda grenar, sparade per kund. En nyckel i mängden betyder "tvärtom mot
   // standard": delar och avrop är öppna hos små kunder och stängda hos stora,
@@ -374,7 +381,8 @@ export default function ContractTree({
 
   return (
     <>
-      {/* Mobil: väljare överst */}
+      {/* Mobil: väljare överst (bara gamla trädet) */}
+      {!valjare && (
       <div className="lg:hidden">
         <label className="block text-xs text-slate-400 mb-1" htmlFor="kundkort-urval">
           Välj vad du tittar på
@@ -397,18 +405,23 @@ export default function ContractTree({
           ))}
         </select>
       </div>
+      )}
 
-      {/* Skrivbord: trädet */}
-      <nav aria-label="Avtalet" className="hidden lg:flex flex-col gap-0.5 rounded-2xl bg-slate-900 border border-slate-700/60 p-2.5">
-        <span className="text-xs text-slate-400 px-2.5 pt-2 pb-1">Välj vad du tittar på</span>
+      {/* Skrivbord: trädet. Väljaren: samma lista på alla skärmar. */}
+      <nav
+        aria-label={valjare ? 'Välj vad du tittar på' : 'Avtalet'}
+        className={valjare ? 'flex flex-col gap-0.5 p-2' : 'hidden lg:flex flex-col gap-0.5 rounded-2xl bg-slate-900 border border-slate-700/60 p-2.5'}
+      >
+        {!valjare && <span className="text-xs text-slate-400 px-2.5 pt-2 pb-1">Välj vad du tittar på</span>}
         {searchable && (
           <div className="px-1 pb-2">
             <input
               type="search"
+              autoFocus={valjare}
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Sök enhet"
-              aria-label="Sök enhet"
+              placeholder={valjare ? 'Sök enhet, del eller region' : 'Sök enhet'}
+              aria-label={valjare ? 'Sök enhet, del eller region' : 'Sök enhet'}
               className={FALT}
             />
           </div>

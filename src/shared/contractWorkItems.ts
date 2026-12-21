@@ -91,27 +91,42 @@ export interface WorkItemLinkIds {
 }
 
 /**
- * Direktlänk till nya kundkortet på rätt ställe (3.159.0, gamla avtalskartan
- * används inte längre). Uppgifterna öppnas i kundkortet:
- *   ?tab=oversikt&todo=<kind>&contract=<id>&unit=<id>
- * Avtalsdag att kontrollera öppnar avtalets inställningar på Fakturering:
- *   ?tab=installningar&panel=fakturering&todo=anchor_verify&contract=<id>
- * Utan uppgift: Översikt. Gamla länkar med ?tab=avtalskarta tolkas av
- * kundkortet (readInitialView i kundkort2/selection.ts).
+ * Direktlänk till kundkortet på rätt ställe (4.0.0: meny med avsnitt).
+ * Uppgiften öppnas som ruta ovanpå avsnittet den hör till
+ * (UPPGIFTENS_AVSNITT i kundkortUrl.ts):
+ *   ?avsnitt=stationer&todo=addon_decide&contract=<id>&unit=<id>
+ *   ?avsnitt=fakturering&under=fakturor&todo=<kind>&contract=<id>&unit=<id>
+ * Avtalsdag att kontrollera öppnar Fakturering och intäkter, Så faktureras
+ * kunden, med gruppen Fakturering och kontrollformuläret öppet (BYGGPLAN 3.2):
+ *   ?avsnitt=fakturering&under=sa&todo=anchor_verify&contract=<id>
+ * Utan uppgift: Översikt. Gamla länkar (?tab=, ?panel=, ?tab=avtalskarta)
+ * tolkas av kundkortet (readKundkortVy i kundkortUrl.ts).
  * base = '/admin' eller '/koordinator'.
  */
 export function buildWorkItemLink(base: string, kind: WorkItemKind | null, ids: WorkItemLinkIds): string {
+  const vy = kind ? UPPGIFTENS_AVSNITT[kind] : { avsnitt: 'oversikt', under: null }
   const q = new URLSearchParams()
-  if (kind === 'anchor_verify') {
-    q.set('tab', 'installningar')
-    q.set('panel', 'fakturering')
-  } else {
-    q.set('tab', 'oversikt')
-  }
+  q.set('avsnitt', vy.avsnitt)
+  if (vy.under) q.set('under', vy.under)
   if (kind) q.set('todo', kind)
   if (ids.contractId) q.set('contract', ids.contractId)
   if (ids.unitId) q.set('unit', ids.unitId)
   return `${base}/befintliga-kunder/${ids.rootId}?${q.toString()}`
+}
+
+/**
+ * Kundkortets avsnitt (och underflik i Fakturering och intäkter) som en
+ * uppgift hör till; rutan öppnas ovanpå avsnittet. Läses av kundkortet
+ * (readKundkortVy i kundkortUrl.ts). Ligger här och inte i kundkortUrl.ts
+ * eftersom servern (påminnelsemejlen) bygger samma länkar.
+ */
+export const UPPGIFTENS_AVSNITT: Record<WorkItemKind, { avsnitt: 'stationer' | 'fakturering' | 'priser'; under: 'fakturor' | 'sa' | null }> = {
+  addon_decide: { avsnitt: 'stationer', under: null },
+  addon_no_case: { avsnitt: 'stationer', under: null },
+  coverage_cancelled: { avsnitt: 'fakturering', under: 'fakturor' },
+  coverage_conflict: { avsnitt: 'fakturering', under: 'fakturor' },
+  gap_invoice: { avsnitt: 'fakturering', under: 'fakturor' },
+  anchor_verify: { avsnitt: 'fakturering', under: 'sa' },
 }
 
 export interface WorkItemTarget {

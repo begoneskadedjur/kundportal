@@ -4,7 +4,7 @@
 // hooken laddar alltid HELA familjen (org + alla enheter) så sidan kan visa
 // avtal, fakturering och tidslinje samlat oavsett vilken rad man landar på.
 
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../lib/supabase'
 import {
   VISIBLE_CONTRACT_STATUSES,
@@ -1130,7 +1130,24 @@ function skrivSammanfattning(start: number) {
   }
 }
 
-export function useCustomerRecord(customerId: string | undefined) {
+/**
+ * Mängder som kundkortet hämtar först när ett avsnitt behöver dem (begar):
+ * avtalshändelserna (Avtal och innehåll, Löptid), arbetsraderna (Intäkter)
+ * och inloggningarna (Kundens inloggning). Övriga hämtas direkt efter kärnan.
+ */
+export const LATA_MANGDER: readonly Sekundar[] = ['handelser', 'arbetsrader', 'atkomst']
+
+/**
+ * opts.lata: mängder som inte hämtas förrän begar(m) anropas (de står som
+ * laddar tills dess). Utan lata hämtas allt direkt (peek-panelen).
+ */
+export function useCustomerRecord(customerId: string | undefined, opts: { lata?: readonly Sekundar[] } = {}) {
+  const lataNyckel = (opts.lata ?? []).join(',')
+  const lata = useMemo(() => new Set<Datamangd>(lataNyckel ? (lataNyckel.split(',') as Sekundar[]) : []), [lataNyckel])
+  /** Lata mängder som ett avsnitt har bett om (hämtas vid varje omhämtning) */
+  const begardaRef = useRef(new Set<Datamangd>())
+  /** Mängderna som hämtas nu: alla utom lata som ingen bett om */
+  const aktuella = useCallback(() => SEKUNDARA.filter((m) => !lata.has(m) || begardaRef.current.has(m)), [lata])
   const [data, setData] = useState<CustomerRecordData | null>(null)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
@@ -1149,6 +1166,8 @@ export function useCustomerRecord(customerId: string | undefined) {
     const start = performance.now()
     setLoading(true)
     setError(null)
+    begardaRef.current = new Set()
+    karnaRef.current = null
     ;(async () => {
       let k: Karna
       try {
@@ -1165,9 +1184,10 @@ export function useCustomerRecord(customerId: string | undefined) {
       karnaRef.current = k
       setData(karnData(k))
       setLoading(false)
-      // Resten parallellt; varje mängd läggs in när den kommer
+      // Resten parallellt; varje mängd läggs in när den kommer. Lata mängder
+      // som någon redan bett om (medan kärnan lästes) hämtas också.
       await Promise.all(
-        SEKUNDARA.map(async (m) => {
+        aktuella().map(async (m) => {
           const utfall = await lasMangd(k, m, start)
           if (gen !== genRef.current) return
           setData((prev) => (prev ? medMangd(prev, m, utfall) : prev))
@@ -1178,7 +1198,7 @@ export function useCustomerRecord(customerId: string | undefined) {
         skrivSammanfattning(start)
       }
     })()
-  }, [customerId])
+  }, [customerId, aktuella])
 
   /**
    * Tyst omhämtning efter mutation (avtalskartan) — togglar inte loading.
@@ -1192,18 +1212,30 @@ export function useCustomerRecord(customerId: string | undefined) {
     let k: Karna
     try {
       k = await lasKarna(customerId)
-    } catch {
+    } catch (err) {
+      // Den gamla datan behålls, men mängder som fortfarande laddade (den
+      // första laddningen avbröts av omhämtningen) får en felruta med Försök
+      // igen i stället för en laddrad utan slut
+      if (gen !== genRef.current) return
+      const text = err instanceof Error ? err.message : 'Kunde inte hämta kunden'
+      setData((prev) => {
+        if (!prev) return prev
+        let next = prev
+        for (const m of aktuella()) if (next.lage[m] === 'laddar') next = medMangd(next, m, { fel: text })
+        return next
+      })
       return
     }
-    const utfall = await Promise.all(SEKUNDARA.map((m) => lasMangd(k, m, start)))
+    const mangder = aktuella()
+    const utfall = await Promise.all(mangder.map((m) => lasMangd(k, m, start)))
     if (gen !== genRef.current) return
     karnaRef.current = k
     let next = karnData(k)
-    SEKUNDARA.forEach((m, i) => {
+    mangder.forEach((m, i) => {
       next = medMangd(next, m, utfall[i])
     })
     setData(next)
-  }, [customerId])
+  }, [customerId, aktuella])
 
   /** Försök igen för en mängd. Premie och omfattning hör till kärnan och läser om allt. */
   const retry = useCallback(
@@ -1222,7 +1254,27 @@ export function useCustomerRecord(customerId: string | undefined) {
     [refetch]
   )
 
-  return { data, loading, error, refetch, retry }
+  /**
+   * Ett avsnitt behöver mängden: en lat mängd hämtas första gången den
+   * begärs (eller när kärnan finns, om den begärs medan kärnan läses).
+   * Övriga mängder hämtas redan, då gör begar ingenting.
+   */
+  const begar = useCallback(
+    (m: Datamangd) => {
+      if (!lata.has(m) || begardaRef.current.has(m)) return
+      begardaRef.current.add(m)
+      const k = karnaRef.current
+      if (!k) return
+      const gen = genRef.current
+      void lasMangd(k, m as Sekundar, performance.now()).then((utfall) => {
+        if (gen !== genRef.current) return
+        setData((prev) => (prev ? medMangd(prev, m, utfall) : prev))
+      })
+    },
+    [lata]
+  )
+
+  return { data, loading, error, refetch, retry, begar }
 }
 
 // ---------------------------------------------------------------------------

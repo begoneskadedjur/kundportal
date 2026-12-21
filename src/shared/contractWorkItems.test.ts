@@ -36,26 +36,26 @@ const item = (over: Partial<ContractWorkItem>): ContractWorkItem => ({
 })
 
 describe('buildWorkItemLink', () => {
-  it('tillägg att besluta öppnar beslutsrutan i nya kundkortet', () => {
+  it('tillägg att besluta öppnar beslutsrutan under Stationer och tillägg', () => {
     expect(buildWorkItemLink('/koordinator', 'addon_decide', { rootId: 'r1', contractId: 'c1', unitId: 'u1' })).toBe(
-      '/koordinator/befintliga-kunder/r1?tab=oversikt&todo=addon_decide&contract=c1&unit=u1'
+      '/koordinator/befintliga-kunder/r1?avsnitt=stationer&todo=addon_decide&contract=c1&unit=u1'
     )
   })
 
   it('övriga uppgifter öppnas i kundkortet med uppgift, avtal och enhet', () => {
     expect(buildWorkItemLink('/koordinator', 'coverage_conflict', { rootId: 'r1', contractId: 'c1', unitId: 'u1' })).toBe(
-      '/koordinator/befintliga-kunder/r1?tab=oversikt&todo=coverage_conflict&contract=c1&unit=u1'
+      '/koordinator/befintliga-kunder/r1?avsnitt=fakturering&under=fakturor&todo=coverage_conflict&contract=c1&unit=u1'
     )
   })
 
-  it('avtalsdagen öppnar faktureringsgruppen i avtalets inställningar', () => {
+  it('avtalsdagen öppnar gruppen Fakturering under Priser och prislista', () => {
     expect(buildWorkItemLink('/admin', 'anchor_verify', { rootId: 'r1', contractId: 'c1' })).toBe(
-      '/admin/befintliga-kunder/r1?tab=installningar&panel=fakturering&todo=anchor_verify&contract=c1'
+      '/admin/befintliga-kunder/r1?avsnitt=fakturering&under=sa&todo=anchor_verify&contract=c1'
     )
   })
 
   it('utan uppgift blir det Översikt', () => {
-    expect(buildWorkItemLink('/admin', null, { rootId: 'r1' })).toBe('/admin/befintliga-kunder/r1?tab=oversikt')
+    expect(buildWorkItemLink('/admin', null, { rootId: 'r1' })).toBe('/admin/befintliga-kunder/r1?avsnitt=oversikt')
   })
 
   it('ingen länk går längre till gamla avtalskartan', () => {

@@ -13,7 +13,6 @@ import {
   filterCases,
   filterInvoices,
   parseSelection,
-  readInitialView,
   resolveScope,
   scopedFamily,
   serializeSelection,
@@ -164,80 +163,6 @@ describe('urvalet i URL:en', () => {
 
   it('enhet utan avtal i texten hittar sitt avtal', () => {
     expect(parseSelection('enhet:e3', model)).toEqual({ kind: 'enhet', contractId: 'c1', unitId: 'e3' })
-  })
-
-  const none = { addonDecide: null, workItem: null, settings: null }
-
-  it('Tillägg att besluta öppnar beslutsrutan, även med gamla länkar', () => {
-    expect(readInitialView('?tab=avtalskarta&panel=innehall&todo=addon_decide&contract=c1&unit=e1')).toEqual({
-      ...none,
-      tab: 'oversikt',
-      urval: 'avtal:c1',
-      addonDecide: { contractId: 'c1', unitId: 'e1' },
-    })
-    expect(readInitialView('?tab=oversikt&todo=addon_decide&contract=c1')).toEqual({
-      ...none,
-      tab: 'oversikt',
-      urval: 'avtal:c1',
-      addonDecide: { contractId: 'c1', unitId: null },
-    })
-    // Kundlistans gamla länk utan avtal: första avtalet med tillägg
-    expect(readInitialView('?tab=avtalskarta&panel=innehall')).toEqual({
-      ...none,
-      tab: 'oversikt',
-      urval: null,
-      addonDecide: { contractId: null, unitId: null },
-    })
-  })
-
-  it('övriga uppgifter öppnas i kundkortet, gamla och nya länkar', () => {
-    expect(readInitialView('?tab=avtalskarta&panel=innehall&todo=coverage_conflict&contract=c1&unit=e1')).toEqual({
-      ...none,
-      tab: 'oversikt',
-      urval: 'avtal:c1',
-      workItem: { kind: 'coverage_conflict', contractId: 'c1', unitId: 'e1' },
-    })
-    expect(readInitialView('?tab=oversikt&todo=gap_invoice&contract=c1')).toEqual({
-      ...none,
-      tab: 'oversikt',
-      urval: 'avtal:c1',
-      workItem: { kind: 'gap_invoice', contractId: 'c1', unitId: null },
-    })
-    // Uppgift utan avtal: urvalet lämnas tomt (kunden)
-    expect(readInitialView('?tab=oversikt&todo=addon_no_case&unit=e1').urval).toBeNull()
-  })
-
-  it('Avtalsdag att kontrollera öppnar Fakturering i avtalets inställningar', () => {
-    const want = { ...none, tab: 'installningar', urval: 'avtal:c1', settings: { contractId: 'c1', group: 'fakturering', focusAnchor: true } }
-    expect(readInitialView('?tab=avtalskarta&panel=fakturering&todo=anchor_verify&contract=c1')).toEqual(want)
-    expect(readInitialView('?tab=installningar&panel=fakturering&todo=anchor_verify&contract=c1')).toEqual(want)
-  })
-
-  it('panelens grupp öppnas under Inställningar, aldrig gamla kartan', () => {
-    expect(readInitialView('?tab=avtalskarta&panel=fakturering&contract=c1')).toEqual({
-      ...none,
-      tab: 'installningar',
-      urval: 'avtal:c1',
-      settings: { contractId: 'c1', group: 'fakturering', focusAnchor: false },
-    })
-    expect(readInitialView('?tab=installningar&urval=avtal:c2&panel=loptid')).toEqual({
-      ...none,
-      tab: 'installningar',
-      urval: 'avtal:c2',
-      settings: { contractId: null, group: 'loptid', focusAnchor: false },
-    })
-    // Okänd grupp: bara fliken
-    expect(readInitialView('?tab=avtalskarta&panel=nagot&contract=c1')).toEqual({ ...none, tab: 'oversikt', urval: 'avtal:c1' })
-    expect(readInitialView('?tab=avtalskarta')).toEqual({ ...none, tab: 'oversikt', urval: null })
-    expect(readInitialView('?tab=avtalskarta&contract=c1')).toEqual({ ...none, tab: 'oversikt', urval: 'avtal:c1' })
-  })
-
-  it('övriga flikar', () => {
-    expect(readInitialView('?tab=enheter')).toEqual({ ...none, tab: 'installningar', urval: null })
-    expect(readInitialView('?tab=fakturering&urval=del:p9')).toEqual({ ...none, tab: 'fakturering', urval: 'del:p9' })
-    expect(readInitialView('?tab=nagot')).toEqual({ ...none, tab: 'oversikt', urval: null })
-    expect(readInitialView('?tab=anteckningar&urval=kund')).toEqual({ ...none, tab: 'anteckningar', urval: 'kund' })
-    expect(readInitialView('?tab=installningar')).toEqual({ ...none, tab: 'installningar', urval: null })
   })
 })
 

@@ -118,7 +118,26 @@ interface Props {
   reloadKey: number
   /** Avtalet raderades (bara portalskapade avtal utan historik) */
   onDeleted: () => void
+  /**
+   * Kundkortets avsnitt (4.0.0): bara de här grupperna visas, i den här
+   * ordningen, och den första är öppen när ingen grupp är vald. Saknas =
+   * alla åtta grupperna och Puls.
+   */
+  grupper?: (SettingsGroup | 'puls')[]
+  /** Rubriken över grupperna, annars Inställningar för <avtalet> */
+  rubrik?: string
+  /**
+   * Säg upp avtalet och Ångra uppsägning visas inte i gruppen Löptid (avsnittet
+   * Löptid och uppsägning har redan knappen, samma rutor)
+   */
+  utanUppsagning?: boolean
 }
+
+/**
+ * Fortnox-kontrollen per fakturaplan. Planen delas mellan avsnitten
+ * (planCombinedShared), så samma plan behöver bara kontrolleras en gång.
+ */
+const FORTNOX_KONTROLL = new WeakMap<BillingPlan[], Promise<Set<string>>>()
 
 export default function AvtalsInstallningar(p: Props) {
   const { data, contract } = p
@@ -186,9 +205,16 @@ export default function AvtalsInstallningar(p: Props) {
 
   // ---- Fakturaplanen för § 6 och kompletthetens fakturadelar ----
   const [billingPlans, setBillingPlans] = useState<BillingPlan[]>([])
+  // Planen när gruppen monteras delas med kundkortets kommande fakturor och
+  // andra avsnitt (planCombinedShared). Ändras något av underlaget (efter en
+  // sparning eller när kundkortet lästs om) räknas den färskt.
+  const planUnderlag = useRef<unknown[] | null>(null)
   useEffect(() => {
     let cancelled = false
-    ContractInvoiceGenerator.planCombinedForCustomer(root.id)
+    const underlag: unknown[] = [root.id, contentReloadKey, plansKey, p.reloadKey, contracts]
+    const fresh = planUnderlag.current !== null && underlag.some((v, i) => v !== planUnderlag.current?.[i])
+    planUnderlag.current = underlag
+    ContractInvoiceGenerator.planCombinedShared(root.id, { fresh })
       .then((plans) => {
         if (!cancelled) setBillingPlans(plans)
       })
@@ -224,9 +250,16 @@ export default function AvtalsInstallningar(p: Props) {
         cancelled = true
       }
     }
-    checkPlanAgainstFortnox(merged, fortnoxCache.current)
-      .then((r) => {
-        if (!cancelled) setFortnoxUnlinked(fortnoxCheckKeys(r.plan.entries).unlinked)
+    // Samma plan (delad mellan avsnitten) kontrolleras mot Fortnox en gång
+    let kontroll = FORTNOX_KONTROLL.get(billingPlans)
+    if (!kontroll) {
+      kontroll = checkPlanAgainstFortnox(merged, fortnoxCache.current).then((r) => fortnoxCheckKeys(r.plan.entries).unlinked)
+      FORTNOX_KONTROLL.set(billingPlans, kontroll)
+      kontroll.catch(() => FORTNOX_KONTROLL.delete(billingPlans))
+    }
+    kontroll
+      .then((unlinked) => {
+        if (!cancelled) setFortnoxUnlinked(unlinked)
       })
       .catch((err) => {
         console.warn('[Kundkortet] Fortnox-kontrollen misslyckades:', err)
@@ -578,7 +611,7 @@ export default function AvtalsInstallningar(p: Props) {
 
   // ---- En grupp öppen i taget. Hopp utifrån (§ 1–5 Ändra, Att göra, ?panel=)
   // scrollar till gruppen och markerar den en stund. ----
-  const [open, setOpen] = useState<SettingsGroup | 'puls' | null>(p.group)
+  const [open, setOpen] = useState<SettingsGroup | 'puls' | null>(p.group ?? p.grupper?.[0] ?? null)
   const [highlight, setHighlight] = useState<SettingsGroup | 'puls' | null>(null)
   const sectionRefs = useRef<Partial<Record<SettingsGroup | 'puls', HTMLElement | null>>>({})
   const scrollToGroup = (g: SettingsGroup | 'puls', mark: boolean) => {
@@ -742,14 +775,14 @@ export default function AvtalsInstallningar(p: Props) {
     onSaveTerm: saveTerm,
     onSaveRenewal: saveRenewal,
     onExerciseOption: exerciseOption,
-    onTerminate: isTerminatedButRunning(c) ? undefined : () => setTerminateOpen(true),
-    onReactivate: isTerminatedButRunning(c) ? () => setReactivateOpen(true) : undefined,
+    onTerminate: p.utanUppsagning || isTerminatedButRunning(c) ? undefined : () => setTerminateOpen(true),
+    onReactivate: !p.utanUppsagning && isTerminatedButRunning(c) ? () => setReactivateOpen(true) : undefined,
     onDelete: c.template_id === 'local' ? () => setDeleteOpen(true) : undefined,
   }
 
   return (
     <>
-      <Sektion rubrik={`Inställningar för ${name}`} label={`Inställningar för ${name}`} hoger="En grupp öppnas i taget">
+      <Sektion rubrik={p.rubrik ?? `Inställningar för ${name}`} label={p.rubrik ?? `Inställningar för ${name}`} hoger={(p.grupper?.length ?? 2) > 1 ? "En grupp öppnas i taget" : undefined}>
         {/* Ingen overflow-hidden: datumväljare och menyer i grupperna får inte klippas */}
         <div className="rounded-2xl border border-slate-700">
           <div className={`hidden sm:grid ${GRUPP_KOLUMNER} ${TABELL_HUVUD}`}>
@@ -758,7 +791,7 @@ export default function AvtalsInstallningar(p: Props) {
             <span />
           </div>
           <div>
-          {[...SETTINGS_GROUPS, 'puls' as const].map((g) => {
+          {(p.grupper ?? [...SETTINGS_GROUPS, 'puls' as const]).map((g) => {
             const isOpen = open === g
             const label = g === 'puls' ? 'Puls' : SETTINGS_GROUP_LABEL[g]
             const hint = g === 'puls' ? PULS_HINT : SETTINGS_GROUP_HINT[g]

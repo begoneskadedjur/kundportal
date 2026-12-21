@@ -18,8 +18,6 @@ import type {
 } from '../../../../../hooks/useCustomerRecord'
 import type { ContractPart } from '../../../../../types/contractParts'
 import { premiumFor } from '../../../../../utils/contractPartPremium'
-import { isWorkItemKind, type WorkItemKind } from '../../../../../shared/contractWorkItems'
-import { SETTINGS_GROUPS, type SettingsGroup } from '../contractCompleteness'
 
 // ---------------------------------------------------------------------------
 // Urvalet
@@ -475,88 +473,11 @@ export function filterAccess(access: RecordAccessData, scope: Scope): RecordAcce
 }
 
 // ---------------------------------------------------------------------------
-// Gamla länkar
-
-export type RecordTab = 'oversikt' | 'anteckningar' | 'arenden' | 'utrustning' | 'fakturering' | 'intakter' | 'installningar' | 'atkomst'
-
-export const RECORD_TABS: { id: RecordTab; label: string }[] = [
-  { id: 'oversikt', label: 'Översikt' },
-  { id: 'anteckningar', label: 'Anteckningar' },
-  { id: 'arenden', label: 'Ärenden' },
-  { id: 'utrustning', label: 'Utrustning' },
-  { id: 'fakturering', label: 'Fakturering' },
-  { id: 'intakter', label: 'Intäkter' },
-  { id: 'installningar', label: 'Inställningar' },
-  { id: 'atkomst', label: 'Åtkomst' },
-]
-
-export interface InitialView {
-  tab: RecordTab
-  /** Urvalet ur URL:en, råtext (läses mot trädet när det finns) */
-  urval: string | null
-  /**
-   * Öppna Besluta tillägg i kundkortet (arbetslistans, notisens och
-   * kundlistans länkar). contractId/unitId null = första avtalet med tillägg.
-   */
-  addonDecide: { contractId: string | null; unitId: string | null } | null
-  /**
-   * Arbetslistans uppgift (?todo=) som öppnas i kundkortet: Makulerad
-   * faktura, Dubbel täckning och Station utan ärende som ruta, Faktura att
-   * skapa som Kontrollera fakturorna.
-   */
-  workItem: { kind: WorkItemKind; contractId: string | null; unitId: string | null } | null
-  /**
-   * Avtalets inställningsgrupp (?panel=) under fliken Inställningar.
-   * contractId null = kundens första avtal. focusAnchor = Avtalsdag att
-   * kontrollera (kontrollformuläret öppet direkt under Fakturering).
-   */
-  settings: { contractId: string | null; group: SettingsGroup; focusAnchor: boolean } | null
-}
-
-const isSettingsGroup = (v: string | null): v is SettingsGroup => !!v && (SETTINGS_GROUPS as string[]).includes(v)
+// Gamla flikar
 
 /**
- * Läser ?tab= och ?urval=, och gamla länkar till avtalskartan. Gamla
- * avtalskartan öppnas aldrig (3.159.0); varje länk leder till rätt ställe i
- * kundkortet:
- * - Tillägg att besluta (?todo=addon_decide, även gamla ?tab=avtalskarta
- *   och kundlistans gamla ?tab=avtalskarta&panel=innehall): Översikt med
- *   beslutsrutan öppen.
- * - Avtalsdag att kontrollera (?todo=anchor_verify): Inställningar på
- *   avtalet, gruppen Fakturering med kontrollformuläret öppet.
- * - Övriga uppgifter (?todo=coverage_cancelled m.fl.): Översikt på avtalet
- *   med uppgiften öppen.
- * - ?panel=<grupp> (gamla kartans inställningspanel, eller nya länkar med
- *   ?tab=installningar): Inställningar på avtalet med gruppen öppen.
- * - ?tab=avtalskarta i övrigt: Översikt, på avtalet när ?contract= finns.
- * Övriga gamla flikar: avtal blir Översikt, enheter Inställningar.
+ * Flikarna i kundkortet före 4.0.0. Används av avtalsdokumentets länkar
+ * (AgreementDocument onTab); kundkortet översätter dem till avsnitt.
+ * Gamla länkar och urvalet i adressen läses i src/shared/kundkortUrl.ts.
  */
-export function readInitialView(search: string): InitialView {
-  const q = new URLSearchParams(search)
-  const tab = q.get('tab')
-  const urval = q.get('urval')
-  const todo = q.get('todo')
-  const contract = q.get('contract') || null
-  const unit = q.get('unit') || null
-  const panel = q.get('panel')
-  const onContract = urval ?? (contract ? `avtal:${contract}` : null)
-  const none = { addonDecide: null, workItem: null, settings: null }
-  const addonLink = todo === 'addon_decide' || (tab === 'avtalskarta' && panel === 'innehall' && !todo && !contract && !unit)
-  if (addonLink) {
-    return { ...none, tab: 'oversikt', urval: onContract, addonDecide: { contractId: contract, unitId: unit } }
-  }
-  if (todo === 'anchor_verify') {
-    return { ...none, tab: 'installningar', urval: onContract, settings: { contractId: contract, group: 'fakturering', focusAnchor: true } }
-  }
-  if (isWorkItemKind(todo)) {
-    return { ...none, tab: 'oversikt', urval: onContract, workItem: { kind: todo, contractId: contract, unitId: unit } }
-  }
-  if ((tab === 'avtalskarta' || tab === 'installningar') && isSettingsGroup(panel)) {
-    return { ...none, tab: 'installningar', urval: onContract, settings: { contractId: contract, group: panel, focusAnchor: false } }
-  }
-  if (tab === 'avtalskarta') return { ...none, tab: 'oversikt', urval: onContract }
-  if (tab === 'avtal') return { ...none, tab: 'oversikt', urval }
-  if (tab === 'enheter') return { ...none, tab: 'installningar', urval }
-  const known = RECORD_TABS.some((t) => t.id === tab)
-  return { ...none, tab: known ? (tab as RecordTab) : 'oversikt', urval }
-}
+export type RecordTab = 'oversikt' | 'anteckningar' | 'arenden' | 'utrustning' | 'fakturering' | 'intakter' | 'installningar' | 'atkomst'

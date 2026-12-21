@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.0.0',
+    date: '2026-12-22',
+    title: 'Kundkort 3: nytt kundkort med meny efter ansvar',
+    items: [
+      { kind: 'nyhet', text: 'Kundkortet har en meny till vänster ordnad efter vad du ska göra: översikt, avtal, priser, löptid, fakturering, stationer med mera' },
+      { kind: 'nyhet', text: 'Raden Du tittar på visar vilken enhet eller vilket avtal du har valt, och du byter direkt där' },
+      { kind: 'andring', text: 'Länkar från notiser och arbetslistan öppnar rätt avsnitt i kundkortet. Bakåtknappen går tillbaka ett avsnitt i taget' },
+      { kind: 'buggfix', text: 'Stora kunder som WBAB och Stockholms kommun laddar utan felrutor. Kundkortet hämtar varje sak en gång i stället för många' },
+    ],
+  },
+  {
     version: '3.170.0',
     date: '2026-12-21',
     title: 'Fakturor skickade direkt i Fortnox finns i portalen',

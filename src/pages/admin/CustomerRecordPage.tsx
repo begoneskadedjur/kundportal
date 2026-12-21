@@ -6,14 +6,16 @@
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { AlertTriangle, ArrowLeft } from 'lucide-react'
 import LoadingSpinner from '../../components/shared/LoadingSpinner'
-import { useCustomerRecord } from '../../hooks/useCustomerRecord'
+import { LATA_MANGDER, useCustomerRecord } from '../../hooks/useCustomerRecord'
 import CustomerRecordContent from '../../components/admin/customers/record/CustomerRecordContent'
 
 export default function CustomerRecordPage() {
   const { id } = useParams<{ id: string }>()
   const navigate = useNavigate()
   const location = useLocation()
-  const { data, loading, error, refetch, retry } = useCustomerRecord(id)
+  // Avtalshändelser, arbetsrader och inloggningar hämtas först när ett
+  // avsnitt behöver dem (kundkortets avsnitt anropar begar)
+  const { data, loading, error, refetch, retry, begar } = useCustomerRecord(id, { lata: LATA_MANGDER })
 
   // Fungerar för /admin, /koordinator och /saljare — samma sidkomponent
   const basePath = `${location.pathname.split('/befintliga-kunder')[0]}/befintliga-kunder`
@@ -62,7 +64,7 @@ export default function CustomerRecordPage() {
           Befintliga kunder
         </button>
 
-        <CustomerRecordContent data={data} basePath={basePath} density="full" onDataChanged={refetch} onRetry={retry} />
+        <CustomerRecordContent data={data} basePath={basePath} density="full" onDataChanged={refetch} onRetry={retry} onBegar={begar} />
       </div>
     </div>
   )

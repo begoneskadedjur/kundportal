@@ -102,6 +102,7 @@ import {
 import type { CaseType } from '../../../types/communication'
 import type { CasePreparationWithDetails } from '../../../types/casePreparations'
 import { formatQuantityWithUnit, isHourUnit } from '../../../shared/serviceUnit'
+import { kundkortLank } from '../../../shared/kundkortUrl'
 
 /**
  * Avgränsar ett ärendes case_billing_items till DEN HÄR fakturan.
@@ -174,11 +175,9 @@ interface InvoiceDetailModalProps {
   onStatusChange?: () => void
 }
 
-/** Avtalets Fakturering under Inställningar i kundkortet (premie, prisjustering, kontrollerat avtal) */
+/** Avtalets grupp Fakturering (premie, prisjustering, kontrollerat avtal) under kundkortets Priser och prislista */
 function contractSettingsLink(base: string, customerId: string, contractId: string | null): string {
-  const q = new URLSearchParams({ tab: 'installningar', panel: 'fakturering' })
-  if (contractId) q.set('contract', contractId)
-  return `${base}/befintliga-kunder/${customerId}?${q.toString()}`
+  return kundkortLank(base, customerId, { avsnitt: 'priser' }, { panel: 'fakturering', contract: contractId })
 }
 
 export default function InvoiceDetailModal({

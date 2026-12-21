@@ -121,7 +121,7 @@ describe('texter', () => {
   })
   it('länkar till beslutsrutan i kundkortet', () => {
     expect(addonDecideLink('/koordinator', sporthallen())).toBe(
-      '/koordinator/befintliga-kunder/root?tab=oversikt&todo=addon_decide&contract=avtal&unit=unit'
+      '/koordinator/befintliga-kunder/root?avsnitt=stationer&todo=addon_decide&contract=avtal&unit=unit'
     )
   })
 })
@@ -152,6 +152,6 @@ describe('buildAddonReminderEmail', () => {
     expect(mail.text).toContain('Satta ut 2026-12-16 av Liam Norman')
     expect(mail.text).toContain('5 mekaniska fällor, 2 plåtstationer · BE-0010161')
     expect(mail.text).toMatch(/Faktura vid beslut: 8\s598 kr exkl\. moms/)
-    expect(mail.html).toContain('https://portal.test/admin/befintliga-kunder/root?tab=oversikt&amp;todo=addon_decide&amp;contract=avtal&amp;unit=unit')
+    expect(mail.html).toContain('https://portal.test/admin/befintliga-kunder/root?avsnitt=stationer&amp;todo=addon_decide&amp;contract=avtal&amp;unit=unit')
   })
 })
