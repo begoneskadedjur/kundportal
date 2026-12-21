@@ -21,6 +21,7 @@ import {
 } from '../../../../../shared/addonAutoDecision'
 import { FALT } from './styles'
 import { Falt } from './ui'
+import { AVTAL_HJALP } from './installningarHjalp'
 
 export default function TillaggBeslutas({
   contract,
@@ -60,7 +61,7 @@ export default function TillaggBeslutas({
   }
 
   return (
-    <Falt etikett="Tilläggsstationer beslutas" htmlFor={id} kalla={explicit ? 'valt för avtalet' : contractHasPremium(premie) ? 'förval, avtal med premie' : 'förval, avtal utan premie'}>
+    <Falt etikett="Tilläggsstationer beslutas" htmlFor={id} hjalp={AVTAL_HJALP.tillaggBeslutas} kalla={explicit ? 'valt för avtalet' : contractHasPremium(premie) ? 'förval, avtal med premie' : 'förval, avtal utan premie'}>
       <div className="flex items-center gap-2">
         <select
           id={id}

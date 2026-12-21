@@ -23,6 +23,7 @@ import {
 } from '../../../shared/invoiceDelivery'
 import { Fakta, FaktaLista, Sektion, StatusPunkt } from '../customers/record/kundkort2/ui'
 import { SEKTION_LANK } from '../customers/record/kundkort2/styles'
+import { KUND_HJALP } from '../customers/record/kundkort2/installningarHjalp'
 
 interface InvoiceDeliveryPanelProps {
   customerId: string | null
@@ -277,6 +278,7 @@ export default function InvoiceDeliveryPanel({
       <Sektion
         rubrik="Fakturaväg"
         label="Fakturaväg"
+        hjalp={KUND_HJALP.fakturavag}
         className={className}
         hoger={
           canEdit && evaluation.ok && !editing ? (
@@ -287,7 +289,7 @@ export default function InvoiceDeliveryPanel({
         }
       >
         <FaktaLista>
-          <Fakta etikett="Väg" bred>
+          <Fakta etikett="Väg" bred hjalp={KUND_HJALP.vag}>
             {evaluation.ok ? (
               ownerMethod ? INVOICE_DELIVERY_LABEL[ownerMethod] : 'saknas'
             ) : (

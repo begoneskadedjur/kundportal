@@ -39,7 +39,8 @@ import AddonBillingGroupsPanel from '../AddonBillingGroupsPanel'
 import type { ContractFollowup, UnitFollowup } from '../contractFollowup'
 import DateField from '../../../../ui/DateField'
 import { FALT_KOMPAKT, KUNDKORT_INK, LANK, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TEXTFALT } from './styles'
-import { Falt, StatusPunkt } from './ui'
+import { Falt, MedTips, StatusPunkt } from './ui'
+import { AVTAL_HJALP } from './installningarHjalp'
 
 type RenewalMode = 'rolling' | 'fixed' | 'option'
 
@@ -123,9 +124,16 @@ export interface GruppData {
 // ---------------------------------------------------------------------------
 // Småbitar
 
-/** Underrubrik inne i en grupp */
-function Under({ children }: { children: ReactNode }) {
-  return <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500 pt-5 pb-1">{children}</h4>
+/** Underrubrik inne i en grupp, med valfri (i) efter */
+function Under({ children, hjalp }: { children: ReactNode; hjalp?: string }) {
+  const rubrik = <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500">{children}</h4>
+  return (
+    <div className="pt-5 pb-1">
+      <MedTips hjalp={hjalp} etikett={typeof children === 'string' ? children : undefined}>
+        {rubrik}
+      </MedTips>
+    </div>
+  )
 }
 
 function Hjalp({ children }: { children: ReactNode }) {
@@ -208,7 +216,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
   const id = `avtalet-${c.id}`
   return (
     <div>
-      <Falt etikett="Avtalets namn" htmlFor={`${id}-namn`}>
+      <Falt etikett="Avtalets namn" htmlFor={`${id}-namn`} hjalp={AVTAL_HJALP.namn}>
         <input
           id={`${id}-namn`}
           value={nameDraft}
@@ -228,7 +236,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
 
       {/* Ramavtal: § 2, referens och § 8 skrivs en gång och ärvs.
           Avvikelser lagras uttryckligen (framework_overrides). */}
-      <Falt etikett="Ramavtal" htmlFor={`${id}-ram`}>
+      <Falt etikett="Ramavtal" htmlFor={`${id}-ram`} hjalp={AVTAL_HJALP.ramavtal}>
         <select id={`${id}-ram`} value={c.framework_id ?? ''} onChange={(e) => void d.onSetFramework(e.target.value || null)} className={FALT_KOMPAKT}>
           <option value="">Inget ramavtal, egna värden</option>
           {d.frameworks.map((f) => (
@@ -266,7 +274,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
         )}
       </Falt>
 
-      <Falt etikett="Avtalstyp" htmlFor={`${id}-typ`}>
+      <Falt etikett="Avtalstyp" htmlFor={`${id}-typ`} hjalp={AVTAL_HJALP.avtalstyp}>
         <select
           id={`${id}-typ`}
           value={d.contractTypes.includes(c.label ?? '') ? (c.label as string) : ''}
@@ -282,7 +290,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
         </select>
       </Falt>
 
-      <Falt etikett="Signerat">
+      <Falt etikett="Signerat" hjalp={AVTAL_HJALP.signerat}>
         <div className="flex items-center justify-between gap-3 min-h-[44px] text-sm">
           {c.signed_at ? <span className="text-slate-100 tabular-nums">{formatDateSv(c.signed_at)}</span> : <StatusPunkt ton="gul">inte angett</StatusPunkt>}
           <button type="button" onClick={d.onEditSignedAt} className={LANK}>
@@ -291,11 +299,11 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
         </div>
       </Falt>
 
-      <Falt etikett="Säljare, den som skrivit under för BeGone" htmlFor={`${id}-saljare`}>
+      <Falt etikett="Säljare, den som skrivit under för BeGone" htmlFor={`${id}-saljare`} hjalp={AVTAL_HJALP.saljare}>
         <StaffSelect id={`${id}-saljare`} value={c.begone_employee_name ?? null} fallback={d.root.sales_person ?? null} staff={d.staff} onSave={d.onSaveSalesPerson} />
       </Falt>
 
-      <Falt etikett="Kundansvarig" htmlFor={`${id}-ansvarig`}>
+      <Falt etikett="Kundansvarig" htmlFor={`${id}-ansvarig`} hjalp={AVTAL_HJALP.kundansvarig}>
         <StaffSelect
           id={`${id}-ansvarig`}
           value={c.account_manager_name ?? null}
@@ -341,7 +349,7 @@ function Avtalsobjekt({ text, onSave }: { text: string | null; onSave: (text: st
   return (
     <div>
       <div className="flex items-center justify-between gap-3">
-        <Under>Avtalsobjekt</Under>
+        <Under hjalp={AVTAL_HJALP.avtalsobjekt}>Avtalsobjekt</Under>
         {!editing && (
           <span className="flex items-center gap-3 pt-3">
             {isLong && (
@@ -404,12 +412,16 @@ export function OmfattningGrupp({ d }: { d: GruppData }) {
             </button>
           }
         >
-          <span className="text-slate-100">Täcker hela verksamheten, även framtida enheter</span>
+          <MedTips hjalp={AVTAL_HJALP.tackerAlla} etikett="Täcker hela verksamheten">
+            <span className="text-slate-100">Täcker hela verksamheten, även framtida enheter</span>
+          </MedTips>
         </Rad>
       ) : (
         <div>
           <div className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 text-xs text-slate-500 pb-1">
-            <span>Enhet</span>
+            <MedTips hjalp={AVTAL_HJALP.enheter} etikett="Enheter i avtalet">
+              <span>Enhet</span>
+            </MedTips>
             <span>Gäller från</span>
             <span />
           </div>
@@ -551,7 +563,7 @@ export function UppfoljningGrupp({ d }: { d: GruppData }) {
   const c = d.contract
   return (
     <div>
-      <Falt etikett="Förval för avtalet">
+      <Falt etikett="Förval för avtalet" hjalp={AVTAL_HJALP.forval}>
         <div className="flex items-center justify-between gap-3 min-h-[44px] text-sm">
           {c.visits_per_year ? (
             <span className="text-slate-100">{c.visits_per_year} besök per år</span>
@@ -567,7 +579,7 @@ export function UppfoljningGrupp({ d }: { d: GruppData }) {
       </Falt>
       {/* Avtalet spawnar besöken: schema per enhet ur rytm och startmånad */}
       <ScheduleFromFollowupPanel contract={c} units={d.followup.units} staff={d.staff} onCreated={d.onChanged} />
-      <Under>Per enhet</Under>
+      <Under hjalp={AVTAL_HJALP.perEnhet}>Per enhet</Under>
       <div>
         {d.followup.units.map((u) => {
           const unit = d.customerById.get(u.unitId)
@@ -733,12 +745,18 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
         </p>
       ) : (
         <>
-          <Under>Tjänster</Under>
+          <Under hjalp={AVTAL_HJALP.tjanster}>Tjänster</Under>
           <div className="hidden sm:grid grid-cols-[minmax(0,1fr)_4rem_7rem_10rem] gap-3 text-xs text-slate-500 py-1">
             <span>Rad</span>
             <span className="text-right">Antal</span>
-            <span className="text-right">Pris</span>
-            <span>Läge</span>
+            <span className="flex justify-end">
+              <MedTips hjalp={AVTAL_HJALP.pris} etikett="Pris och andel av premien">
+                <span>Pris</span>
+              </MedTips>
+            </span>
+            <MedTips hjalp={AVTAL_HJALP.lage} etikett="Läge">
+              <span>Läge</span>
+            </MedTips>
           </div>
           {[...premiumServices, ...addonServices].map((s) => {
             const model = billingModelOf(s)
@@ -796,7 +814,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
           })}
           {services.length === 0 && <p className="text-sm text-slate-500 py-2">Inga tjänster ännu. Öppna redigeraren.</p>}
 
-          <Under>Intern kostnad</Under>
+          <Under hjalp={AVTAL_HJALP.internKostnad}>Intern kostnad</Under>
           {articles.map((a) => (
             <div key={a.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto] gap-3 items-center min-h-[44px] py-1.5 border-b border-slate-800/70 text-sm">
               <span className="text-slate-100 min-w-0">
@@ -827,7 +845,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
         reloadKey={d.contentReloadKey}
         onChanged={d.onBillingModeChanged}
       />
-      <Under>Tilläggen faktureras</Under>
+      <Under hjalp={AVTAL_HJALP.tillaggenFaktureras}>Tilläggen faktureras</Under>
       <p className="text-sm text-slate-300 pt-1">
         {c.addon_rules === 'v2'
           ? 'Med premiens perioder, en faktura per enhetens referenskod. Utan premie årsvis på avtalsdagen. Tilläggen löper med avtalet och slutar när avtalet slutar.'
@@ -924,10 +942,10 @@ export function ReferenserGrupp({ d }: { d: GruppData }) {
   return (
     <div>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-        <Falt etikett="Er referens" htmlFor={`${id}-ref`}>
+        <Falt etikett="Er referens" htmlFor={`${id}-ref`} hjalp={AVTAL_HJALP.erReferens}>
           <input id={`${id}-ref`} className={FALT_KOMPAKT} value={refInput} onChange={(e) => setRefInput(e.target.value)} placeholder="Referenskod från beställaren" />
         </Falt>
-        <Falt etikett="Diarienummer" htmlFor={`${id}-diarie`}>
+        <Falt etikett="Diarienummer" htmlFor={`${id}-diarie`} hjalp={AVTAL_HJALP.diarienummer}>
           <input id={`${id}-diarie`} className={FALT_KOMPAKT} value={diaryInput} onChange={(e) => setDiaryInput(e.target.value)} placeholder="t.ex. GNU 2026/60" />
         </Falt>
       </div>
@@ -935,7 +953,7 @@ export function ReferenserGrupp({ d }: { d: GruppData }) {
         <SparKnapp busy={saving === 'avtal'} disabled={saving != null} onClick={() => void saveContract()} />
       </div>
 
-      <Under>Enheternas referens</Under>
+      <Under hjalp={AVTAL_HJALP.enheternasReferens}>Enheternas referens</Under>
       {d.coveredLocations.length === 0 ? (
         <p className="text-sm text-slate-500 py-2">Inga enheter i § 1 ännu.</p>
       ) : (
@@ -993,13 +1011,13 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
   return (
     <div>
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-x-4">
-        <Falt etikett="Startdatum" htmlFor={`${id}-start`}>
+        <Falt etikett="Startdatum" htmlFor={`${id}-start`} hjalp={AVTAL_HJALP.startdatum}>
           <DateField id={`${id}-start`} className={FALT_KOMPAKT} value={startInput} onChange={setStartInput} />
         </Falt>
-        <Falt etikett="Slutdatum" htmlFor={`${id}-slut`}>
+        <Falt etikett="Slutdatum" htmlFor={`${id}-slut`} hjalp={AVTAL_HJALP.slutdatum}>
           <DateField id={`${id}-slut`} className={FALT_KOMPAKT} value={endInput} onChange={setEndInput} clearable />
         </Falt>
-        <Falt etikett="Uppsägningstid (mån)" htmlFor={`${id}-uppsagning`}>
+        <Falt etikett="Uppsägningstid (mån)" htmlFor={`${id}-uppsagning`} hjalp={AVTAL_HJALP.uppsagningstid}>
           <input id={`${id}-uppsagning`} className={FALT_KOMPAKT} inputMode="numeric" value={noticeInput} onChange={(e) => setNoticeInput(e.target.value)} placeholder="t.ex. 6" />
         </Falt>
       </div>
@@ -1018,7 +1036,7 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
 
       <Under>Förlängning</Under>
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4">
-        <Falt etikett="Förlängning" htmlFor={`${id}-lage`}>
+        <Falt etikett="Förlängning" htmlFor={`${id}-lage`} hjalp={AVTAL_HJALP.forlangning}>
           <select id={`${id}-lage`} className={FALT_KOMPAKT} value={modeInput} onChange={(e) => setModeInput(e.target.value as RenewalMode)}>
             <option value="rolling">Rullar vidare tills uppsägning</option>
             <option value="fixed">Fast slutdatum (påminnelse före slutet)</option>
@@ -1026,16 +1044,16 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
           </select>
         </Falt>
         {modeInput !== 'rolling' && (
-          <Falt etikett="Påminn dagar före" htmlFor={`${id}-paminn`}>
+          <Falt etikett="Påminn dagar före" htmlFor={`${id}-paminn`} hjalp={AVTAL_HJALP.paminnDagar}>
             <input id={`${id}-paminn`} className={FALT_KOMPAKT} inputMode="numeric" value={reminderInput} onChange={(e) => setReminderInput(e.target.value)} />
           </Falt>
         )}
         {modeInput === 'option' && (
           <>
-            <Falt etikett="Längst till" htmlFor={`${id}-langst`}>
+            <Falt etikett="Längst till" htmlFor={`${id}-langst`} hjalp={AVTAL_HJALP.langstTill}>
               <DateField id={`${id}-langst`} className={FALT_KOMPAKT} value={optionUntilInput} onChange={setOptionUntilInput} clearable />
             </Falt>
-            <Falt etikett="Beslut senast" htmlFor={`${id}-beslut`}>
+            <Falt etikett="Beslut senast" htmlFor={`${id}-beslut`} hjalp={AVTAL_HJALP.beslutSenast}>
               <DateField id={`${id}-beslut`} className={FALT_KOMPAKT} value={deadlineInput} onChange={setDeadlineInput} clearable />
             </Falt>
           </>
@@ -1105,7 +1123,11 @@ export function LoptidGrupp({ d }: { d: GruppData }) {
 
       {(d.onTerminate || d.onReactivate || d.onDelete) && (
         <div className="mt-4 pt-3 border-t border-red-500/30">
-          <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-red-300 pb-2">Avsluta</h4>
+          <div className="pb-2">
+            <MedTips hjalp={AVTAL_HJALP.avsluta} etikett="Avsluta">
+              <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-red-300">Avsluta</h4>
+            </MedTips>
+          </div>
           <div className="flex gap-2 flex-wrap">
             {d.onTerminate && (
               <button

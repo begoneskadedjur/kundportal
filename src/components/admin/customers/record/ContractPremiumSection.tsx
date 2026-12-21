@@ -37,6 +37,8 @@ import { PANEL_INPUT_CLASS, PAPER_GEAR_CLASS, PAPER_INPUT_CLASS, PAPER_LINK_CLAS
 import { changePercent, formatIndexPercent, formatKr as formatKrPlain, manualIndexWarnings, monthText } from '../../../../shared/contractIndexation'
 import { indexPaperText, indexStatusSignal, useContractIndexStatus } from './ContractIndexPanels'
 import { useAuth } from '../../../../contexts/AuthContext'
+import { MedTips } from './kundkort2/ui'
+import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
 
@@ -618,7 +620,9 @@ export default function ContractPremiumSection({
           {/* Första startpriset sätts här. Finns trappan ändras priset via Korrigera pris. */}
           {!hasPremiumSteps && (
             <>
-              <label htmlFor={`premium-annual-${contract.id}`}>Årspremie (kr/år)</label>
+              <MedTips hjalp={AVTAL_HJALP.arspremie} etikett="Årspremie">
+                <label htmlFor={`premium-annual-${contract.id}`}>Årspremie (kr/år)</label>
+              </MedTips>
               <input
                 id={`premium-annual-${contract.id}`}
                 className={inputClass}
@@ -630,7 +634,9 @@ export default function ContractPremiumSection({
               />
             </>
           )}
-          <label htmlFor={`premium-freq-${contract.id}`}>Frekvens</label>
+          <MedTips hjalp={AVTAL_HJALP.frekvens} etikett="Frekvens">
+            <label htmlFor={`premium-freq-${contract.id}`}>Frekvens</label>
+          </MedTips>
           <select id={`premium-freq-${contract.id}`} className={inputClass} value={freqInput} onChange={(e) => setFreqInput(e.target.value)}>
             {FREQUENCIES.map((f) => (
               <option key={f.value} value={f.value}>
@@ -638,7 +644,9 @@ export default function ContractPremiumSection({
               </option>
             ))}
           </select>
-          <label htmlFor={`premium-anchor-${contract.id}`}>Ankarmånad</label>
+          <MedTips hjalp={AVTAL_HJALP.ankarmanad} etikett="Ankarmånad">
+            <label htmlFor={`premium-anchor-${contract.id}`}>Ankarmånad</label>
+          </MedTips>
           <select id={`premium-anchor-${contract.id}`} className={inputClass} value={anchorInput} onChange={(e) => setAnchorInput(e.target.value)}>
             <option value="">Från avtalsstart</option>
             {MONTHS.map((m, i) => (
@@ -673,7 +681,9 @@ export default function ContractPremiumSection({
       {/* Premietrappa */}
       <div className="pt-2.5">
         <div className="font-sans text-[9.5px] font-bold uppercase tracking-[0.14em] mb-1" style={{ color: ink.muted }}>
-          Premietrappa
+          <MedTips hjalp={AVTAL_HJALP.premietrappa} etikett="Premietrappa">
+            <span>Premietrappa</span>
+          </MedTips>
         </div>
         {sortedEvents.length === 0 ? (
           <p className="font-sans text-[11px] italic py-1" style={{ color: ink.muted }}>

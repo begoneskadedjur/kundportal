@@ -16,6 +16,7 @@ import Button from '../../../ui/Button'
 import { Icon } from '../../../icons/Icon'
 import { Fakta, FaktaLista, SektionsRubrik, StatusPunkt } from './kundkort2/ui'
 import { SEKTION_LANK, SEKTION_LANK_ROD, SEKTION_LANK_TYST, TABELL, TABELL_HUVUD } from './kundkort2/styles'
+import { KUND_HJALP } from './kundkort2/installningarHjalp'
 
 /** Obetalda fakturor: två kolumner på mobil, fem från sm */
 const FAKTURA_KOLUMNER = 'grid-cols-[minmax(0,1fr)_auto] sm:grid-cols-[minmax(0,1.5fr)_6.5rem_minmax(0,1fr)_5.5rem_7.5rem]'
@@ -247,7 +248,7 @@ export default function PaymentBlockSection({
 
   return (
     <section aria-label="Betalningsspärr" className="min-w-0">
-      <SektionsRubrik rubrik="Betalningsspärr">
+      <SektionsRubrik rubrik="Betalningsspärr" hjalp={KUND_HJALP.betalningssparr}>
         {canEdit && !ownBlock && (
           <button type="button" onClick={() => openDialog('set')} className={SEKTION_LANK_ROD}>
             Sätt manuell spärr
@@ -266,7 +267,7 @@ export default function PaymentBlockSection({
       </SektionsRubrik>
 
       <FaktaLista>
-        <Fakta etikett="Läge" bred>
+        <Fakta etikett="Läge" bred hjalp={KUND_HJALP.sparrLage}>
           <StatusPunkt ton={status.blocked ? 'rod' : 'gron'} className="!font-normal">
             {status.blocked
               ? `${status.source === 'manual' ? 'Manuell spärr' : 'Automatisk spärr'}${status.since ? ` sedan ${sinceText(status.since)}` : ''}`

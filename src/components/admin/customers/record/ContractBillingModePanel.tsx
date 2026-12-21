@@ -29,6 +29,8 @@ import { anchorDayText, reviewDateKey } from '../../../../shared/contractReview'
 import { todayKey } from '../../../../utils/contractLifecycle'
 import type { RecordContract } from '../../../../hooks/useCustomerRecord'
 import { PANEL_INPUT_CLASS } from './paperInk'
+import { MedTips } from './kundkort2/ui'
+import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 type AnchorChoice = 'start_day' | 'first'
 type AddonChoice = 'v2' | 'legacy'
@@ -54,8 +56,14 @@ interface Props {
   onOpenPlan?: () => void
 }
 
-function H6({ children }: { children: React.ReactNode }) {
-  return <div className="text-[11px] font-semibold text-slate-300 mb-1.5">{children}</div>
+function H6({ children, hjalp }: { children: React.ReactNode; hjalp?: string }) {
+  return (
+    <div className="mb-1.5">
+      <MedTips hjalp={hjalp} etikett={typeof children === 'string' ? children : undefined}>
+        <div className="text-[11px] font-semibold text-slate-300">{children}</div>
+      </MedTips>
+    </div>
+  )
 }
 
 function Dot({ tone }: { tone: 'ok' | 'warn' | 'muted' }) {
@@ -256,7 +264,7 @@ export default function ContractBillingModePanel({ contract, archived, canApprov
     <div className="mt-4 pt-3 border-t border-slate-700 space-y-4">
       {/* Avtalsår */}
       <div>
-        <H6>Avtalsår</H6>
+        <H6 hjalp={AVTAL_HJALP.avtalsar}>Avtalsår</H6>
         {canEdit ? (
           <div className="space-y-1">
             <label className={`flex items-center gap-2 text-[12.5px] ${start ? 'text-white cursor-pointer' : 'text-slate-500'}`}>
@@ -381,7 +389,7 @@ export default function ContractBillingModePanel({ contract, archived, canApprov
 
       {/* Tilläggsregler */}
       <div>
-        <H6>Tilläggsregler</H6>
+        <H6 hjalp={AVTAL_HJALP.tillaggsregler}>Tilläggsregler</H6>
         {canEdit ? (
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-[12.5px] text-white cursor-pointer">
@@ -450,7 +458,7 @@ export default function ContractBillingModePanel({ contract, archived, canApprov
       {/* Ärendefakturering för avrop */}
       {adhoc && (
         <div>
-          <H6>Ärenden faktureras</H6>
+          <H6 hjalp={AVTAL_HJALP.arendenFaktureras}>Ärenden faktureras</H6>
           {adhoc.canEdit && !archived ? (
             <select
               value={adhoc.value}

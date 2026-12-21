@@ -12,6 +12,8 @@ import {
   adhocGroupingOf,
   type AdhocInvoiceGrouping,
 } from '../../../../services/customerBillingService'
+import { MedTips } from './kundkort2/ui'
+import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 interface Props {
   customerId: string
@@ -42,7 +44,11 @@ export default function AdhocGroupingRow({ customerId, value, canEdit, className
   return (
     // En faktarad i Inställningar (samma uttryck som Fakta i kundkortet, står i en <dl>)
     <div className={`flex items-center gap-3 py-1.5 min-w-0 text-sm ${className}`}>
-      <dt className="w-36 shrink-0 text-slate-500">Ärenden faktureras</dt>
+      <dt className="w-36 shrink-0 text-slate-500">
+        <MedTips hjalp={AVTAL_HJALP.arendenFaktureras} etikett="Ärenden faktureras">
+          <span>Ärenden faktureras</span>
+        </MedTips>
+      </dt>
       <dd className="min-w-0">
         {canEdit ? (
           <select

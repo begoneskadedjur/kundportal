@@ -70,8 +70,9 @@ import {
   type GruppData,
 } from './AvtalsGrupper'
 import AvtalsPuls from './AvtalsPuls'
-import { Sektion, StatusPunkt } from './ui'
+import { InfoTip, Sektion, StatusPunkt } from './ui'
 import { TABELL_HUVUD } from './styles'
+import { GRUPP_HJALP } from './installningarHjalp'
 
 const PULS_HINT = 'Nästa faktura, besök, ärenden, marginal och stationer'
 /** Grupplistans kolumner: grupp, läge och pilen (läget under gruppen på mobil) */
@@ -781,24 +782,38 @@ export default function AvtalsInstallningar(p: Props) {
                   highlight === g ? 'ring-2 ring-inset ring-[#20c58f]/60' : ''
                 }`}
               >
-                <button
-                  type="button"
-                  aria-expanded={isOpen}
-                  onClick={() => toggle(g)}
-                  className={`grid ${GRUPP_KOLUMNER} gap-3 w-full px-4 py-2.5 min-h-[48px] items-center text-left rounded-[inherit] transition-colors hover:bg-slate-800/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f] ${
+                {/* Raden är en knapp som täcker hela ytan (absolut, bakom innehållet);
+                    (i)-ikonen ligger ovanpå och öppnar aldrig gruppen. Ingen knapp i knapp. */}
+                <div
+                  className={`relative grid ${GRUPP_KOLUMNER} gap-3 w-full px-4 py-2.5 min-h-[48px] items-center text-left rounded-[inherit] transition-colors hover:bg-slate-800/40 ${
                     isOpen ? 'bg-slate-800/30' : ''
                   }`}
                 >
-                  <span className="flex flex-col min-w-0">
-                    <span className={`text-[13.5px] font-semibold ${isOpen ? 'text-slate-50' : 'text-slate-200'}`}>{label}</span>
-                    <span className="text-xs text-slate-500 truncate">{hint}</span>
+                  <button
+                    type="button"
+                    aria-expanded={isOpen}
+                    aria-label={label}
+                    aria-describedby={`grupp-${c.id}-${g}-hint`}
+                    onClick={() => toggle(g)}
+                    className="absolute inset-0 w-full h-full rounded-[inherit] focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f]"
+                  />
+                  <span className="relative flex flex-col min-w-0 pointer-events-none">
+                    <span className="inline-flex items-center gap-1.5 min-w-0">
+                      <span className={`text-[13.5px] font-semibold ${isOpen ? 'text-slate-50' : 'text-slate-200'}`}>{label}</span>
+                      <span className="pointer-events-auto inline-flex">
+                        <InfoTip text={GRUPP_HJALP[g]} etikett={label} />
+                      </span>
+                    </span>
+                    <span id={`grupp-${c.id}-${g}-hint`} className="text-xs text-slate-500 truncate">
+                      {hint}
+                    </span>
                     {marker && <span className="sm:hidden pt-0.5">{marker}</span>}
                   </span>
-                  <span className="hidden sm:flex min-w-0">{marker}</span>
-                  <span className="flex justify-end">
+                  <span className="relative hidden sm:flex min-w-0 pointer-events-none">{marker}</span>
+                  <span className="relative flex justify-end pointer-events-none">
                     <Icon name="allman.chevron" size={16} className={`text-slate-500 transition-transform ${isOpen ? 'rotate-90 text-[#20c58f]' : ''}`} />
                   </span>
-                </button>
+                </div>
                 {isOpen && (
                   <div className="px-4 pt-2 pb-5 border-t border-slate-800/70">
                     {g === 'avtalet' && <AvtaletGrupp d={d} />}

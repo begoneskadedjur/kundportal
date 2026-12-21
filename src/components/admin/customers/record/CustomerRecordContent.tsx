@@ -95,6 +95,7 @@ import NyttAvtalModal from './kundkort2/NyttAvtalModal'
 import KundensAvtalsfakturering from './kundkort2/KundensAvtalsfakturering'
 import { useFakturaKontroll } from './kundkort2/useFakturaKontroll'
 import { Fakta, FaktaLista, Sektion, SektionsRubrik } from './kundkort2/ui'
+import { KUND_HJALP } from './kundkort2/installningarHjalp'
 import {
   KUND,
   RECORD_TABS,
@@ -1272,15 +1273,17 @@ export default function CustomerRecordContent({ data, basePath, density, onDataC
   const customerSettings = (
     <div className="flex flex-col gap-10 min-w-0">
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-10">
-        <Sektion rubrik="Kunden" label="Kunden">
+        <Sektion rubrik="Kunden" label="Kunden" hjalp={KUND_HJALP.kunden}>
           <FaktaLista>
-            <Fakta etikett="Kundnummer">
+            <Fakta etikett="Kundnummer" hjalp={KUND_HJALP.kundnummer}>
               <span className="tabular-nums">{root.customer_number ?? 'saknas'}</span>
             </Fakta>
-            <Fakta etikett="Org.nr">
+            <Fakta etikett="Org.nr" hjalp={KUND_HJALP.orgnr}>
               <span className="tabular-nums">{root.organization_number ?? 'saknas'}</span>
             </Fakta>
-            <Fakta etikett="Er referens">{root.billing_reference ?? 'saknas'}</Fakta>
+            <Fakta etikett="Er referens" hjalp={KUND_HJALP.erReferens}>
+              {root.billing_reference ?? 'saknas'}
+            </Fakta>
           </FaktaLista>
         </Sektion>
         {onDataChanged ? (

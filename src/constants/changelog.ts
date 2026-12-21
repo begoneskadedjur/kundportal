@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.168.1',
+    date: '2026-12-21',
+    title: 'Förklaring bakom varje inställning',
+    items: [
+      { kind: 'nyhet', text: 'Varje grupp och inställning i fliken Inställningar har en liten (i). Den förklarar vad inställningen styr, vad som händer när du ändrar den och när man brukar ändra den' },
+    ],
+  },
+  {
     version: '3.168.0',
     date: '2026-12-21',
     title: 'Inställningar i kundkortets nya stil',

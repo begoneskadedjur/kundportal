@@ -2,10 +2,183 @@
 // Små delar för kundkortet i Avtalskarta 2: kort, rubrik med länk, faktarad
 // och källa per fält. Stil som teknikervyn (besokUi, utrustningUi).
 
-import type { ReactNode } from 'react'
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 
 export { StatusPunkt } from '../../../../technician/ny/besokUi'
 import { LANK, SEKTION_LANK } from './styles'
+
+// ---------------------------------------------------------------------------
+// InfoTip: liten (i) efter en etikett med en förklaring i en ruta.
+// Öppnas vid hovring, fokus och tryck (mobil). Tryck eller klick låser rutan
+// öppen tills man trycker utanför, trycker igen eller trycker Escape. Rutan
+// ritas i document.body (portal) så att tabellers och korts overflow inte
+// klipper den, och placeras under ikonen eller ovanför när det inte får plats.
+// Skärmläsare får texten via aria-describedby (dold text bredvid knappen).
+
+const TIP_BREDD = 320
+const TIP_MARGINAL = 8
+
+export function InfoTip({ text, etikett, className = '' }: { text: string; etikett?: string; className?: string }) {
+  const id = useId()
+  const textId = `${id}-text`
+  const knappRef = useRef<HTMLButtonElement>(null)
+  const rutaRef = useRef<HTMLDivElement>(null)
+  const stangTimer = useRef<number | null>(null)
+  const [oppen, setOppen] = useState(false)
+  const [last, setLast] = useState(false)
+  const [pos, setPos] = useState<{ top: number; left: number; width: number } | null>(null)
+
+  const avbrytStang = () => {
+    if (stangTimer.current != null) {
+      window.clearTimeout(stangTimer.current)
+      stangTimer.current = null
+    }
+  }
+  const stang = useCallback(() => {
+    avbrytStang()
+    setOppen(false)
+    setLast(false)
+  }, [])
+  const stangSnart = () => {
+    if (last) return
+    avbrytStang()
+    stangTimer.current = window.setTimeout(() => setOppen(false), 120)
+  }
+  useEffect(() => avbrytStang, [])
+
+  // Placering: under ikonen, ovanför om det inte får plats, alltid inom skärmen
+  const placera = useCallback(() => {
+    const knapp = knappRef.current
+    if (!knapp) return
+    const r = knapp.getBoundingClientRect()
+    const vw = window.innerWidth
+    const vh = window.innerHeight
+    const width = Math.min(TIP_BREDD, vw - TIP_MARGINAL * 2)
+    const left = Math.max(TIP_MARGINAL, Math.min(r.left + r.width / 2 - width / 2, vw - width - TIP_MARGINAL))
+    const hojd = rutaRef.current?.offsetHeight ?? 0
+    const under = r.bottom + 6
+    const top = hojd > 0 && under + hojd > vh - TIP_MARGINAL && r.top - 6 - hojd >= TIP_MARGINAL ? r.top - 6 - hojd : under
+    setPos({ top, left, width })
+  }, [])
+
+  useLayoutEffect(() => {
+    if (!oppen) return
+    placera()
+    // Andra varvet när rutans höjd är känd (för att kunna vända uppåt)
+    const raf = window.requestAnimationFrame(placera)
+    return () => window.cancelAnimationFrame(raf)
+  }, [oppen, placera])
+
+  useEffect(() => {
+    if (!oppen) return
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') stang()
+    }
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      const t = e.target as Node | null
+      if (!t) return
+      if (knappRef.current?.contains(t) || rutaRef.current?.contains(t)) return
+      stang()
+    }
+    window.addEventListener('scroll', placera, true)
+    window.addEventListener('resize', placera)
+    document.addEventListener('keydown', onKey)
+    document.addEventListener('mousedown', onDown)
+    document.addEventListener('touchstart', onDown)
+    return () => {
+      window.removeEventListener('scroll', placera, true)
+      window.removeEventListener('resize', placera)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('mousedown', onDown)
+      document.removeEventListener('touchstart', onDown)
+    }
+  }, [oppen, placera, stang])
+
+  return (
+    <>
+      <button
+        ref={knappRef}
+        type="button"
+        aria-label={etikett ? `Om ${etikett}` : 'Mer information'}
+        aria-describedby={textId}
+        aria-expanded={oppen}
+        onClick={(e) => {
+          // Får aldrig öppna gruppen eller fokusera fältet bredvid
+          e.preventDefault()
+          e.stopPropagation()
+          avbrytStang()
+          if (last) {
+            stang()
+          } else {
+            setLast(true)
+            setOppen(true)
+          }
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') e.stopPropagation()
+        }}
+        onMouseEnter={() => {
+          avbrytStang()
+          setOppen(true)
+        }}
+        onMouseLeave={stangSnart}
+        onFocus={() => {
+          avbrytStang()
+          setOppen(true)
+        }}
+        onBlur={() => {
+          if (!last) setOppen(false)
+        }}
+        className={`relative inline-flex items-center justify-center shrink-0 w-4 h-4 align-middle rounded-full text-slate-500 hover:text-slate-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] after:content-[''] after:absolute after:-inset-2.5 ${
+          oppen ? 'text-slate-300' : ''
+        } ${className}`}
+      >
+        <svg aria-hidden="true" viewBox="0 0 24 24" width={16} height={16} fill="none" stroke="currentColor" strokeWidth={1.6} strokeLinecap="round" strokeLinejoin="round">
+          <circle cx="12" cy="12" r="9" />
+          <path d="M12 11v5.5 M12 7.6v.2" />
+        </svg>
+        <span id={textId} className="sr-only">
+          {text}
+        </span>
+      </button>
+      {oppen &&
+        createPortal(
+          <div
+            ref={rutaRef}
+            role="tooltip"
+            aria-hidden="true"
+            onMouseEnter={avbrytStang}
+            onMouseLeave={stangSnart}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: pos?.top ?? -9999,
+              left: pos?.left ?? -9999,
+              width: pos?.width ?? TIP_BREDD,
+              zIndex: 2147483646,
+              visibility: pos ? 'visible' : 'hidden',
+            }}
+            className="pointer-events-auto rounded-lg border border-slate-700 bg-slate-900 px-3 py-2 text-xs leading-relaxed text-slate-200 shadow-xl normal-case tracking-normal font-normal text-left whitespace-normal"
+          >
+            {text}
+          </div>,
+          document.body
+        )}
+    </>
+  )
+}
+
+/** Etikett med (i) efter, utan att ikonen hamnar i etikettens klickyta */
+export function MedTips({ children, hjalp, etikett }: { children: ReactNode; hjalp?: string; etikett?: string }) {
+  if (!hjalp) return <>{children}</>
+  return (
+    <span className="inline-flex items-center gap-1.5 min-w-0">
+      {children}
+      <InfoTip text={hjalp} etikett={etikett} />
+    </span>
+  )
+}
 
 export function Paragraf({
   nr,
@@ -59,13 +232,15 @@ export function FaktaRad({ etikett, varde, not, onClick, stark }: { etikett: Rea
 }
 
 /** Etikett, källa till höger och fältet under (inställningarna i kundkortet). */
-export function Falt({ etikett, kalla, children, htmlFor }: { etikett: string; kalla?: ReactNode; children: ReactNode; htmlFor?: string }) {
+export function Falt({ etikett, kalla, children, htmlFor, hjalp }: { etikett: string; kalla?: ReactNode; children: ReactNode; htmlFor?: string; hjalp?: string }) {
   return (
     <div className="flex flex-col gap-1 py-2">
       <div className="flex items-baseline justify-between gap-3">
-        <label htmlFor={htmlFor} className="text-sm text-slate-300">
-          {etikett}
-        </label>
+        <MedTips hjalp={hjalp} etikett={etikett}>
+          <label htmlFor={htmlFor} className="text-sm text-slate-300">
+            {etikett}
+          </label>
+        </MedTips>
         {kalla && <span className="text-xs text-slate-500">{kalla}</span>}
       </div>
       {children}
@@ -83,13 +258,15 @@ export function TomText({ children }: { children: ReactNode }) {
 // korta fakta och tabeller med kolumnrubriker. Inga kort.
 
 /** Rubrikraden: versal rubrik, valfritt paragrafnummer och innehåll till höger */
-export function SektionsRubrik({ nr, rubrik, children }: { nr?: number; rubrik: ReactNode; children?: ReactNode }) {
+export function SektionsRubrik({ nr, rubrik, children, hjalp }: { nr?: number; rubrik: ReactNode; children?: ReactNode; hjalp?: string }) {
   return (
     <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b-[1.5px] border-slate-700 pb-1.5 mb-3.5">
-      <h3 className="text-[11px] font-bold uppercase tracking-[.15em] text-slate-400">
-        {nr != null && <span className="text-slate-600 mr-1">§ {nr}</span>}
-        {rubrik}
-      </h3>
+      <MedTips hjalp={hjalp} etikett={typeof rubrik === 'string' ? rubrik : undefined}>
+        <h3 className="text-[11px] font-bold uppercase tracking-[.15em] text-slate-400">
+          {nr != null && <span className="text-slate-600 mr-1">§ {nr}</span>}
+          {rubrik}
+        </h3>
+      </MedTips>
       {children && <div className="ml-auto flex flex-wrap items-baseline justify-end gap-x-3 gap-y-1 min-w-0">{children}</div>}
     </div>
   )
@@ -105,9 +282,12 @@ export function Sektion({
   label,
   className,
   children,
+  hjalp,
 }: {
   nr?: number
   rubrik: ReactNode
+  /** Förklaring i en (i) efter rubriken */
+  hjalp?: string
   /** Sammanfattning eller källa till höger i rubriken (liten text) */
   hoger?: ReactNode
   lank?: string
@@ -118,7 +298,7 @@ export function Sektion({
 }) {
   return (
     <section aria-label={label} className={`min-w-0 ${className ?? ''}`}>
-      <SektionsRubrik nr={nr} rubrik={rubrik}>
+      <SektionsRubrik nr={nr} rubrik={rubrik} hjalp={hjalp}>
         {hoger != null && hoger !== false && <span className="text-xs text-slate-500">{hoger}</span>}
         {lank && onLank && (
           <button type="button" onClick={onLank} className={SEKTION_LANK}>
@@ -194,10 +374,18 @@ export function FaktaLista({ children }: { children: ReactNode }) {
   return <dl className="text-sm">{children}</dl>
 }
 
-export function Fakta({ etikett, children, not, bred }: { etikett: ReactNode; children?: ReactNode; not?: ReactNode; bred?: boolean }) {
+export function Fakta({ etikett, children, not, bred, hjalp }: { etikett: ReactNode; children?: ReactNode; not?: ReactNode; bred?: boolean; hjalp?: string }) {
   return (
     <div className="flex gap-3 py-1.5 min-w-0">
-      <dt className={`${bred ? 'w-36' : 'w-28 sm:w-32'} text-slate-500 shrink-0`}>{etikett}</dt>
+      <dt className={`${bred ? 'w-36' : 'w-28 sm:w-32'} text-slate-500 shrink-0`}>
+        {hjalp ? (
+          <MedTips hjalp={hjalp} etikett={typeof etikett === 'string' ? etikett : undefined}>
+            <span>{etikett}</span>
+          </MedTips>
+        ) : (
+          etikett
+        )}
+      </dt>
       <dd className="min-w-0 text-slate-100 break-words">
         {children}
         {not ? <span className="text-xs text-slate-500"> · {not}</span> : null}
@@ -219,17 +407,19 @@ export function RadPil() {
  * Kompakt fältrad för inställningarna: etikett och källa till vänster, fältet
  * till höger. På smal skärm står etiketten över fältet.
  */
-export function FaltRad({ etikett, kalla, children, htmlFor }: { etikett: ReactNode; kalla?: ReactNode; children: ReactNode; htmlFor?: string }) {
+export function FaltRad({ etikett, kalla, children, htmlFor, hjalp }: { etikett: ReactNode; kalla?: ReactNode; children: ReactNode; htmlFor?: string; hjalp?: string }) {
   return (
     <div className="grid grid-cols-1 sm:grid-cols-[11rem_minmax(0,1fr)] gap-x-4 gap-y-1 py-2 border-b border-slate-800/70 last:border-b-0 min-w-0">
       <div className="min-w-0 sm:pt-2">
-        {htmlFor ? (
-          <label htmlFor={htmlFor} className="block text-sm text-slate-400">
-            {etikett}
-          </label>
-        ) : (
-          <span className="block text-sm text-slate-400">{etikett}</span>
-        )}
+        <MedTips hjalp={hjalp} etikett={typeof etikett === 'string' ? etikett : undefined}>
+          {htmlFor ? (
+            <label htmlFor={htmlFor} className="block text-sm text-slate-400">
+              {etikett}
+            </label>
+          ) : (
+            <span className="block text-sm text-slate-400">{etikett}</span>
+          )}
+        </MedTips>
         {kalla && <span className="block text-[11px] text-slate-500">{kalla}</span>}
       </div>
       <div className="min-w-0">{children}</div>

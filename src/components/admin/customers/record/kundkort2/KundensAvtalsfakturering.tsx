@@ -19,7 +19,8 @@ import { toastWithDraftSync } from '../draftSyncFeedback'
 import { IndexAllModal } from '../contractSettingsModals'
 import { isoDate, kr } from './agreement'
 import { SEKTION_LANK } from './styles'
-import { Fakta, FaktaLista, Sektion } from './ui'
+import { Fakta, FaktaLista, InfoTip, Sektion } from './ui'
+import { KUND_HJALP } from './installningarHjalp'
 
 interface Props {
   root: RecordCustomer
@@ -95,6 +96,7 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
     <div>
       <Sektion
         rubrik="Avtalens fakturering"
+        hjalp={KUND_HJALP.avtalensFakturering}
         hoger={
           <span className="inline-flex flex-wrap items-baseline justify-end gap-x-3">
             <button type="button" onClick={onOpenPlan} disabled={busy} className={SEKTION_LANK}>
@@ -110,11 +112,19 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
         }
       >
         <FaktaLista>
-          <Fakta etikett="Avtal" bred>
+          <Fakta etikett="Avtal" bred hjalp={KUND_HJALP.avtal}>
             <span className="tabular-nums">{`${papers.length} avtal, ${kr(annualSum)}/år`}</span>
           </Fakta>
           {papers.length > 1 && (
-            <Fakta etikett={<span id="avtalens-fakturor">Årspremierna faktureras</span>} bred>
+            <Fakta
+              etikett={
+                <span className="inline-flex items-center gap-1.5">
+                  <span id="avtalens-fakturor">Årspremierna faktureras</span>
+                  <InfoTip text={KUND_HJALP.arspremierna} etikett="Årspremierna faktureras" />
+                </span>
+              }
+              bred
+            >
               <span role="radiogroup" aria-labelledby="avtalens-fakturor" className="flex flex-col sm:flex-row sm:flex-wrap gap-x-5">
                 {(['per_contract', 'consolidated'] as const).map((m) => (
                   <label key={m} className="inline-flex items-center gap-2 min-h-[36px] text-sm text-slate-200 cursor-pointer">

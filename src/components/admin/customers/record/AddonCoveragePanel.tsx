@@ -21,6 +21,8 @@ import { supabase } from '../../../../lib/supabase'
 import { AddonCoverageService, type AddonStationKind } from '../../../../services/addonCoverageService'
 import { AddonStationBillingService } from '../../../../services/addonStationBillingService'
 import { addonPaidThroughLabel, type AddonPaidThrough } from '../../../../types/addonStations'
+import { MedTips } from './kundkort2/ui'
+import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 interface StationRow {
   id: string
@@ -181,7 +183,11 @@ export default function AddonCoveragePanel({ contractId, unitIds, unitNameOf, ca
 
   return (
     <div className="mt-4 pt-3 border-t border-slate-700">
-      <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500 mb-2.5">Tilläggsstationer, betald till och med</div>
+      <div className="mb-2.5">
+        <MedTips hjalp={AVTAL_HJALP.betaldTill} etikett="Tilläggsstationer, betald till och med">
+          <div className="text-[10.5px] font-semibold uppercase tracking-[0.12em] text-slate-500">Tilläggsstationer, betald till och med</div>
+        </MedTips>
+      </div>
       {error && <div className="text-[12px] text-amber-300 mb-2">{error}</div>}
       <div className="space-y-3">
         {Array.from(byUnit.entries()).map(([unitId, list]) => {

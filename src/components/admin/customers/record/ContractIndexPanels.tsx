@@ -40,6 +40,8 @@ import { todayKey } from '../../../../utils/contractLifecycle'
 import type { CustomerRecordData, RecordContract } from '../../../../hooks/useCustomerRecord'
 import { PANEL_INPUT_CLASS } from './paperInk'
 import { toastWithDraftSync } from './draftSyncFeedback'
+import { InfoTip, MedTips } from './kundkort2/ui'
+import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
 
@@ -48,8 +50,14 @@ const PRIMARY_BTN =
 const SECONDARY_BTN =
   'inline-flex items-center gap-1.5 text-[12px] px-3 py-1.5 rounded-md border border-slate-600 text-slate-200 hover:border-[#20c58f] disabled:opacity-50'
 
-function H6({ children }: { children: React.ReactNode }) {
-  return <div className="text-[11px] font-semibold text-slate-300 mb-1.5">{children}</div>
+function H6({ children, hjalp }: { children: React.ReactNode; hjalp?: string }) {
+  return (
+    <div className="mb-1.5">
+      <MedTips hjalp={hjalp} etikett={typeof children === 'string' ? children : undefined}>
+        <div className="text-[11px] font-semibold text-slate-300">{children}</div>
+      </MedTips>
+    </div>
+  )
 }
 
 function Label({ htmlFor, children }: { htmlFor?: string; children: React.ReactNode }) {
@@ -200,7 +208,7 @@ export function ContractPriceCorrection({
 
   return (
     <div>
-      <H6>Korrigera pris</H6>
+      <H6 hjalp={AVTAL_HJALP.korrigeraPris}>Korrigera pris</H6>
       <div className="text-[12px] text-slate-400">
         Årspremie idag{' '}
         <b className="text-white tabular-nums">{annualInForce ? `${formatKr(annualInForce)}/år` : 'ej satt'}</b>
@@ -436,7 +444,7 @@ export function ContractIndexSettingsPanel({
 
   return (
     <div>
-      <H6>Prisjustering</H6>
+      <H6 hjalp={AVTAL_HJALP.prisjustering}>Prisjustering</H6>
       {canEdit ? (
         <fieldset className="space-y-1">
           <legend className="sr-only">Prisjustering</legend>
@@ -461,7 +469,9 @@ export function ContractIndexSettingsPanel({
 
       {aki && (
         <div className="mt-2 ml-6 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-[12px] text-slate-400">
-          <label htmlFor={`index-series-${contract.id}`}>Serie</label>
+          <MedTips hjalp={AVTAL_HJALP.serie} etikett="Serie">
+            <label htmlFor={`index-series-${contract.id}`}>Serie</label>
+          </MedTips>
           {canEdit ? (
             <select
               id={`index-series-${contract.id}`}
@@ -480,7 +490,9 @@ export function ContractIndexSettingsPanel({
             <span className="text-white">{seriesChoiceLabel(status.seriesLabel)}</span>
           )}
 
-          <label htmlFor={`index-month-${contract.id}`}>Jämförelsemånad</label>
+          <MedTips hjalp={AVTAL_HJALP.jamforelsemanad} etikett="Jämförelsemånad">
+            <label htmlFor={`index-month-${contract.id}`}>Jämförelsemånad</label>
+          </MedTips>
           <div>
             <select id={`index-month-${contract.id}`} className={PANEL_INPUT_CLASS} value="latest" disabled={!canEdit} onChange={() => undefined}>
               <option value="latest">Senast publicerade när fakturan skapas</option>
@@ -492,7 +504,11 @@ export function ContractIndexSettingsPanel({
             )}
           </div>
 
-          <span className="col-span-2 -mb-1">Gränser</span>
+          <span className="col-span-2 -mb-1">
+            <MedTips hjalp={AVTAL_HJALP.granser} etikett="Gränser">
+              <span>Gränser</span>
+            </MedTips>
+          </span>
           <div className="col-span-2">
             <div className="flex items-center gap-3 whitespace-nowrap">
               <span className="inline-flex items-center gap-1">
@@ -532,6 +548,7 @@ export function ContractIndexSettingsPanel({
 
       {showNotify && (
         <div className="mt-3 pt-3 border-t border-slate-700 space-y-2.5">
+          <div className="flex items-start gap-1.5">
           <label className={`grid grid-cols-[18px_1fr] gap-x-2 items-start ${canEdit ? 'cursor-pointer' : ''}`}>
             <input
               type="checkbox"
@@ -545,6 +562,10 @@ export function ContractIndexSettingsPanel({
               <span className="block mt-0.5 text-[11.5px] text-slate-400">Av som förval. Slås den på går mejlet 60 dagar före avtalsdagen.</span>
             </span>
           </label>
+          <span className="pt-[1px]">
+            <InfoTip text={AVTAL_HJALP.mejlaKunden} etikett="Mejla kunden före prisjusteringen" />
+          </span>
+          </div>
           <div className="flex items-center gap-2 text-[12px] text-slate-300">
             <span className="text-[#20c58f]">
               <Icon name="allman.bock" size={16} />
