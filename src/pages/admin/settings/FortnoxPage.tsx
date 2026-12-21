@@ -141,9 +141,11 @@ export default function FortnoxPage() {
                 <RefreshCw className="w-4 h-4" />
               </button>
             )}
-            {!connected && !statusLoading && (
+            {!statusLoading && (
               <Button
-                variant="primary"
+                variant={connected ? 'secondary' : 'primary'}
+                size={connected ? 'sm' : undefined}
+                title={connected ? 'Godkänn kopplingen på nytt, t.ex. när portalen behöver fler behörigheter' : undefined}
                 onClick={async () => {
                   // Endpointen kräver admin-JWT (härdad OAuth-start, etapp 6) —
                   // hämta authorize-URL:en med apiFetch och navigera sedan
@@ -160,7 +162,7 @@ export default function FortnoxPage() {
                   }
                 }}
               >
-                Anslut till Fortnox
+                {connected ? 'Anslut igen' : 'Anslut till Fortnox'}
               </Button>
             )}
             {connected && (

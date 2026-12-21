@@ -50,6 +50,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     title: 'Fortnox-kopplingen läser enheter',
     items: [
       { kind: 'andring', text: 'Fortnox-kopplingen ber om behörighet till inställningar, så portalen kan kontrollera att enheten för timmar finns. Anslut Fortnox på nytt för att godkänna den' },
+      { kind: 'nyhet', text: 'Inställningar Fortnox har knappen Anslut igen när kopplingen redan finns, för att godkänna nya behörigheter' },
     ],
   },
   {
