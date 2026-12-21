@@ -78,8 +78,20 @@ export default function ManageRegionsModal({
   const loadExistingData = async () => {
     setInitializing(true)
     try {
-      // Load enhet-rows
-      const enhetRows = organization.customers.filter(c => c.site_type === 'enhet')
+      // Bara enheter med is_regional=true är regioner. Vanliga enheter i samma
+      // organisation (t.ex. en skola hos en regionskund) ska varken visas som
+      // regioner eller få sina stationer omfördelade.
+      const enhetCandidates = organization.customers.filter(c => c.site_type === 'enhet')
+      let regionalIds = new Set<string>()
+      if (enhetCandidates.length > 0) {
+        const { data: flagRows, error: flagErr } = await supabase
+          .from('customers')
+          .select('id, is_regional')
+          .in('id', enhetCandidates.map(c => c.id))
+        if (flagErr) throw flagErr
+        regionalIds = new Set((flagRows ?? []).filter(r => r.is_regional === true).map(r => r.id))
+      }
+      const enhetRows = enhetCandidates.filter(c => regionalIds.has(c.id))
 
       // Load polygons for these enheter
       let polygonMap: Record<string, Array<{ lat: number; lng: number }>> = {}
@@ -122,8 +134,9 @@ export default function ManageRegionsModal({
       const nextIdx = REGION_COLORS.findIndex(c => !usedColors.has(c))
       setNewColorIndex(nextIdx >= 0 ? nextIdx : 0)
 
-      // Load all stations for this organization via customer_id IN (alla enheter + huvudkontor)
-      const allCustomerIds = organization.customers.map(c => c.id)
+      // Ladda stationerna som regionindelningen styr: huvudkontoret + regionerna.
+      // Stationer på vanliga enheter ligger kvar på sin enhet.
+      const allCustomerIds = [hoofdkontorId, ...enhetRows.map(e => e.id)]
       if (allCustomerIds.length > 0) {
         const { data: stationData } = await supabase
           .from('equipment_placements')
@@ -383,14 +396,16 @@ export default function ManageRegionsModal({
       // 5. Synka multisite_user_roles.site_ids — byt ut IDs för raderade/återskapade regioner
       const { data: roleRows } = await supabase
         .from('multisite_user_roles')
-        .select('id, site_ids')
+        .select('id, site_ids, role_type')
         .eq('organization_id', orgId)
 
+      // Ta bara bort raderade regioner. Övriga id:n (vanliga enheter) behålls.
+      // Nya regioner läggs inte till hos platsansvariga: de är knutna till sina
+      // utvalda regioner eller enheter och ska inte få nya automatiskt.
+      const deletedIds = new Set(toDelete.map(r => r.dbId!))
       for (const row of roleRows ?? []) {
-        const keptIds = ((row.site_ids ?? []) as string[]).filter(id =>
-          toKeep.some(r => r.dbId === id)
-        )
-        const newIds = Object.values(newDbIds)
+        const keptIds = ((row.site_ids ?? []) as string[]).filter(id => !deletedIds.has(id))
+        const newIds = row.role_type === 'platsansvarig' ? [] : Object.values(newDbIds)
         const updated = [...new Set([...keptIds, ...newIds])]
         const sortedOld = [...(row.site_ids ?? [])].sort().join()
         const sortedNew = [...updated].sort().join()

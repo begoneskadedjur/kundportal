@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.161.1',
+    date: '2026-12-21',
+    title: 'Hantera regioner rör inte vanliga enheter',
+    items: [
+      { kind: 'buggfix', text: 'Hantera regioner visar bara regionerna. Vanliga enheter hos en regionskund, som en förvaltning eller skola, behåller sina stationer när regionerna sparas' },
+      { kind: 'buggfix', text: 'Kundanvändare tappar inte längre åtkomsten till sina enheter när regionerna sparas, och en platsansvarig får inte nya regioner automatiskt' },
+    ],
+  },
+  {
     version: '3.161.0',
     date: '2026-12-17',
     title: 'Tillägg att besluta går inte att missa',
