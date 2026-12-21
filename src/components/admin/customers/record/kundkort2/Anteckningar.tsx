@@ -1,12 +1,13 @@
 // src/components/admin/customers/record/kundkort2/Anteckningar.tsx
-// Fliken "Anteckningar" i kundkortet (3.148.0, egen flik sedan 2026-12-09):
-// interna anteckningar för admin och koordinator, filtrerade på urvalet i
-// trädet. Ny anteckning överst, sedan Viktigt, Uppföljning (på datum,
-// förfallna markerade) och Övrigt, klara bakom "Visa klara". Datum skrivs
-// ÅÅÅÅ-MM-DD med react-datepicker (svensk locale, måndag först), aldrig
-// webbläsarens date-fält. AnteckningarKort är den kompakta rutan i Översikt.
+// Anteckningar i kundkortet (3.148.0, avsnitt sedan kundkort 3): interna
+// anteckningar för admin och koordinator, filtrerade på urvalet i Du tittar
+// på. Ny anteckning överst, sedan Viktigt, Uppföljning (på datum, förfallna
+// markerade) och Övrigt med kundkortets sektionsrubriker, klara bakom "Visa
+// klara". Datum skrivs ÅÅÅÅ-MM-DD med react-datepicker (svensk locale, måndag
+// först), aldrig webbläsarens date-fält. AnteckningarKort är den kompakta
+// rutan i Översikt.
 
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import DatePicker, { registerLocale } from 'react-datepicker'
 import { sv } from 'date-fns/locale'
 import '../../../../../styles/DatePickerDarkTheme.css'
@@ -23,7 +24,7 @@ import {
 import { IKONKNAPP } from '../../../../technician/ny/utrustning/utrustningUi'
 import { isoDate } from './agreement'
 import { dateFromKey, groupNotes, isOverdue, keyFromDate, plusDate } from './notes'
-import { KNAPP_PRIMAR, KNAPP_TYST, KORT, LANK, SEKTION_LANK } from './styles'
+import { KNAPP_PRIMAR, KNAPP_TYST, KORT, SEKTION_LANK } from './styles'
 import { SektionsRubrik, StatusPunkt } from './ui'
 
 registerLocale('sv', sv)
@@ -313,22 +314,35 @@ export default function Anteckningar({ notes, target, targetLabel, scopeText, wh
       />
     )
 
-  const grupp = (kind: CustomerNoteKind, list: CustomerNote[]) =>
-    list.length > 0 && (
-      <section aria-label={NOTE_KIND_TEXT[kind]} className={KORT}>
-        <h3 className="flex items-center gap-2 px-5 pt-4 pb-1 text-[15px] font-semibold text-slate-100">
-          <span aria-hidden="true" className={`w-2.5 h-2.5 rounded-full ${PUNKT[kind]}`} />
-          {NOTE_KIND_TEXT[kind]}
-          <span className="font-normal text-slate-400 tabular-nums">({list.length})</span>
-        </h3>
-        <div className="px-5 pb-2">{list.map(renderNote)}</div>
+  // Kundkortets sektionsstil: versal rubrik med antal och linje under, inga kort
+  const rubrik = (kind: CustomerNoteKind, antal: number) => (
+    <span className="inline-flex items-center gap-2">
+      <span aria-hidden="true" className={`w-2 h-2 rounded-full ${PUNKT[kind]}`} />
+      {NOTE_KIND_TEXT[kind]} <span className="tabular-nums">({antal})</span>
+    </span>
+  )
+  const klaraLank =
+    g.klara.length > 0 ? (
+      <button type="button" onClick={() => setShowDone((v) => !v)} className={SEKTION_LANK} aria-expanded={showDone}>
+        {showDone ? 'Dölj klara' : `Visa klara (${g.klara.length})`}
+      </button>
+    ) : null
+
+  const grupp = (kind: CustomerNoteKind, list: CustomerNote[], opts?: { not?: string; hoger?: ReactNode; alltid?: boolean; tomText?: string }) =>
+    (list.length > 0 || opts?.alltid) && (
+      <section aria-label={NOTE_KIND_TEXT[kind]} className="min-w-0">
+        <SektionsRubrik rubrik={rubrik(kind, list.length)}>{opts?.hoger}</SektionsRubrik>
+        {opts?.not && <p className="-mt-2 mb-2 text-xs text-slate-500">{opts.not}</p>}
+        {list.length > 0 ? <div>{list.map(renderNote)}</div> : <p className="text-sm text-slate-500 py-2">{opts?.tomText}</p>}
       </section>
     )
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-8">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-slate-500">{scopeText}</p>
+        <p className="text-sm text-slate-500">
+          {scopeText} Interna anteckningar för kontoret, kunden ser dem aldrig.
+        </p>
         {target && !adding && (
           <button
             type="button"
@@ -369,18 +383,13 @@ export default function Anteckningar({ notes, target, targetLabel, scopeText, wh
       )}
 
       {grupp('viktigt', g.viktigt)}
-      {grupp('uppfoljning', g.uppfoljning)}
-      {grupp('ovrigt', g.ovrigt)}
+      {grupp('uppfoljning', g.uppfoljning, { not: 'En uppföljning som passerat sitt datum syns också under Att göra.' })}
+      {(openCount > 0 || g.klara.length > 0) && grupp('ovrigt', g.ovrigt, { hoger: klaraLank, alltid: true, tomText: 'Inga övriga anteckningar.' })}
 
-      {g.klara.length > 0 && (
-        <button type="button" onClick={() => setShowDone((v) => !v)} className={`${LANK} self-start`} aria-expanded={showDone}>
-          {showDone ? 'Dölj klara' : `Visa klara (${g.klara.length})`}
-        </button>
-      )}
       {showDone && g.klara.length > 0 && (
-        <section aria-label="Klara" className={KORT}>
-          <h3 className="px-5 pt-4 pb-1 text-[15px] font-semibold text-slate-300">Klara</h3>
-          <div className="px-5 pb-2">{g.klara.map(renderNote)}</div>
+        <section aria-label="Klara" className="min-w-0">
+          <SektionsRubrik rubrik={<span className="tabular-nums">Klara ({g.klara.length})</span>} />
+          <div>{g.klara.map(renderNote)}</div>
         </section>
       )}
     </div>

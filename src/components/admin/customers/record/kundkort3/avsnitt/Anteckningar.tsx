@@ -1,6 +1,8 @@
 // src/components/admin/customers/record/kundkort3/avsnitt/Anteckningar.tsx
-// Avsnittet Anteckningar (etapp 4: fliken Anteckningar flyttad hit). Bara
-// admin och koordinator. Följer urvalet i Du tittar på. Byggs om i etapp 12.
+// Avsnittet Anteckningar (etapp 12). Bara admin och koordinator. Följer
+// urvalet i Du tittar på: en ny anteckning hamnar på det som är valt, och
+// listan visar anteckningarna i urvalet. Funktionen är densamma som förut
+// (kundkort2/Anteckningar), med kundkortets sektionsrubriker.
 
 import AnteckningarLista from '../../kundkort2/Anteckningar'
 import { noteTarget } from '../../kundkort2/notes'

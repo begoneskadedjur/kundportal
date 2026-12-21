@@ -1,6 +1,8 @@
 // src/components/admin/customers/record/kundkort3/avsnitt/Inloggning.tsx
-// Avsnittet Kundens inloggning (etapp 4: fliken Åtkomst flyttad hit).
-// Kundens konton, roller och kontohistorik. Byggs om i etapp 12.
+// Avsnittet Kundens inloggning (etapp 12). Vilka hos kunden som kan logga in
+// i kundportalen, vad de ser och om de använder den: personer, roller,
+// täckning per enhet och kontohistorik (AccessAccountsSection). Följer
+// urvalet i Du tittar på, så en vald enhet visar inloggningarna för enheten.
 
 import AccessAccountsSection from '../../AccessAccountsSection'
 import { useKundkort } from '../KundkortContext'
@@ -13,7 +15,14 @@ export default function Inloggning() {
     <>
       <Urvalstext />
       <Mangder mangder={AVSNITTETS_MANGDER.inloggning}>
-        {() => <AccessAccountsSection access={k.filtered.accessF} customerById={k.customerById} units={k.filtered.unitsF} />}
+        {() => (
+          <AccessAccountsSection
+            access={k.filtered.accessF}
+            customerById={k.customerById}
+            units={k.filtered.unitsF}
+            onVisaEnheter={() => k.openSection('enheter')}
+          />
+        )}
       </Mangder>
     </>
   )

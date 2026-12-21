@@ -25,6 +25,8 @@ import type { HistoryTab } from '../ContractHistoryModal'
 import type { ContractFollowup } from '../contractFollowup'
 import type { CompletenessResult, SettingsGroup } from '../contractCompleteness'
 import { LANK } from './styles'
+import { Icon } from '../../../../icons/Icon'
+import { visaAttGora } from '../kundkort3/useAttGora'
 
 const LANK_TEXT = 'text-[#20c58f] hover:text-[#5eead4] underline decoration-dotted'
 
@@ -386,16 +388,12 @@ export default function AvtalsPuls(p: AvtalsPulsProps) {
       />
       {(completeness.missing.length > 0 || completeness.warnings.length > 0) && (
         <Ruta title={`Att åtgärda · ${completeness.missing.length + completeness.warnings.length}`}>
-          <ul className="mt-1 text-sm">
-            {[...completeness.missing, ...completeness.warnings].map((item) => (
-              <li key={item.key} className="flex items-center gap-2">
-                <span aria-hidden className={`w-2 h-2 rounded-full shrink-0 ${item.vital ? 'bg-amber-400' : 'bg-slate-500'}`} />
-                <button type="button" onClick={() => p.onOpenGroup(item.group)} className={`${LANK} text-left text-slate-200`}>
-                  {item.label} <span className="text-slate-500 font-normal ml-1">({item.paragraph})</span>
-                </button>
-              </li>
-            ))}
-          </ul>
+          {/* Kundkort 3, etapp 5: punkterna står i Att göra på Översikt, inte som egen lista här */}
+          <p className="mt-1 text-sm text-slate-400">Det som saknas i avtalet står i Att göra på Översikt, ihop med kundens övriga uppgifter.</p>
+          <button type="button" onClick={visaAttGora} className={`${LANK} gap-1`}>
+            Visa i Att göra
+            <Icon name="allman.chevron" size={16} />
+          </button>
         </Ruta>
       )}
       {p.planEntries.length > 0 && (

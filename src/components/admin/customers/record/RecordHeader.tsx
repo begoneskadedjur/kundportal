@@ -1,6 +1,6 @@
 // src/components/admin/customers/record/RecordHeader.tsx
 // Sidhuvud för kundsidan — inga kort, bara textrader:
-//   Namn                                   [Redigera i listan ↗]
+//   Namn                                   [Redigera kund]
 //   #3558 ✓ Fortnox · Org.nr … · Multisite · 5 enheter · Säljare: …
 //   83 628 kr/år över 2 avtal · Nästa: avtalet löper ut 28 feb 2029
 
@@ -15,6 +15,7 @@ import {
 import type { RecordTimelineEvent } from './ContractTimelineList'
 import { regionalKindLabel } from '../../../../shared/siteHierarchy'
 import { datum, raknaEnheterAvAntal } from '../../../../shared/kundkortTal'
+import { Icon } from '../../../icons/Icon'
 
 interface Props {
   /** Raden som visas (org eller enhet) */
@@ -33,6 +34,12 @@ interface Props {
   nextEvent: RecordTimelineEvent | null
   /** T.ex. "/admin/befintliga-kunder" */
   basePath: string
+  /**
+   * Kundkortet: Redigera kund öppnar avsnittet Kunduppgifter, där samma
+   * redigeringsruta som i kundlistan öppnas. Utan den (peek i kundlistan)
+   * öppnas rutan i kundlistan som förut.
+   */
+  onRedigera?: () => void
 }
 
 function FortnoxStatus({ customer, root }: { customer: RecordCustomer; root: RecordCustomer }) {
@@ -83,6 +90,7 @@ export default function RecordHeader({
   contractDistribution,
   nextEvent,
   basePath,
+  onRedigera,
 }: Props) {
   const navigate = useNavigate()
   const isUnit = !!customer.parent_customer_id
@@ -140,13 +148,25 @@ export default function RecordHeader({
             </span>
           )}
         </h1>
-        <button
-          onClick={() => navigate(`${basePath}?edit=${(root ?? customer).id}`)}
-          className="flex items-center gap-1.5 shrink-0 mt-1 text-xs text-slate-400 hover:text-[#20c58f] transition-colors"
-        >
-          Redigera kund
-          <ExternalLink className="w-3 h-3" />
-        </button>
+        {onRedigera ? (
+          <button
+            type="button"
+            onClick={onRedigera}
+            className="flex items-center gap-1.5 shrink-0 mt-1 text-xs text-slate-400 hover:text-[#20c58f] transition-colors"
+          >
+            <Icon name="rapport.penna" size={16} />
+            Redigera kund
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={() => navigate(`${basePath}?edit=${(root ?? customer).id}`)}
+            className="flex items-center gap-1.5 shrink-0 mt-1 text-xs text-slate-400 hover:text-[#20c58f] transition-colors"
+          >
+            Redigera kund
+            <ExternalLink className="w-3 h-3" />
+          </button>
+        )}
       </div>
 
       {/* Metarad */}

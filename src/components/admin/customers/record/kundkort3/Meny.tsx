@@ -1,14 +1,15 @@
 // src/components/admin/customers/record/kundkort3/Meny.tsx
 // Kundkortets meny efter ansvar (kundkort 3, etapp 4, skissen): Översikt;
 // Avtalet; Löpande arbete; Kunden. Till vänster på skrivbord, bakom knappen
-// "Avsnitt: <namn>" på mobil. Antal visas där flikarna visade dem förut
-// (ärenden, öppna anteckningar); siffror per avsnitt för Att göra kommer i
-// etapp 5.
+// "Avsnitt: <namn>" på mobil. Har avsnittet punkter i Att göra (etapp 5,
+// useAttGora) visas antalet med gul punkt; annars antal som flikarna visade
+// dem förut (ärenden, öppna anteckningar).
 
 import { useState } from 'react'
 import { Icon } from '../../../../icons/Icon'
 import { openNoteCount } from '../kundkort2/notes'
 import { useKundkort } from './KundkortContext'
+import { useAttGora } from './useAttGora'
 import { AVSNITT, MENY, enheternasRubrik, type AvsnittId, type AvsnittInfo } from './avsnitt'
 
 /** Avsnittets rubrik i menyn och överst i avsnittet (Enheter efter kundtyp) */
@@ -28,6 +29,7 @@ export default function Meny() {
   const k = useKundkort()
   const rubrik = useAvsnittsRubrik()
   const [mobilOppen, setMobilOppen] = useState(false)
+  const attGora = useAttGora()
 
   const antalFor = (id: AvsnittId): number | null => {
     if (id === 'arenden' && k.data.lage.arenden === 'klar') return k.filtered.casesF.length
@@ -47,7 +49,8 @@ export default function Meny() {
             {g.grupp && <p className="text-[11px] uppercase tracking-wider text-slate-500 px-2.5 pt-3 pb-1">{g.grupp}</p>}
             {rader.map((a) => {
               const aktiv = k.avsnitt === a.id
-              const n = antalFor(a.id)
+              const att = attGora.perAvsnitt[a.id] ?? 0
+              const n = att > 0 ? null : antalFor(a.id)
               return (
                 <button
                   key={a.id}
@@ -65,6 +68,12 @@ export default function Meny() {
                     <Icon name={a.ikon} size={16} />
                   </span>
                   <span className="flex-1 min-w-0 truncate">{rubrik(a.id)}</span>
+                  {att > 0 && (
+                    <span className="inline-flex items-center gap-1 text-xs text-amber-300 tabular-nums" title={`${att} att göra`}>
+                      <span aria-hidden className="w-1.5 h-1.5 rounded-full bg-amber-400" />
+                      {att}
+                    </span>
+                  )}
                   {n != null && <span className="text-xs text-slate-500 tabular-nums">{n}</span>}
                 </button>
               )

@@ -1,6 +1,6 @@
 // src/shared/kundkortTal.ts
 //
-// EN källa för kundkortets tal: fakturor, intäkter, datum och antal.
+// EN källa för kundkortets tal: fakturor, intäkter, datum, antal och Att göra.
 // BYGGPLAN kundkort 3, avsnitt 3.3 och etapp 1. Rena funktioner utan
 // databas och utan React, så att Fakturering, Intäkter, Översikt, huvudet
 // och trädet aldrig visar olika siffror för samma kund.
@@ -27,7 +27,10 @@ import type {
   RecordInvoice,
 } from '../hooks/useCustomerRecord'
 import { isEndedContract, todayKey } from '../utils/contractLifecycle'
+import { sessionLateness } from '../utils/caseCategory'
 import { nastaSistaUppsagningsdag } from './avtalsTidslinje'
+import { UPPGIFTENS_AVSNITT, WORK_ITEM_TITLE, sortWorkItems, type ContractWorkItem, type WorkItemKind } from './contractWorkItems'
+import { GRUPPENS_AVSNITT, type AvsnittId, type FaktureringUnder, type Installningsgrupp } from './kundkortUrl'
 import { addDaysIso } from './contractPlanner'
 import { exactPeriodAt, exactPeriodIndexContaining, isStartDayMode } from './contractPeriods'
 
@@ -519,4 +522,515 @@ export function avtalForEnhet<C extends AvtalForEnhet>(
     if (c) out.set(c.id, c)
   }
   return Array.from(out.values())
+}
+
+// ---------------------------------------------------------------------------
+// Att göra (etapp 5, BYGGPLAN 3.3)
+// ---------------------------------------------------------------------------
+//
+// En lista som slår ihop fyra källor så att inget står två gånger:
+//   1. arbetslistan (contract_work_items) och det trädet ser per enhet
+//      (saknar schema, inte etablerad)
+//   2. avtalets kompletthet (computeCompleteness, contractCompleteness.ts)
+//   3. Kräver handling för kontroller: bokade kontrollbesök som passerat
+//      utan avslut (samma predikat som ContractCasesSection, sessionLateness)
+//   4. anteckningar med passerad uppföljning (noteTodos i kundkort2/notes.ts)
+//
+// Varje rad har en nyckel per sak och avtal. Samma sak från flera källor
+// blir EN rad (tillägg att besluta från arbetslistan och komplettheten,
+// fakturan att skapa och perioden utan faktura, avtalsdagen och
+// faktureringsvillkoren, enheter utan schema från trädet och komplettheten).
+// Likadana saker på flera enheter slås ihop till en rad med antal. Varje rad
+// bär sitt avsnitt, så menyns siffror och Översiktens lista räknas ur samma
+// rader (attGoraPerAvsnitt).
+
+export type AttGoraKalla = 'arbetslista' | 'enheter' | 'kompletthet' | 'kontroller' | 'anteckningar'
+
+/** Vad knappen på raden gör. Kundkortet översätter till sina handlingar. */
+export type AttGoraHandling =
+  | { typ: 'besluta'; contractId: string | null; unitId: string | null }
+  | { typ: 'fakturakontroll' }
+  | { typ: 'uppgift'; workItem: ContractWorkItem }
+  | { typ: 'grupp'; contractId: string; grupp: Installningsgrupp; focusAnchor: boolean }
+  | { typ: 'avsnitt'; avsnitt: AvsnittId; under: FaktureringUnder | null; enhet: { contractId: string | null; unitId: string } | null }
+  | { typ: 'arende'; caseId: string }
+  | { typ: 'anteckning'; noteId: string }
+
+export interface AttGoraRad {
+  /** En nyckel per sak (och avtal): samma nyckel blir aldrig två rader */
+  nyckel: string
+  /** Avsnittet raden räknas till i menyn */
+  avsnitt: AvsnittId
+  /** Källorna som bidragit till raden */
+  kallor: AttGoraKalla[]
+  rubrik: string
+  text: string
+  /** Knappens text */
+  knapp: string
+  handling: AttGoraHandling
+  contractId: string | null
+  /** Hur många saker raden slår ihop (enheter, uppgifter, besök) */
+  antal: number
+}
+
+/** En rad ur komplettheten (missing och warnings ur computeCompleteness) */
+export interface AttGoraKompletthet {
+  key: string
+  label: string
+  hint: string
+  group: Installningsgrupp
+  vital: boolean
+}
+
+export interface AttGoraAvtal {
+  id: string
+  namn: string
+  /** Enheterna i avtalet och det trädet ser */
+  enheter: Array<{ id: string; namn: string; saknarSchema: boolean; ejEtablerad: boolean }>
+  /** Avtalet utan enheter: kunden själv är platsen. null när avtalet har enheter. */
+  egen: { id: string | null; saknarSchema: boolean; ejEtablerad: boolean } | null
+  /** Kompletthetens saknade delar och varningar. null = inte räknad (laddar eller del vald). */
+  kompletthet: AttGoraKompletthet[] | null
+}
+
+export interface AttGoraKontroll {
+  id: string
+  caseId: string | null
+  scheduledAt: string | null
+  tekniker: string | null
+}
+
+export interface AttGoraAnteckning {
+  id: string
+  rubrik: string
+  text: string
+}
+
+export interface AttGoraUnderlag {
+  arbetslista: ContractWorkItem[]
+  /** Avtalen i urvalet, i visningsordning */
+  avtal: AttGoraAvtal[]
+  /**
+   * Hela kunden är vald: arbetslistans rader vars avtal inte står bland
+   * avtalen (till exempel ett avslutat avtal) tas också med.
+   */
+  helaKunden: boolean
+  /** Enheterna i urvalet. null = hela avtalen (då visas även avtalets egna punkter). */
+  enheter: ReadonlySet<string> | null
+  forsenade: AttGoraKontroll[]
+  anteckningar: AttGoraAnteckning[]
+  /** Kunden har flera avtal: avtalets namn står efter rubriken */
+  visaAvtal: boolean
+  idag: string
+}
+
+/**
+ * Bokade kontrollbesök som passerat utan avslut, äldst först. Samma predikat
+ * som Kräver handling i ContractCasesSection: sessioner vars ärende tagits
+ * bort räknas inte.
+ */
+export function forsenadeKontroller<S extends { case_id: string | null; scheduled_at: string | null; status: string | null }>(
+  sessions: S[],
+  caseIds: ReadonlySet<string>
+): S[] {
+  return sessions
+    .filter((s) => (!s.case_id || caseIds.has(s.case_id)) && sessionLateness(s.scheduled_at, s.status ?? '') !== 'ontime')
+    .sort((a, b) => (a.scheduled_at ?? '').localeCompare(b.scheduled_at ?? ''))
+}
+
+function dagarMellan(fran: string, till: string): number {
+  const a = Date.UTC(Number(fran.slice(0, 4)), Number(fran.slice(5, 7)) - 1, Number(fran.slice(8, 10)))
+  const b = Date.UTC(Number(till.slice(0, 4)), Number(till.slice(5, 7)) - 1, Number(till.slice(8, 10)))
+  return Math.round((b - a) / 86_400_000)
+}
+
+/** "A, B och C", "A, B, C och 4 till" */
+function upprakning(delar: string[], max = 3): string {
+  if (delar.length <= 1) return delar[0] ?? ''
+  if (delar.length <= max) return `${delar.slice(0, -1).join(', ')} och ${delar[delar.length - 1]}`
+  return `${delar.slice(0, max).join(', ')} och ${delar.length - max} till`
+}
+
+const st = (n: number, en: string, flera: string) => `${n} ${n === 1 ? en : flera}`
+
+/** Kompletthetens rubrik när en vital del saknas (etiketten är bara namnet på delen) */
+const KOMPLETTHET_RUBRIK: Record<string, string> = {
+  type: 'Avtalstyp saknas',
+  scope: 'Omfattning saknas',
+  premium: 'Årspremie saknas',
+  billing: 'Faktureringsvillkor saknas',
+  plan: 'Fakturaplanen är inte gjord',
+  followup: 'Besöksfrekvens saknas',
+  term: 'Löptid och uppsägningstid saknas',
+  signature: 'Signeringsdatum saknas',
+  pricelist: 'Prislista för avrop saknas',
+  labour: 'Arbetstid saknas för marginalen',
+}
+
+/** Arbetslistans uppgifter som slås ihop per avtal när de är flera */
+const FLERA_UPPGIFTER: Partial<Record<WorkItemKind, (n: number) => string>> = {
+  coverage_cancelled: (n) => `${n} makulerade fakturor att rätta`,
+  coverage_conflict: (n) => `Dubbel täckning på ${n} ställen`,
+  addon_no_case: (n) => `${n} stationer utan ärende`,
+}
+
+function arbetsuppgiftensId(w: ContractWorkItem): string {
+  return `${w.kind}|${w.contract_id ?? ''}|${w.unit_id ?? ''}|${w.invoice_id ?? ''}|${w.case_id ?? ''}|${(w.station_ids ?? []).join(',')}`
+}
+
+/**
+ * Bygger Att göra för urvalet. Ren funktion: samma underlag ger samma rader,
+ * i samma ordning. Ordningen: enheter utan schema, tillägg att besluta,
+ * enheter som inte är etablerade, fakturor, faktureringsvillkor, arbetslistans
+ * övriga uppgifter, försenade kontroller, avtalets kompletthet, anteckningar.
+ */
+export function byggAttGora(u: AttGoraUnderlag): AttGoraRad[] {
+  const avtalById = new Map(u.avtal.map((a) => [a.id, a]))
+  const iUrval = (id: string | null | undefined) => !u.enheter || (!!id && u.enheter.has(id))
+  // Arbetslistans rader utan avtal hör till avtalet som har enheten
+  const avtalForEnhet = new Map<string, string>()
+  for (const a of u.avtal) {
+    for (const e of a.enheter) if (!avtalForEnhet.has(e.id)) avtalForEnhet.set(e.id, a.id)
+    if (a.egen?.id && !avtalForEnhet.has(a.egen.id)) avtalForEnhet.set(a.egen.id, a.id)
+  }
+  const avtalsNamn = (cid: string | null) => (u.visaAvtal && cid ? avtalById.get(cid)?.namn ?? null : null)
+  const medAvtal = (rubrik: string, cid: string | null) => {
+    const namn = avtalsNamn(cid)
+    return namn ? `${rubrik}, ${namn}` : rubrik
+  }
+
+  // ---- Arbetslistan per sak ----
+  const tillagg = new Map<string, ContractWorkItem[]>()
+  const faktura = new Map<string, ContractWorkItem[]>()
+  const villkor = new Map<string, ContractWorkItem[]>()
+  const ovriga = new Map<string, ContractWorkItem[]>()
+  const sedda = new Set<string>()
+  const lagg = (m: Map<string, ContractWorkItem[]>, k: string, w: ContractWorkItem) => m.set(k, [...(m.get(k) ?? []), w])
+  for (const w of sortWorkItems(u.arbetslista)) {
+    if (u.enheter && !iUrval(w.unit_id)) continue
+    const cid = w.contract_id ?? avtalForEnhet.get(w.unit_id ?? '') ?? null
+    if (!u.helaKunden && !(cid && avtalById.has(cid))) continue
+    const id = arbetsuppgiftensId(w)
+    if (sedda.has(id)) continue
+    sedda.add(id)
+    const k = cid ?? ''
+    if (w.kind === 'addon_decide') lagg(tillagg, k, w)
+    else if (w.kind === 'gap_invoice') lagg(faktura, k, w)
+    else if (w.kind === 'anchor_verify') lagg(villkor, k, w)
+    else lagg(ovriga, `${w.kind}|${k}`, w)
+  }
+
+  // ---- Trädet och komplettheten per avtal ----
+  const schema = new Map<string, { enheter: { id: string; namn: string }[]; egen: boolean; kompletthet: AttGoraKompletthet | null }>()
+  const etablering = new Map<string, { enheter: { id: string; namn: string }[]; egen: boolean }>()
+  const kompTillagg = new Map<string, AttGoraKompletthet>()
+  const kompFaktura = new Map<string, AttGoraKompletthet>()
+  const kompVillkor = new Map<string, AttGoraKompletthet>()
+  const kompEgna: { cid: string; item: AttGoraKompletthet }[] = []
+  for (const a of u.avtal) {
+    const s = { enheter: [] as { id: string; namn: string }[], egen: false, kompletthet: null as AttGoraKompletthet | null }
+    const e = { enheter: [] as { id: string; namn: string }[], egen: false }
+    for (const enh of a.enheter) {
+      if (!iUrval(enh.id)) continue
+      // Inte etablerad går före saknar schema (ingen station, inget att kontrollera än)
+      if (enh.ejEtablerad) e.enheter.push({ id: enh.id, namn: enh.namn })
+      else if (enh.saknarSchema) s.enheter.push({ id: enh.id, namn: enh.namn })
+    }
+    if (a.egen && (!u.enheter || iUrval(a.egen.id))) {
+      if (a.egen.ejEtablerad) e.egen = true
+      else if (a.egen.saknarSchema) s.egen = true
+    }
+    // Komplettheten gäller hela avtalet: bara när inga enheter är valda
+    if (!u.enheter && a.kompletthet) {
+      for (const item of a.kompletthet) {
+        if (item.key === 'bricks') kompTillagg.set(a.id, item)
+        else if (item.key === 'uncovered') kompFaktura.set(a.id, item)
+        else if (item.key === 'plan') {
+          if (!kompFaktura.has(a.id)) kompFaktura.set(a.id, item)
+        } else if (item.key === 'billing') kompVillkor.set(a.id, item)
+        else if (item.key === 'frequency_check') {
+          if (!kompVillkor.has(a.id)) kompVillkor.set(a.id, item)
+        } else if (item.key === 'schedule') s.kompletthet = item
+        else kompEgna.push({ cid: a.id, item })
+      }
+    }
+    if (s.enheter.length > 0 || s.egen || s.kompletthet) schema.set(a.id, s)
+    if (e.enheter.length > 0 || e.egen) etablering.set(a.id, e)
+  }
+
+  const rader: AttGoraRad[] = []
+  const nycklar = new Set<string>()
+  const ny = (r: AttGoraRad) => {
+    if (nycklar.has(r.nyckel)) return
+    nycklar.add(r.nyckel)
+    rader.push(r)
+  }
+  const avtalsOrdning = [...u.avtal.map((a) => a.id), '']
+  const ordnade = <T,>(m: Map<string, T>): [string, T][] => {
+    const ut: [string, T][] = []
+    for (const id of avtalsOrdning) if (m.has(id)) ut.push([id, m.get(id) as T])
+    for (const [id, v] of m) if (!avtalsOrdning.includes(id)) ut.push([id, v])
+    return ut
+  }
+
+  // 1. Enheter utan schema (Ärenden och kontroller; schemat skapas i avtalets Uppföljning)
+  for (const [cid, s] of ordnade(schema)) {
+    const n = s.enheter.length
+    if (n === 0 && !s.egen && !s.kompletthet) continue
+    const kallor: AttGoraKalla[] = []
+    if (n > 0 || s.egen) kallor.push('enheter')
+    if (s.kompletthet) kallor.push('kompletthet')
+    const rubrik =
+      n > 1
+        ? `${n} enheter saknar schema`
+        : n === 1
+          ? `${s.enheter[0].namn} saknar schema`
+          : s.egen
+            ? 'Avtalet saknar schema'
+            : (s.kompletthet as AttGoraKompletthet).label
+    const text =
+      n > 1
+        ? 'Enheterna har kontroller enligt takt men inget aktivt schema. Skapa schema ur avtalet för alla på en gång.'
+        : n === 1
+          ? 'Enheten har kontroller enligt takt men inget aktivt schema.'
+          : s.egen
+            ? 'Inget aktivt schema för kontrollerna.'
+            : (s.kompletthet as AttGoraKompletthet).hint
+    ny({
+      nyckel: `schema:${cid}`,
+      avsnitt: 'arenden',
+      kallor,
+      rubrik: medAvtal(rubrik, cid),
+      text,
+      knapp: 'Skapa schema',
+      handling: { typ: 'grupp', contractId: cid, grupp: 'uppfoljning', focusAnchor: false },
+      contractId: cid,
+      antal: Math.max(1, n),
+    })
+  }
+
+  // 2. Tillägg att besluta (arbetslistan, annars komplettheten)
+  for (const cid of new Set([...ordnade(tillagg).map(([id]) => id), ...ordnade(kompTillagg).map(([id]) => id)])) {
+    const lista = tillagg.get(cid) ?? []
+    const komp = kompTillagg.get(cid) ?? null
+    const kallor: AttGoraKalla[] = []
+    if (lista.length > 0) kallor.push('arbetslista')
+    if (komp) kallor.push('kompletthet')
+    const contractId = cid || null
+    if (lista.length === 0 && komp) {
+      ny({
+        nyckel: `tillagg:${cid}`,
+        avsnitt: 'stationer',
+        kallor,
+        rubrik: medAvtal(komp.label, contractId),
+        text: komp.hint,
+        knapp: 'Besluta',
+        handling: { typ: 'besluta', contractId, unitId: null },
+        contractId,
+        antal: 1,
+      })
+      continue
+    }
+    // Per enhet: stationer som väntar
+    const perEnhet = new Map<string, { namn: string; antal: number }>()
+    for (const w of lista) {
+      const id = w.unit_id ?? ''
+      const p = perEnhet.get(id) ?? { namn: w.unit_name ?? 'enheten', antal: 0 }
+      p.antal += w.station_count || 1
+      perEnhet.set(id, p)
+    }
+    const totalt = [...perEnhet.values()].reduce((s, p) => s + p.antal, 0)
+    const enda = perEnhet.size === 1 ? [...perEnhet.entries()][0] : null
+    ny({
+      nyckel: `tillagg:${cid}`,
+      avsnitt: 'stationer',
+      kallor,
+      rubrik: medAvtal(
+        enda ? `${st(enda[1].antal, 'tilläggsstation', 'tilläggsstationer')} att besluta på ${enda[1].namn}` : `Tillägg att besluta på ${perEnhet.size} enheter`,
+        contractId
+      ),
+      text: enda
+        ? 'Välj om de ingår i premien eller faktureras som tillägg.'
+        : `${st(totalt, 'tilläggsstation väntar', 'tilläggsstationer väntar')} på beslut: ${upprakning(
+            [...perEnhet.values()].map((p) => `${p.antal} på ${p.namn}`)
+          )}.`,
+      knapp: 'Besluta',
+      handling: { typ: 'besluta', contractId: lista[0].contract_id ?? contractId, unitId: enda && enda[0] ? enda[0] : null },
+      contractId,
+      antal: perEnhet.size,
+    })
+  }
+
+  // 3. Enheter som ingår men saknar stationer (Stationer och tillägg)
+  for (const [cid, e] of ordnade(etablering)) {
+    const n = e.enheter.length
+    const enda = n === 1 ? e.enheter[0] : null
+    ny({
+      nyckel: `etablering:${cid}`,
+      avsnitt: 'stationer',
+      kallor: ['enheter'],
+      rubrik: medAvtal(n > 1 ? `${n} enheter är inte etablerade` : enda ? `${enda.namn} är inte etablerad` : 'Inte etablerad', cid),
+      text: n > 0 ? 'Ingår i avtalet men saknar stationer.' : 'Kunden saknar stationer.',
+      knapp: 'Visa',
+      handling: { typ: 'avsnitt', avsnitt: 'stationer', under: null, enhet: enda ? { contractId: cid, unitId: enda.id } : null },
+      contractId: cid,
+      antal: Math.max(1, n),
+    })
+  }
+
+  // 4. Fakturor att skapa och perioder utan faktura (Kontrollera fakturorna)
+  for (const cid of new Set([...ordnade(faktura).map(([id]) => id), ...ordnade(kompFaktura).map(([id]) => id)])) {
+    const lista = faktura.get(cid) ?? []
+    const komp = kompFaktura.get(cid) ?? null
+    const contractId = cid || null
+    const kallor: AttGoraKalla[] = []
+    if (lista.length > 0) kallor.push('arbetslista')
+    if (komp) kallor.push('kompletthet')
+    ny({
+      nyckel: `faktura:${cid}`,
+      avsnitt: 'fakturering',
+      kallor,
+      rubrik: medAvtal(lista.length > 0 ? WORK_ITEM_TITLE.gap_invoice : (komp as AttGoraKompletthet).label === 'Fakturaplan' ? KOMPLETTHET_RUBRIK.plan : (komp as AttGoraKompletthet).label, contractId),
+      text: lista.length > 0 ? lista[0].instruction : (komp as AttGoraKompletthet).hint,
+      knapp: 'Kontrollera fakturorna',
+      handling: { typ: 'fakturakontroll' },
+      contractId,
+      antal: Math.max(1, lista.length),
+    })
+  }
+
+  // 5. Avtalsdagen och faktureringsvillkoren (§ 6)
+  for (const cid of new Set([...ordnade(villkor).map(([id]) => id), ...ordnade(kompVillkor).map(([id]) => id)])) {
+    const lista = villkor.get(cid) ?? []
+    const komp = kompVillkor.get(cid) ?? null
+    const contractId = cid || null
+    const kallor: AttGoraKalla[] = []
+    if (lista.length > 0) kallor.push('arbetslista')
+    if (komp) kallor.push('kompletthet')
+    if (lista.length > 0) {
+      const plats = UPPGIFTENS_AVSNITT.anchor_verify
+      const w = lista[0]
+      ny({
+        nyckel: `villkor:${cid}`,
+        avsnitt: plats.avsnitt,
+        kallor,
+        rubrik: medAvtal(WORK_ITEM_TITLE.anchor_verify, contractId),
+        text: w.instruction,
+        knapp: 'Kontrollera',
+        handling: w.contract_id ? { typ: 'grupp', contractId: w.contract_id, grupp: 'fakturering', focusAnchor: true } : { typ: 'uppgift', workItem: w },
+        contractId,
+        antal: lista.length,
+      })
+      continue
+    }
+    if (!komp || !contractId) continue
+    ny({
+      nyckel: `villkor:${cid}`,
+      avsnitt: GRUPPENS_AVSNITT.fakturering.avsnitt,
+      kallor,
+      rubrik: medAvtal(komp.vital ? KOMPLETTHET_RUBRIK.billing : komp.label, contractId),
+      text: komp.hint,
+      knapp: komp.vital ? 'Fyll i' : 'Kontrollera',
+      handling: { typ: 'grupp', contractId, grupp: 'fakturering', focusAnchor: false },
+      contractId,
+      antal: 1,
+    })
+  }
+
+  // 6. Arbetslistans övriga uppgifter (makulerad faktura, dubbel täckning, station utan ärende)
+  for (const [nyckel, lista] of ovriga) {
+    const w = lista[0]
+    const contractId = nyckel.slice(nyckel.indexOf('|') + 1) || null
+    const plats = UPPGIFTENS_AVSNITT[w.kind]
+    const flera = lista.length > 1 ? FLERA_UPPGIFTER[w.kind] : undefined
+    ny({
+      nyckel: `uppgift:${nyckel}`,
+      avsnitt: plats.avsnitt,
+      kallor: ['arbetslista'],
+      rubrik: medAvtal(
+        flera ? flera(lista.length) : w.unit_name ? `${WORK_ITEM_TITLE[w.kind]}, ${w.unit_name}` : WORK_ITEM_TITLE[w.kind],
+        contractId
+      ),
+      text: lista.length > 1 ? `${w.instruction} ${st(lista.length - 1, 'till av samma slag', 'till av samma slag')}.` : w.instruction,
+      knapp: 'Öppna',
+      handling: { typ: 'uppgift', workItem: w },
+      contractId,
+      antal: lista.length,
+    })
+  }
+
+  // 7. Kontrollbesök som passerat utan avslut (Kräver handling)
+  if (u.forsenade.length > 0) {
+    const forsta = u.forsenade[0]
+    const dag = datum(forsta.scheduledAt)
+    const n = u.forsenade.length
+    const dagar = dag ? Math.max(1, dagarMellan(dag, u.idag)) : null
+    ny({
+      nyckel: 'kontroller:forsenade',
+      avsnitt: 'arenden',
+      kallor: ['kontroller'],
+      rubrik: n === 1 ? `Kontrollbesöket ${dag} har passerat utan avslut` : `${n} kontrollbesök har passerat utan avslut`,
+      text:
+        n === 1
+          ? `${dagar != null ? `Försenat ${st(dagar, 'dag', 'dagar')}.` : 'Försenat.'}${forsta.tekniker ? ` Tekniker: ${forsta.tekniker}.` : ''} Avsluta eller boka om besöket.`
+          : `Det äldsta var bokat ${dag}. Avsluta eller boka om besöken.`,
+      knapp: n === 1 && forsta.caseId ? 'Öppna ärendet' : 'Visa',
+      handling: n === 1 && forsta.caseId ? { typ: 'arende', caseId: forsta.caseId } : { typ: 'avsnitt', avsnitt: 'arenden', under: null, enhet: null },
+      contractId: null,
+      antal: n,
+    })
+  }
+
+  // 8. Avtalets kompletthet (det som inte redan stått ovan)
+  for (const { cid, item } of kompEgna) {
+    // Kod på enheterna fylls i under Enheter. Utan enheter är kunden själv
+    // platsen: Er referens fylls i i avtalets grupp Referenser.
+    const harEnheter = (avtalById.get(cid)?.enheter.length ?? 0) > 0
+    const refs = item.key === 'refs' && harEnheter
+    ny({
+      nyckel: `komplett:${cid}:${item.key}`,
+      avsnitt: refs ? 'enheter' : GRUPPENS_AVSNITT[item.group].avsnitt,
+      kallor: ['kompletthet'],
+      rubrik: medAvtal(
+        item.key === 'refs' && !harEnheter
+          ? 'Er referens saknas'
+          : item.vital
+            ? KOMPLETTHET_RUBRIK[item.key] ?? `${item.label} saknas`
+            : KOMPLETTHET_RUBRIK[item.key] ?? item.label,
+        cid
+      ),
+      text: item.hint,
+      knapp: refs ? 'Fyll i koder' : 'Fyll i',
+      handling: refs
+        ? { typ: 'avsnitt', avsnitt: 'enheter', under: null, enhet: null }
+        : { typ: 'grupp', contractId: cid, grupp: item.group, focusAnchor: false },
+      contractId: cid,
+      antal: 1,
+    })
+  }
+
+  // 9. Anteckningar med passerad uppföljning
+  for (const a of u.anteckningar) {
+    ny({
+      nyckel: `anteckning:${a.id}`,
+      avsnitt: 'anteckningar',
+      kallor: ['anteckningar'],
+      rubrik: a.rubrik,
+      text: a.text,
+      knapp: 'Öppna',
+      handling: { typ: 'anteckning', noteId: a.id },
+      contractId: null,
+      antal: 1,
+    })
+  }
+
+  return rader
+}
+
+/** Antal rader per avsnitt för menyn. Översikt = alla rader. */
+export function attGoraPerAvsnitt(rader: AttGoraRad[]): Partial<Record<AvsnittId, number>> {
+  const ut: Partial<Record<AvsnittId, number>> = {}
+  for (const r of rader) ut[r.avsnitt] = (ut[r.avsnitt] ?? 0) + 1
+  if (rader.length > 0) ut.oversikt = rader.length
+  return ut
 }

@@ -20,6 +20,7 @@ import { KUND } from '../kundkort2/selection'
 import { useKundkort } from './KundkortContext'
 import Meny, { useAvsnittsRubrik } from './Meny'
 import Urvalsrad from './Urvalsrad'
+import HittaIKundkortet from './HittaIKundkortet'
 import { AvsnittetsId } from './avsnittetsId'
 import { AVSNITT, AVSNITT_IDS, type AvsnittId } from './avsnitt'
 import Oversikt from './avsnitt/Oversikt'
@@ -185,6 +186,7 @@ export default function KundkortRam() {
         contractDistribution={k.contractDistribution}
         nextEvent={k.nextEvent}
         basePath={k.basePath}
+        onRedigera={() => k.openSection('kund')}
       />
 
       <PaymentBlockStrip
@@ -196,6 +198,8 @@ export default function KundkortRam() {
           k.openSection('fakturering', { under: 'sparr' })
         }}
       />
+
+      <HittaIKundkortet />
 
       <Urvalsrad />
 

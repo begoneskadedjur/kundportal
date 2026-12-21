@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.1.0',
+    date: '2026-12-22',
+    title: 'Kundkortet: en Att göra, Hitta i kundkortet och kunduppgifter',
+    items: [
+      { kind: 'nyhet', text: 'En enda Att göra-lista i kundkortet. Arbetslistan, det som saknas i avtalet, försenade kontrollbesök och uppföljningar står på ett ställe, och samma sak står bara en gång' },
+      { kind: 'nyhet', text: 'Menyn visar med gul punkt hur många saker som väntar i varje avsnitt' },
+      { kind: 'nyhet', text: 'Hitta i kundkortet: sök efter en funktion, till exempel uppsägning eller prislista, så öppnas rätt avsnitt' },
+      { kind: 'andring', text: 'Översikt visar läget, avtalet i korthet, hur kunden är uppbyggd och vanliga uppgifter. Avtalspappret och tidslinjen finns under Avtal och innehåll' },
+      { kind: 'andring', text: 'Kunduppgifter redigeras direkt i kundkortet och jämförs med Fortnox. Kundens inloggning visar personer, vad de ser, läge och kontohistorik' },
+    ],
+  },
+  {
     version: '4.0.0',
     date: '2026-12-22',
     title: 'Kundkort 3: nytt kundkort med meny efter ansvar',

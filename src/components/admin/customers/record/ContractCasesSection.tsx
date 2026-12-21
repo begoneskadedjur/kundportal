@@ -40,6 +40,7 @@ import {
   type Lateness,
 } from '../../../../utils/caseCategory'
 import { isCompletedStatus, type ClickUpStatus } from '../../../../types/database'
+import { visaAttGora } from './kundkort3/useAttGora'
 
 interface Props {
   root: RecordCustomer
@@ -1309,20 +1310,28 @@ export default function ContractCasesSection({
   const actions = useMemo(() => {
     const list: Array<{ key: string; icon: React.ReactNode; body: React.ReactNode; cta: string; onClick: (() => void) | null }> = []
 
-    for (const s of base.lateSessions.slice(0, 3)) {
-      const c = s.case_id ? caseById.get(s.case_id) : null
+    // Kontrollbesök som passerat utan avslut och enheter utan schema står i
+    // kundkortets Att göra på Översikt (kundkort 3, etapp 5). Här står bara
+    // en rad som leder dit, så att samma sak inte visas på två ställen.
+    const forsenade = base.lateSessions.length
+    const utanRond = rond ? rond.rows.filter((r) => r.status === 'unscheduled').length : 0
+    if (forsenade > 0 || utanRond > 0) {
+      const delar = [
+        forsenade > 0 ? (forsenade === 1 ? 'Ett kontrollbesök har passerat utan avslut' : `${forsenade} kontrollbesök har passerat utan avslut`) : null,
+        utanRond > 0 ? (utanRond === 1 ? 'en enhet saknar schema' : `${utanRond} enheter saknar schema`) : null,
+      ].filter((d): d is string => !!d)
+      const text = delar.join(' och ')
       list.push({
-        key: `late-${s.id}`,
-        icon: <LateGlyph />,
+        key: 'att-gora',
+        icon: forsenade > 0 ? <LateGlyph /> : <Glyph kind="kontroll" size={26} color={AMBER} />,
         body: (
           <>
-            Kontrollbesöket planerat <b className="tabular-nums text-slate-100">{formatDateSv(s.scheduled_at)}</b> har passerat utan avslut —{' '}
-            <span className="font-semibold text-[#e46a5f]">försenat {daysSince(s.scheduled_at)} dagar</span>.
-            {s.technician_name && <> Tekniker: {s.technician_name}.</>}
+            <span className={forsenade > 0 ? 'font-semibold text-[#e46a5f]' : 'font-semibold text-[#e0a83a]'}>{text.charAt(0).toUpperCase() + text.slice(1)}</span>. Det står i
+            Att göra på Översikt.
           </>
         ),
-        cta: 'Öppna ärendet →',
-        onClick: c ? () => onOpenCase(c) : null,
+        cta: 'Visa i Att göra →',
+        onClick: visaAttGora,
       })
     }
 
@@ -1402,20 +1411,6 @@ export default function ContractCasesSection({
                 </>
               )}
               . <span className="font-semibold text-[#e0a83a]">Att boka.</span>
-            </>
-          ),
-          cta: '',
-          onClick: null,
-        })
-      }
-      for (const r of rond.rows.filter((r) => r.status === 'unscheduled').slice(0, 3)) {
-        list.push({
-          key: `norond-${r.unitId}`,
-          icon: <Glyph kind="kontroll" size={26} color={AMBER} />,
-          body: (
-            <>
-              <b className="text-slate-100">{r.unitName}</b> ligger i avtalet men har inget återkommande schema.{' '}
-              <span className="font-semibold text-[#e0a83a]">Saknar rond.</span>
             </>
           ),
           cta: '',

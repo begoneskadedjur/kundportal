@@ -26,7 +26,7 @@ export interface MenyGrupp {
 }
 
 export const AVSNITT: Record<AvsnittId, AvsnittInfo> = {
-  oversikt: { id: 'oversikt', rubrik: 'Översikt', ikon: 'allman.hus', beskrivning: 'Läget, avtalet, att göra och tidslinjen.' },
+  oversikt: { id: 'oversikt', rubrik: 'Översikt', ikon: 'allman.hus', beskrivning: 'Läget just nu, det som väntar på dig och genvägar till det vanligaste.' },
   avtal: { id: 'avtal', rubrik: 'Avtal och innehåll', ikon: 'kund.avtal', beskrivning: 'Vad avtalet omfattar, vad som ingår och hur det går.' },
   enheter: { id: 'enheter', rubrik: 'Enheter och regioner', ikon: 'avtalskarta.enhet', beskrivning: 'Kundens platser, delar och regioner.' },
   priser: { id: 'priser', rubrik: 'Priser och prislista', ikon: 'kund.prisjustering', beskrivning: 'Årspremien, prisjusteringen och prislistan.' },
@@ -73,7 +73,7 @@ export const FAKTURERING_FLIKAR: { id: FaktureringUnder; rubrik: string }[] = [
 export const AVSNITTETS_MANGDER: Record<AvsnittId | `fakturering.${FaktureringUnder}`, Datamangd[]> = {
   oversikt: ['premie', 'omfattning', 'fakturor', 'arenden', 'kontroller', 'scheman', 'tillagg', 'underlag'],
   avtal: ['premie', 'omfattning', 'arenden', 'kontroller', 'scheman', 'handelser', 'tillagg', 'underlag'],
-  enheter: ['omfattning', 'arenden'],
+  enheter: ['omfattning', 'arenden', 'scheman'],
   priser: ['premie', 'omfattning', 'tillagg', 'underlag'],
   loptid: ['premie', 'omfattning', 'handelser'],
   arenden: ['arenden', 'kontroller', 'scheman', 'fakturor', 'omfattning'],
