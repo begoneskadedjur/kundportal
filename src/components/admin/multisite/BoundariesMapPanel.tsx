@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
+import { buildStationMarkerIcon } from '../../shared/equipment/stationMarkerIcon'
 import { MapPin, Check, AlertCircle, Pencil, X, Search, Loader2 } from 'lucide-react'
 import LoadingSpinner from '../../shared/LoadingSpinner'
 import { useGoogleMaps } from '../../../hooks/useGoogleMaps'
@@ -50,8 +51,18 @@ export interface PanelRegion {
 interface BoundariesMapPanelProps {
   regions: PanelRegion[]
   onPolygonSaved: (tempId: string, path: Array<{ lat: number; lng: number }> | null) => void
-  /** Stationer att visa som grå markörer på kartan */
-  stations?: Array<{ id: string; latitude: number; longitude: number; assignedRegionTempId?: string | null }>
+  /** Stationer på kartan. Med typ och ikon ritas de som på övriga kartor. */
+  stations?: Array<{
+    id: string
+    latitude: number
+    longitude: number
+    assignedRegionTempId?: string | null
+    typeName?: string
+    typeColor?: string
+    iconPaths?: string | null
+    addon?: boolean
+    removed?: boolean
+  }>
 }
 
 export default function BoundariesMapPanel({
@@ -81,6 +92,8 @@ export default function BoundariesMapPanel({
   const [searchLoading, setSearchLoading] = useState(false)
   const [noRegionWarning, setNoRegionWarning] = useState(false)
   const [addMode, setAddMode] = useState(false)
+  // Räknas upp när sparade gränser lagts på kartan, så stationernas kant räknas om
+  const [polyVersion, setPolyVersion] = useState(0)
 
   const activeRegion = regions.find(r => r.tempId === activeRegionId) || null
 
@@ -133,35 +146,51 @@ export default function BoundariesMapPanel({
     })
   }, [isLoaded])
 
-  // Rendera stationsmarkörer
+  // Stationsmarkörer: skapas en gång per stationslista
   useEffect(() => {
-    if (!mapRef.current || !isLoaded || !stations?.length) return
+    if (!mapRef.current || !isLoaded) return
     stationMarkersRef.current.forEach(m => m.setMap(null))
     stationMarkersRef.current = []
-
-    stations.forEach(s => {
-      const assignedRegion = s.assignedRegionTempId
-        ? regions.find(r => r.tempId === s.assignedRegionTempId)
-        : null
-      const color = assignedRegion ? assignedRegion.color : '#64748b'
-
+    ;(stations ?? []).forEach(s => {
       const marker = new google.maps.Marker({
         position: { lat: s.latitude, lng: s.longitude },
         map: mapRef.current!,
-        icon: {
-          path: google.maps.SymbolPath.CIRCLE,
-          scale: 4,
-          fillColor: color,
-          fillOpacity: 0.85,
-          strokeWeight: 1,
-          strokeColor: assignedRegion ? '#fff' : '#94a3b8',
-        },
-        zIndex: 1,
-        clickable: false,
+        zIndex: 5,
+        clickable: true,
+        cursor: 'default',
       })
       stationMarkersRef.current.push(marker)
     })
-  }, [isLoaded, stations, regions])
+  }, [isLoaded, stations])
+
+  // Stationernas utseende: typens färg och ikon som på övriga kartor, och en
+  // kant i färgen på den region stationen hamnar i med gränserna som de ser ut
+  // just nu. Uppdateras medan gränserna dras, så man ser vilka stationer som byter region.
+  useEffect(() => {
+    if (!isLoaded || !stations?.length) return
+    const live = regions
+      .map(r => ({ r, poly: drawnPolygonsRef.current.get(r.tempId) }))
+      .filter((x): x is { r: PanelRegion; poly: google.maps.Polygon } => !!x.poly && !!x.r.polygon && x.r.polygon.length >= 3)
+    stations.forEach((s, i) => {
+      const marker = stationMarkersRef.current[i]
+      if (!marker) return
+      const pt = new google.maps.LatLng(s.latitude, s.longitude)
+      const hit = live.find(x => google.maps.geometry.poly.containsLocation(pt, x.poly))?.r ?? null
+      const before = s.assignedRegionTempId ? regions.find(r => r.tempId === s.assignedRegionTempId) ?? null : null
+      const changes = (hit?.tempId ?? null) !== (before?.tempId ?? null)
+      marker.setIcon(buildStationMarkerIcon({
+        fill: s.typeColor ?? hit?.color ?? '#64748b',
+        fillOpacity: s.removed ? 0.35 : 0.95,
+        stroke: hit ? hit.color : '#94a3b8',
+        strokeWeight: changes ? 4 : 3,
+        radius: 9,
+        addon: !!s.addon,
+        iconPaths: s.iconPaths ?? null,
+        ring: changes,
+      }))
+      marker.setTitle(`${s.typeName ?? 'Station'} · ${hit ? hit.site_name : 'Utanför regionerna'}${changes ? ` (i dag ${before ? before.site_name : 'utanför regionerna'})` : ''}`)
+    })
+  }, [isLoaded, stations, regions, polyVersion])
 
   // Uppdatera polygon-opaciteter när aktiv region ändras
   useEffect(() => {
@@ -235,12 +264,17 @@ export default function BoundariesMapPanel({
     if (!mapRef.current || !isLoaded) return
     const bounds = new google.maps.LatLngBounds()
     let any = false
+    let attached = false
     regions.forEach(r => {
       if (!r.polygon || r.polygon.length < 3) return
-      if (!drawnPolygonsRef.current.has(r.tempId)) attachPolygon(r.polygon, r.tempId, r.color, false)
+      if (!drawnPolygonsRef.current.has(r.tempId)) {
+        attachPolygon(r.polygon, r.tempId, r.color, false)
+        attached = true
+      }
       r.polygon.forEach(p => bounds.extend(p))
       any = true
     })
+    if (attached) setPolyVersion(v => v + 1)
     if (any && !fittedRef.current) {
       fittedRef.current = true
       mapRef.current.fitBounds(bounds, 40)

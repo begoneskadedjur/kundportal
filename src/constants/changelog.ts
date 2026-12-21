@@ -49,6 +49,7 @@ export const CHANGELOG: ChangelogEntry[] = [
     date: '2026-12-21',
     title: 'Ändra befintliga regiongränser',
     items: [
+      { kind: 'nyhet', text: 'Kartan i Hantera regioner visar stationerna med sina riktiga ikoner och typfärger. Kanten har färgen på regionen stationen hamnar i, och en streckad ring visar stationer som byter region när du ändrar en gräns' },
       { kind: 'buggfix', text: 'Hantera regioner visar de sparade gränserna på kartan direkt och zoomar in på dem, i stället för att börja om från en tom karta' },
       { kind: 'nyhet', text: 'Välj en region i listan eller klicka på den på kartan för att ändra den: dra ytan för att flytta den, dra i punkterna för att ändra formen och högerklicka på en punkt för att ta bort den' },
     ],

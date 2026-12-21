@@ -11,6 +11,8 @@ import { supabase } from '../../../lib/supabase'
 import toast from 'react-hot-toast'
 import BoundariesMapPanel, { type PanelRegion } from './BoundariesMapPanel'
 import { REGION_COLORS } from './ConvertToRegionalCustomerModal'
+import { stationIconPaths } from '../../../shared/stationMarkers'
+import { canonicalTypeCode } from '../../../utils/stationTaxonomy'
 
 interface ManageRegionsCustomer {
   id: string
@@ -68,6 +70,11 @@ interface Station {
   latitude: number
   longitude: number
   assignedRegionTempId: string | null
+  typeName: string
+  typeColor: string
+  iconPaths: string | null
+  addon: boolean
+  removed: boolean
 }
 
 export default function ManageRegionsModal({
@@ -169,25 +176,47 @@ export default function ManageRegionsModal({
       // Stationer på vanliga enheter ligger kvar på sin enhet.
       const allCustomerIds = [hoofdkontorId, ...enhetRows.map(e => e.id)]
       if (allCustomerIds.length > 0) {
-        const { data: stationData } = await supabase
-          .from('equipment_placements')
-          .select('id, latitude, longitude, customer_id')
-          .in('customer_id', allCustomerIds)
-          .not('latitude', 'is', null)
-          .not('longitude', 'is', null)
+        const [{ data: stationData }, { data: typeRows }] = await Promise.all([
+          supabase
+            .from('equipment_placements')
+            .select('id, latitude, longitude, customer_id, equipment_type, is_addon, status, product_icon, article:articles!article_id(icon), station_type_data:station_types!station_type_id(name, color, icon)')
+            .in('customer_id', allCustomerIds)
+            .not('latitude', 'is', null)
+            .not('longitude', 'is', null)
+            .range(0, 9999),
+          supabase.from('station_types').select('code, name, color, icon').eq('is_active', true),
+        ])
 
         if (stationData) {
           const customerIdToTempId: Record<string, string> = {}
           initialRegions.forEach(r => {
             if (r.dbId) customerIdToTempId[r.dbId] = r.tempId
           })
+          // Samma ikoner som på övriga kartor: typens färg, produktens ikon
+          // (annars typens) och plusbrickan för tillägg utöver avtal.
+          const typesByCode = new Map((typeRows ?? []).map(t => [canonicalTypeCode(t.code), t]))
           setStations(
-            stationData.map(s => ({
-              id: s.id,
-              latitude: s.latitude as number,
-              longitude: s.longitude as number,
-              assignedRegionTempId: customerIdToTempId[s.customer_id] ?? null,
-            }))
+            stationData.map(s => {
+              const row = s as unknown as {
+                id: string; latitude: number; longitude: number; customer_id: string
+                equipment_type: string | null; is_addon: boolean | null; status: string | null
+                product_icon: string | null
+                article: { icon: string | null } | null
+                station_type_data: { name: string; color: string; icon: string | null } | null
+              }
+              const type = row.station_type_data ?? typesByCode.get(canonicalTypeCode(row.equipment_type)) ?? null
+              return {
+                id: row.id,
+                latitude: row.latitude,
+                longitude: row.longitude,
+                assignedRegionTempId: customerIdToTempId[row.customer_id] ?? null,
+                typeName: type?.name ?? row.equipment_type ?? 'Station',
+                typeColor: type?.color ?? '#64748b',
+                iconPaths: stationIconPaths(row.article?.icon) || stationIconPaths(row.product_icon) || stationIconPaths(type?.icon),
+                addon: row.is_addon === true && row.status !== 'removed',
+                removed: row.status === 'removed',
+              }
+            })
           )
         }
       }
