@@ -52,6 +52,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       'payment',
       'price',
       'costcenter',
+      // Enhetsregistret (units), t.ex. "tim" för timrader (3.167.0)
+      'settings',
     ].join(' '),
     state,
     access_type: 'offline',

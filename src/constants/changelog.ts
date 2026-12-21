@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '3.167.1',
+    date: '2026-12-21',
+    title: 'Fortnox-kopplingen läser enheter',
+    items: [
+      { kind: 'andring', text: 'Fortnox-kopplingen ber om behörighet till inställningar, så portalen kan kontrollera att enheten för timmar finns. Anslut Fortnox på nytt för att godkänna den' },
+    ],
+  },
+  {
     version: '3.167.0',
     date: '2026-12-21',
     title: 'Timpris per tjänst i kundens prislista',
