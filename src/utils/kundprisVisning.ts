@@ -9,6 +9,17 @@
 /** Momssatsen som visningen räknar med (tjänsterader har alltid 25 %) */
 export const VISNING_MOMSSATS = 0.25
 
+/**
+ * Prisläget för en ärendetyp när priser skrivs in. BARA privatärenden skrivs
+ * inklusive moms. Avtalskundens alla ärendetyper (avtalsärende, stationskontroll,
+ * etablering, rondering, egenkontroll) är exklusive moms, som företag.
+ * Rutan Skapa ärende skickade tidigare allt utom företag som 'private', så att
+ * 2 490 kr på en avtalskund sparades som 1 992 kr (rättat i 4.7.2).
+ */
+export function prislage(caseType: string | null | undefined): 'private' | 'business' | 'contract' {
+  return caseType === 'private' || caseType === 'business' ? caseType : 'contract'
+}
+
 /** Faktor från lagrat belopp (exkl. moms) till visat belopp */
 export function kundprisFaktor(caseType: string | null | undefined): number {
   return caseType === 'private' ? 1 + VISNING_MOMSSATS : 1

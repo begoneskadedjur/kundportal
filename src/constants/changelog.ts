@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.7.2',
+    date: '2026-12-22',
+    title: 'Rätt pris när ärendet skapas på en avtalskund',
+    items: [
+      { kind: 'buggfix', text: 'Skapa ärende på en avtalskund räknar priset exklusive moms, precis som för företag. Tidigare drogs momsen bort från priset, så att 2 490 kr sparades som 1 992 kr' },
+    ],
+  },
+  {
     version: '4.7.1',
     date: '2026-12-22',
     title: 'Avstämning: moms och ROT',

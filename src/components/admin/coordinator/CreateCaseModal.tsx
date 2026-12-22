@@ -8,6 +8,7 @@ import { PrivateCasesInsert, BusinessCasesInsert, Technician, BeGoneCaseRow } fr
 import { Case } from '../../../types/cases';
 import { Icon } from '../../icons/Icon';
 import CaseServiceSelector from '../../shared/CaseServiceSelector';
+import { prislage } from '../../../utils/kundprisVisning'
 import ServiceArticleSelector from '../../shared/ServiceArticleSelector';
 import { CaseBillingService } from '../../../services/caseBillingService';
 import { PriceListService } from '../../../services/priceListService';
@@ -2523,14 +2524,14 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
                         initialCaseData?.id
                           ? <CaseServiceSelector
                               caseId={initialCaseData.id}
-                              caseType={caseType === 'business' ? 'business' : 'private'}
+                              caseType={prislage(caseType)}
                               customerId={(initialCaseData as any).customer_id || undefined}
                               primaryServiceId={initialCaseData.service_id || undefined}
                               onChange={handleDraftArticlesChange}
                             />
                           : <CaseServiceSelector
                               draftMode
-                              caseType={caseType === 'business' ? 'business' : 'private'}
+                              caseType={prislage(caseType)}
                               onChange={handleDraftArticlesChange}
                             />
                       )}
@@ -2899,14 +2900,14 @@ export default function CreateCaseModal({ isOpen, onClose, onSuccess, technician
                         initialCaseData?.id
                           ? <CaseServiceSelector
                               caseId={initialCaseData.id}
-                              caseType={caseType === 'business' ? 'business' : 'private'}
+                              caseType={prislage(caseType)}
                               customerId={(initialCaseData as any).customer_id || undefined}
                               primaryServiceId={initialCaseData.service_id || undefined}
                               onChange={handleDraftArticlesChange}
                             />
                           : <CaseServiceSelector
                               draftMode
-                              caseType={caseType === 'business' ? 'business' : 'private'}
+                              caseType={prislage(caseType)}
                               onChange={handleDraftArticlesChange}
                             />
                       )}
