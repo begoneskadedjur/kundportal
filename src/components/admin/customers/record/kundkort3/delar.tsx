@@ -1,23 +1,20 @@
 // src/components/admin/customers/record/kundkort3/delar.tsx
 // Delar som flera avsnitt använder (kundkort 3, etapp 4): laddrad och
 // felrutor per datamängd, avtalsväljaren, avtalets inställningsgrupper i ett
-// avsnitt, avtalet som papper, avtalshistoriken och länkraden "finns under".
+// avsnitt, avtalet som papper, tomma avtal och länkraden "finns under".
 // Allt läser kundkortets context.
 
 import { useContext, useEffect, type ReactNode } from 'react'
-import { Archive } from 'lucide-react'
-import { DATAMANGD_TEXT, contractDisplayName, type Datamangd, type RecordContract } from '../../../../../hooks/useCustomerRecord'
+import { DATAMANGD_TEXT, contractDisplayName, type Datamangd } from '../../../../../hooks/useCustomerRecord'
 import { isTerminatedButRunning } from '../../../../../utils/contractLifecycle'
 import { addonUnitIdsForContract, bricksForUnits } from '../../../../../hooks/useAddonBricks'
 import { Icon } from '../../../../icons/Icon'
-import ContractCard from '../ContractCard'
 import { EmptyContractsIllustration } from '../ContractGlyphs'
-import ContractTimeline from '../ContractTimeline'
 import AgreementDocument from '../kundkort2/AgreementDocument'
 import AvtalsTidslinje from '../kundkort2/AvtalsTidslinje'
 import AvtalsInstallningar from '../kundkort2/AvtalsInstallningar'
-import { KNAPP_PRIMAR, KNAPP_SEKUNDAR, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT } from '../kundkort2/styles'
-import { Sektion, SektionsRubrik } from '../kundkort2/ui'
+import { KNAPP_PRIMAR, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT } from '../kundkort2/styles'
+import { Sektion } from '../kundkort2/ui'
 import { KUND, findContract, type TreeContract } from '../kundkort2/selection'
 import type { SettingsGroup } from '../contractCompleteness'
 import { Felruta, Laddar } from './Felruta'
@@ -291,32 +288,6 @@ export function Avtalspapper({ contractId }: { contractId: string }) {
   )
 }
 
-/** Avtalskorten (avslutade avtal och importrester) */
-function Avtalskort({ list }: { list: RecordContract[] }) {
-  const k = useKundkort()
-  return (
-    <>
-      {list.map((contract) => {
-        const owner = k.customerById.get(contract.customer_id ?? '') ?? k.root
-        return (
-          <ContractCard
-            key={contract.id}
-            contract={contract}
-            owner={owner}
-            root={k.root}
-            additions={k.additionsByCustomer.get(owner.id) ?? []}
-            billingItems={k.billingByCustomer.get(owner.id) ?? []}
-            premiumEvents={k.premiumByContract.get(contract.id) ?? []}
-            contractSites={k.sitesByContract.get(contract.id) ?? []}
-            customerById={k.customerById}
-            compact={false}
-          />
-        )
-      })}
-    </>
-  )
-}
-
 /** Inga aktiva avtal: illustration och Skapa avtal */
 export function TommaAvtal() {
   const k = useKundkort()
@@ -332,112 +303,5 @@ export function TommaAvtal() {
         </button>
       )}
     </div>
-  )
-}
-
-/** Enheter utanför avtal och knappen Nytt avtal */
-export function NyttAvtalRad() {
-  const k = useKundkort()
-  const visa = k.model.contracts.length > 0 && (k.looseUnits.length > 0 || (k.canEdit && k.onDataChanged))
-  if (!visa) return null
-  return (
-    <div className="flex flex-wrap items-center justify-between gap-3">
-      <p className="text-sm text-slate-500">
-        {k.looseUnits.length > 0
-          ? `${k.looseUnits.length} ${k.looseUnits.length === 1 ? 'enhet ligger' : 'enheter ligger'} inte i något avtal.`
-          : ''}
-      </p>
-      {k.canEdit && k.onDataChanged && (
-        <button type="button" onClick={() => k.setNyttAvtal({ source: null })} className={KNAPP_SEKUNDAR}>
-          <Icon name="allman.plus" size={16} />
-          Nytt avtal
-        </button>
-      )}
-    </div>
-  )
-}
-
-/** Historik som inte hör till urvalet: avslutade avtal (med Förnya) och importrester */
-export function Avtalshistorik() {
-  const k = useKundkort()
-  const { endedContracts, importLeftovers, replacedLeftovers } = k
-  return (
-    <>
-      {endedContracts.length > 0 && (
-        <details className="border border-slate-800 rounded-2xl">
-          <summary className="cursor-pointer min-h-[44px] px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
-            <Archive className="w-3.5 h-3.5 text-slate-500" />
-            Avslutade avtal ({endedContracts.length})
-          </summary>
-          <div className="px-4 pb-4 space-y-3">
-            <Avtalskort list={endedContracts} />
-          </div>
-          {/* Förnya: avtalswizarden förifylld med det gamla avtalet (bara admin, rutten finns bara där) */}
-          {k.isAdmin && k.onDataChanged && (
-            <div className="px-4 pb-4 flex flex-wrap gap-2">
-              {endedContracts.map((c) => (
-                <button key={c.id} type="button" onClick={() => void k.renewContract(c)} className={KNAPP_SEKUNDAR}>
-                  Förnya {contractDisplayName(c)}
-                </button>
-              ))}
-            </div>
-          )}
-        </details>
-      )}
-      {importLeftovers.length > 0 && (
-        <details className="border border-slate-700/50 rounded-2xl">
-          <summary className="cursor-pointer min-h-[44px] px-4 py-3 text-xs font-semibold text-slate-400 select-none flex items-center gap-2 hover:text-slate-200 transition-colors">
-            <Archive className="w-3.5 h-3.5 text-slate-500" />
-            Importrester ({importLeftovers.length})
-            <span className="font-normal text-slate-500">behöver konverteras eller städas</span>
-          </summary>
-          <div className="px-4 pb-4 space-y-3">
-            <Avtalskort list={importLeftovers} />
-          </div>
-          {k.canEdit && k.onDataChanged && (
-            <div className="px-4 pb-4 flex flex-wrap gap-2">
-              {importLeftovers.map((c) => (
-                <button key={c.id} type="button" onClick={() => k.setNyttAvtal({ source: `import:${c.id}` })} className={KNAPP_SEKUNDAR}>
-                  Skapa avtal av {contractDisplayName(c)}
-                </button>
-              ))}
-            </div>
-          )}
-        </details>
-      )}
-      {/* Redan ersatta importrester bär bara Oneflow-id:t. Raderas de återskapar
-          nattsynken dem som aktiva avtal, så de ligger kvar nedtonade. */}
-      {replacedLeftovers.length > 0 && (
-        <details className="border border-slate-800/60 rounded-2xl">
-          <summary className="cursor-pointer min-h-[44px] px-4 py-2.5 text-xs text-slate-500 select-none flex items-center gap-2 hover:text-slate-300 transition-colors">
-            <Archive className="w-3 h-3 text-slate-600" />
-            Ersatta av nyare avtal ({replacedLeftovers.length})
-            <span className="text-slate-600">teknisk koppling till Oneflow, ingen åtgärd behövs</span>
-          </summary>
-          <div className="px-4 pb-4 space-y-3">
-            <Avtalskort list={replacedLeftovers} />
-          </div>
-        </details>
-      )}
-    </>
-  )
-}
-
-/** Tidslinjen över avtalshändelser och kommande fakturor */
-export function Tidslinje() {
-  const k = useKundkort()
-  const laddar = useLaddarText(['tillagg', 'underlag'])
-  return (
-    <section aria-label="Tidslinje">
-      <SektionsRubrik rubrik="Tidslinje" />
-      <PlanFelruta />
-      {k.upcoming === null && !k.upcomingError && k.liveContracts.length > 0 && (
-        <p role="status" className="flex items-center gap-2 mb-3 text-sm text-slate-400">
-          <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
-          Kommande fakturor räknas fram ur avtalen
-        </p>
-      )}
-      {laddar ? <Laddar text={laddar} /> : <ContractTimeline events={k.timelineEvents} emptyText="Inga avtalshändelser ännu." />}
-    </section>
   )
 }

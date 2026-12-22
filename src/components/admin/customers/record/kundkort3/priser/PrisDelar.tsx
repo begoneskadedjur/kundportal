@@ -88,7 +88,7 @@ export function TreSorterPris({ utanPremie, onDolj }: { utanPremie: boolean; onD
         <button
           type="button"
           onClick={onDolj}
-          className="min-h-[44px] sm:min-h-[28px] text-xs font-medium text-[#20c58f] hover:text-[#5eead4] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+          className="min-h-[44px] sm:min-h-[28px] text-xs font-medium text-[#20c58f] hover:text-teal-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
         >
           Dölj förklaringen
         </button>
@@ -412,7 +412,7 @@ export function OvrigaTjanster({ grupper, antal, oppen, onVaxla }: { grupper: Tj
         type="button"
         onClick={onVaxla}
         aria-expanded={oppen}
-        className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+        className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-teal-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
       >
         Övriga {antal} tjänster, separat offert
         <Icon name="allman.chevron" size={16} className={`transition-transform ${oppen ? 'rotate-90' : ''}`} />

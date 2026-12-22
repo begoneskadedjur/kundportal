@@ -987,9 +987,11 @@ export function byggAttGora(u: AttGoraUnderlag): AttGoraRad[] {
     // platsen: Er referens fylls i i avtalets grupp Referenser.
     const harEnheter = (avtalById.get(cid)?.enheter.length ?? 0) > 0
     const refs = item.key === 'refs' && harEnheter
+    // Årspremien anges under Priser, inte i faktureringsreglerna
+    const premie = item.key === 'premium'
     ny({
       nyckel: `komplett:${cid}:${item.key}`,
-      avsnitt: refs ? 'enheter' : GRUPPENS_AVSNITT[item.group].avsnitt,
+      avsnitt: refs ? 'enheter' : premie ? 'priser' : GRUPPENS_AVSNITT[item.group].avsnitt,
       kallor: ['kompletthet'],
       rubrik: medAvtal(
         item.key === 'refs' && !harEnheter
@@ -1003,7 +1005,9 @@ export function byggAttGora(u: AttGoraUnderlag): AttGoraRad[] {
       knapp: refs ? 'Fyll i koder' : 'Fyll i',
       handling: refs
         ? { typ: 'avsnitt', avsnitt: 'enheter', under: null, enhet: null }
-        : { typ: 'grupp', contractId: cid, grupp: item.group, focusAnchor: false },
+        : premie
+          ? { typ: 'avsnitt', avsnitt: 'priser', under: null, enhet: null }
+          : { typ: 'grupp', contractId: cid, grupp: item.group, focusAnchor: false },
       contractId: cid,
       antal: 1,
     })

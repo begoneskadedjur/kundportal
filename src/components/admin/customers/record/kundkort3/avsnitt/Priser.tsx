@@ -13,13 +13,14 @@
 // - Prislistan för avrop och tillägg: vilken prislista som gäller (avtalets,
 //   delens, enhetens eller kundens, standardlistan, prisguiden), tjänsterna per
 //   styck och per timme och övriga tjänster som offereras.
-// - Så faktureras premien: frekvens, ankarmånad och avtalsåret (gruppen
-//   Fakturering) tills Fakturering och intäkter byggs om i etapp 11.
+// - Så faktureras premien: en länk till Fakturering och intäkter, Så
+//   faktureras kunden, där frekvens, ankarmånad och avtalsår ställs in
+//   (etapp 11). Gruppen Fakturering används här bara för att markera Premien.
 //
 // Grupperna byggs ovanpå AvtalsInstallningar (children) som Avtal och innehåll:
 // dess data, skrivningar och rutor används som de är. Ingen beräkning görs här.
 
-import { useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { useContext, useEffect, useMemo, useState } from 'react'
 import { ExternalLink } from 'lucide-react'
 import {
   BILLING_FREQUENCY_LABEL,
@@ -47,7 +48,7 @@ import { Icon } from '../../../../../icons/Icon'
 import { Laddar } from '../Felruta'
 import { useKundkort } from '../KundkortContext'
 import { AvsnittetsId } from '../avsnittetsId'
-import { Mangder, TommaAvtal, Urvalstext } from '../delar'
+import { FinnsUnder, Mangder, TommaAvtal, Urvalstext } from '../delar'
 import { AVSNITTETS_MANGDER } from '../avsnitt'
 import { AvtalsValjare, RubrikLank, TextLank } from '../avtal/AvtalsDelar'
 import {
@@ -201,22 +202,19 @@ function EttAvtal({ tc }: { tc: TreeContract }) {
 }
 
 function PrisSektioner({ tc, vy }: { tc: TreeContract; vy: AvtalsVy }) {
-  const faktureringRef = useRef<HTMLElement | null>(null)
+  const k = useKundkort()
+  const tillFakturering = () => k.openSection('fakturering', { under: 'sa' })
   return (
     <div className="flex flex-col gap-10 min-w-0">
-      <Premien tc={tc} vy={vy} onFakturering={() => faktureringRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} />
+      <Premien tc={tc} vy={vy} onFakturering={tillFakturering} />
       <Prisjustering vy={vy} />
       <Prislistan tc={tc} vy={vy} />
-      <PrisSektion
-        id="fakturering"
-        rubrik="Så faktureras premien"
-        hjalp={GRUPP_HJALP.fakturering}
-        under="Frekvens, ankarmånad och avtalsår. Flyttar till Fakturering och intäkter."
-        sektionRef={(el) => {
-          faktureringRef.current = el
-        }}
-      >
-        {vy.grupp('fakturering')}
+      <PrisSektion id="fakturering" rubrik="Så faktureras premien" hjalp={GRUPP_HJALP.fakturering} under="Frekvens, ankarmånad, avtalsår och tilläggsregler.">
+        <FinnsUnder
+          text="Hur och när premien faktureras, och varför, står under Fakturering och intäkter."
+          knapp="Så faktureras kunden"
+          onClick={tillFakturering}
+        />
       </PrisSektion>
     </div>
   )

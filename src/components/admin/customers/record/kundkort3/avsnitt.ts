@@ -33,7 +33,7 @@ export const AVSNITT: Record<AvsnittId, AvsnittInfo> = {
   loptid: { id: 'loptid', rubrik: 'Löptid och uppsägning', ikon: 'allman.klocka', beskrivning: 'Hur länge avtalet gäller, när det senast kan sägas upp och hur.' },
   arenden: { id: 'arenden', rubrik: 'Ärenden och kontroller', ikon: 'allman.kalender', beskrivning: 'Ärenden, kontroller mot avtalet och rumsanalysen.' },
   stationer: { id: 'stationer', rubrik: 'Stationer och tillägg', ikon: 'sok.stationer', beskrivning: 'Stationerna på plats, tilläggen och besluten om dem.' },
-  fakturering: { id: 'fakturering', rubrik: 'Fakturering och intäkter', ikon: 'sok.faktura', beskrivning: 'Hur kunden faktureras, fakturorna, intäkterna och betalningsspärren.' },
+  fakturering: { id: 'fakturering', rubrik: 'Fakturering och intäkter', ikon: 'sok.faktura', beskrivning: 'Hur kunden faktureras och varför, vad som kommer, vad som är skickat och vad kunden har betalat.' },
   kund: { id: 'kund', rubrik: 'Kunduppgifter', ikon: 'konto.kort', beskrivning: 'Kundnummer, organisationsnummer och referens.' },
   inloggning: { id: 'inloggning', rubrik: 'Kundens inloggning', ikon: 'allman.las', beskrivning: 'Kundens konton, roller och kontohistorik.' },
   anteckningar: { id: 'anteckningar', rubrik: 'Anteckningar', ikon: 'allman.anteckning', beskrivning: 'Kontorets anteckningar om kunden.' },
@@ -60,7 +60,8 @@ export function enheternasRubrik(opts: { harEnheter: boolean; regionskund: boole
 /** Underflikarna i Fakturering och intäkter */
 export const FAKTURERING_FLIKAR: { id: FaktureringUnder; rubrik: string }[] = [
   { id: 'sa', rubrik: 'Så faktureras kunden' },
-  { id: 'fakturor', rubrik: 'Fakturor och kommande' },
+  { id: 'kommande', rubrik: 'Kommande' },
+  { id: 'fakturor', rubrik: 'Fakturor' },
   { id: 'intakter', rubrik: 'Intäkter' },
   { id: 'sparr', rubrik: 'Betalningsspärr' },
 ]
@@ -80,6 +81,7 @@ export const AVSNITTETS_MANGDER: Record<AvsnittId | `fakturering.${FaktureringUn
   stationer: ['kontroller'],
   fakturering: [],
   'fakturering.sa': ['premie', 'omfattning'],
+  'fakturering.kommande': ['fakturor'],
   'fakturering.fakturor': ['fakturor', 'arenden', 'underlag'],
   'fakturering.intakter': ['fakturor', 'tillagg', 'arenden', 'underlag', 'arbetsrader'],
   'fakturering.sparr': [],

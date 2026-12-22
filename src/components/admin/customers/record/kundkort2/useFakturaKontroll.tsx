@@ -2,8 +2,9 @@
 // Kontrollera fakturorna i nya kundkortet: samma flöde som gemets och § 6:s
 // "kontrollera" i gamla avtalskartan. Planen räknas fram för kunden, jämförs
 // med fakturorna och visas i BillingPlanPreviewModal innan något skrivs.
-// Används av Att göra (Faktura att skapa) och inställningspanelens
-// Fakturering (Planera fakturor). Ingen ny fakturalogik: samma anrop som
+// Används av Att göra (Faktura att skapa), knappen Kontrollera fakturorna i
+// Fakturering och intäkter (kundkort 3, etapp 11) och avtalets
+// faktureringsregler (Planera fakturor). Ingen ny fakturalogik: samma anrop som
 // kartan (ContractInvoiceGenerator).
 
 import { useState } from 'react'
@@ -21,6 +22,8 @@ export interface FakturaKontroll {
   element: React.ReactNode
   /** Bumpas när planen skrivits, så att panelen läser om sin fakturaplan */
   appliedKey: number
+  /** Planen räknas fram (knappen visar att något händer) */
+  laddar: boolean
 }
 
 export function useFakturaKontroll(rootId: string, onChanged: () => void | Promise<void>): FakturaKontroll {
@@ -52,7 +55,7 @@ export function useFakturaKontroll(rootId: string, onChanged: () => void | Promi
         setPlan(null)
         toast.success(
           merged.summary.uncovered > 0
-            ? `Fakturorna stämmer redan. ${merged.summary.uncovered} passerad period saknar faktura i portalen, koppla den under Fakturering i avtalets inställningar.`
+            ? `Fakturorna stämmer redan. ${merged.summary.uncovered} passerad period saknar faktura i portalen, koppla den under Fakturering och intäkter, Så faktureras kunden.`
             : 'Fakturorna stämmer redan med avtalen.'
         )
       }
@@ -110,5 +113,5 @@ export function useFakturaKontroll(rootId: string, onChanged: () => void | Promi
     />
   )
 
-  return { open, element, appliedKey }
+  return { open, element, appliedKey, laddar: loading }
 }

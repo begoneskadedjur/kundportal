@@ -206,6 +206,8 @@ export interface RecordInvoice {
   vat_amount?: number | null
   sent_at?: string | null
   paid_at?: string | null
+  /** Portalen skapade fakturan ur en Fortnox-faktura som skickats direkt i Fortnox (kundkort 3, etapp 3 och 11) */
+  created_from_fortnox_at?: string | null
   /** Raderna, för att visa vilka avtal en samlad faktura bär och vad ett tillägg avser */
   items?: RecordInvoiceItem[]
 }
@@ -883,7 +885,7 @@ const LASARE: Record<Sekundar, (k: Karna) => Promise<Partial<CustomerRecordData>
         'id, customer_id, contract_id, case_id, invoice_type, invoice_number, status, ' +
           'subtotal, total_amount, billing_period_start, billing_period_end, ' +
           'is_historical, due_date, created_at, contract_invoice_kind, is_consolidated, invoice_marking, ' +
-          'balance_due, fortnox_document_number, notes, vat_amount, sent_at, paid_at, ' +
+          'balance_due, fortnox_document_number, notes, vat_amount, sent_at, paid_at, created_from_fortnox_at, ' +
           'items:invoice_items(contract_id, article_name, line_kind, quantity, unit_price, total_price, station_ids)'
       )
       .in('customer_id', k.familyIds)

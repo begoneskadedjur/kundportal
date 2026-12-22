@@ -1,7 +1,9 @@
 // src/components/admin/customers/record/useUpcomingInvoices.ts
 //
-// Kommande fakturor ur avtalskartans planerare, delade av Fakturering-fliken
-// (listan "Kommande fakturor") och Översiktens tidslinje. Två lager:
+// Kommande fakturor ur avtalskartans planerare, delade av Fakturering och
+// intäkter (underfliken Kommande, kundkort3/fakturering/Kommande.tsx, där
+// Varför per rad byggs ur planens period och avtalets regel i
+// kundkort3/fakturering/regler.ts) och Översiktens tidslinje. Två lager:
 //   upcoming  perioder som inte börjat, med eller utan utkast i databasen
 //   beyond    första perioden i nästa förlängning per avtal (inte planerad än),
 //             med sista uppsägningsdag och dagen utkastet skapas

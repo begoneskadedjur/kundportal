@@ -29,7 +29,7 @@ export function TextLank({ children, onClick, pil = true }: { children: ReactNod
     <button
       type="button"
       onClick={onClick}
-      className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+      className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-teal-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
     >
       {children}
       {pil && <Icon name="allman.chevron" size={16} />}
@@ -227,7 +227,7 @@ export function GrundfaktaLasvy({ v }: { v: GrundfaktaVarden }) {
         </FaktaPar>
         <FaktaPar etikett="Avtalet i Oneflow">
           {v.oneflowUrl ? (
-            <a href={v.oneflowUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#20c58f] hover:text-[#5eead4]">
+            <a href={v.oneflowUrl} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[#20c58f] hover:text-teal-300">
               Öppna
               <Icon name="rapport.oppna" size={16} />
             </a>
@@ -429,7 +429,7 @@ export function FlerAvtalLista({ rubrik, rader }: { rubrik: string; rader: FlerA
                 <button
                   type="button"
                   onClick={r.knapp.onClick}
-                  className="inline-flex items-center min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+                  className="inline-flex items-center min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-teal-300 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
                 >
                   {r.knapp.text}
                 </button>

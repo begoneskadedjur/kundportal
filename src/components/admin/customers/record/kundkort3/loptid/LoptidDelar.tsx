@@ -19,7 +19,7 @@ function Lank({ children, onClick, disabled }: { children: ReactNode; onClick: (
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] disabled:opacity-50 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
+      className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-teal-300 disabled:opacity-50 rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]"
     >
       {children}
     </button>

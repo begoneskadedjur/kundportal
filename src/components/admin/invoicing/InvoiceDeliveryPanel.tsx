@@ -1,8 +1,8 @@
 // src/components/admin/invoicing/InvoiceDeliveryPanel.tsx
 // Fakturavägen: hur kunden får sina fakturor och vart. Vägen sätts automatiskt
 // ur avtalet (src/shared/invoiceDelivery.ts). Rutan visar vägen, mottagaren,
-// varför och vad som stod i avtalet. På kundsidan (fliken Fakturering) kan den
-// ändras; ändringen sparas på kunden och Fortnox-kortet
+// varför och vad som stod i avtalet. På kundsidan (Fakturering och intäkter,
+// Så faktureras kunden, regeln Fakturan skickas) kan den ändras; ändringen sparas på kunden och Fortnox-kortet
 // (InvoiceDeliveryService.saveChoice). I fakturan visas den bara.
 import { useCallback, useEffect, useState } from 'react'
 import { AlertTriangle, Check, Mail, Pencil, RefreshCw } from 'lucide-react'

@@ -1,7 +1,8 @@
 // src/components/admin/customers/record/PaymentBlockSection.tsx
 // Betalningsspärren på kundkortet (3.128.0):
 // - PaymentBlockStrip: röd rad under sidhuvudet i alla flikar när kunden är spärrad
-// - PaymentBlockSection: fliken Fakturering. Status, manuell spärr, hävning
+// - PaymentBlockSection: Fakturering och intäkter, underfliken Betalningsspärr
+//   (kundkort 3). Etapp 11 lade till rutan Det här gör en spärr. Status, manuell spärr, hävning
 //   (kommentar krävs, auto-spärr pausar automatiken till ett datum), paus,
 //   undantag per faktura och historik.
 // Hävning görs BARA här; Skapa ärende och övriga stopp har ingen förbikoppling.
@@ -30,6 +31,14 @@ import {
   type PaymentBlockSettings,
   type PaymentBlockStatus,
 } from '../../../../services/paymentBlockService'
+
+/** Vad en spärr gör, samma regler som KUND_HJALP.betalningssparr */
+const SPARREN_GOR = [
+  'Skapa ärende, bokningar och kundens förfrågningar i kundportalen stoppas.',
+  'Följeärenden, återbesök och återkommande scheman varnar men stoppas inte.',
+  'En spärr på huvudkontoret gäller alla enheter.',
+  'Spärren hävs bara här.',
+]
 
 // ─── Gemensam hämtning ──────────────────────────────────────────────────
 
@@ -307,6 +316,19 @@ export default function PaymentBlockSection({
           är äldre än {settings.days_after_due} dagar efter förfallodagen. Fakturor som bara skickas direkt från Fortnox räknas inte.
         </p>
       )}
+
+      {/* Vad en spärr gör (kundkort 3, etapp 11, skissens k_multi_fakt_betalningsspärr) */}
+      <div className="mt-5 rounded-2xl border border-slate-700 px-4 py-3">
+        <h4 className="text-[10.5px] font-bold uppercase tracking-[.12em] text-slate-500 pb-2">Det här gör en spärr</h4>
+        <ul className="flex flex-col gap-1.5 text-sm text-slate-200">
+          {SPARREN_GOR.map((t) => (
+            <li key={t} className="flex items-start gap-2">
+              <Icon name="allman.bock" size={16} className="mt-0.5 text-[#20c58f] flex-shrink-0" />
+              <span>{t}</span>
+            </li>
+          ))}
+        </ul>
+      </div>
 
       {invoices.length > 0 && (
         <div className="pt-6">

@@ -45,6 +45,19 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.5.0',
+    date: '2026-12-22',
+    title: 'Kundkortet: Fakturering och intäkter, mobil och små kunder',
+    items: [
+      { kind: 'nyhet', text: 'Fakturering och intäkter börjar med en mening om hur kunden faktureras, och varje regel har ett Varför' },
+      { kind: 'nyhet', text: 'Kommande fakturor förklarar sig själva: Varför den här fakturan? på varje rad' },
+      { kind: 'nyhet', text: 'Fakturorna visar var de kommer från: portalen, skapad ur Fortnox eller importerad. Att rätta står överst' },
+      { kind: 'andring', text: 'Fakturering ställs in på ett ställe. Översikt, Priser och Avtal och innehåll länkar dit' },
+      { kind: 'andring', text: 'Kundkortet fungerar i mobilen med menyknapp, och små kunder ser kortet utan väljare' },
+      { kind: 'buggfix', text: 'Länkarna i Avtal, Löptid och Priser syns i ljust tema' },
+    ],
+  },
+  {
     version: '4.4.0',
     date: '2026-12-22',
     title: 'Kundkortet: Löptid och uppsägning, Priser och prislista',

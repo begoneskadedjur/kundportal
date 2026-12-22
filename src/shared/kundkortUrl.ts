@@ -5,7 +5,7 @@
 // Ny form: ?avsnitt=<id>&urval=<urval>&under=<underflik>
 //   avsnitt  ett av avsnitten i menyn (AVSNITT_IDS)
 //   urval    samma format som förut: enhet:<id>[:<avtal>], del:<id>, avrop:<avtal>, avtal:<id>
-//   under    underfliken i Fakturering och intäkter (sa, fakturor, intakter, sparr)
+//   under    underfliken i Fakturering och intäkter (sa, kommande, fakturor, intakter, sparr)
 //   avtal    läses som urval=avtal:<id> när urval saknas
 // Uppgifter som öppnas ovanpå avsnittet: ?todo=<uppgift>&contract=<id>&unit=<id>.
 //
@@ -35,7 +35,7 @@ export const AVSNITT_IDS = [
 export type AvsnittId = (typeof AVSNITT_IDS)[number]
 
 /** Underflikarna i Fakturering och intäkter */
-export const FAKTURERING_UNDER = ['sa', 'fakturor', 'intakter', 'sparr'] as const
+export const FAKTURERING_UNDER = ['sa', 'kommande', 'fakturor', 'intakter', 'sparr'] as const
 export type FaktureringUnder = (typeof FAKTURERING_UNDER)[number]
 
 /** Avtalets inställningsgrupper (samma namn som SettingsGroup i contractCompleteness.ts) */
@@ -54,9 +54,11 @@ export const isInstallningsgrupp = (v: string | null | undefined): v is Installn
   !!v && (INSTALLNINGSGRUPPER as readonly string[]).includes(v)
 
 /**
- * Avsnittet där en inställningsgrupp ligger i etapp 4. Gruppen Fakturering
- * (premien, faktureringsrytmen och avtalsdagen) ligger under Priser och
- * prislista tills etapp 9 och 11 delar den.
+ * Avsnittet där en inställningsgrupp ligger. Gruppen Fakturering (avtalets
+ * faktureringsregler: rytm, ankarmånad, avtalsår och tilläggsregler) ligger
+ * sedan etapp 11 under Fakturering och intäkter, Så faktureras kunden.
+ * Premien ligger under Priser och prislista; funktioner och länkar som gäller
+ * premien anger avsnittet priser själva.
  */
 export const GRUPPENS_AVSNITT: Record<Installningsgrupp, { avsnitt: AvsnittId; under: FaktureringUnder | null }> = {
   avtalet: { avsnitt: 'avtal', under: null },
@@ -64,7 +66,7 @@ export const GRUPPENS_AVSNITT: Record<Installningsgrupp, { avsnitt: AvsnittId; u
   innehall: { avsnitt: 'avtal', under: null },
   uppfoljning: { avsnitt: 'avtal', under: null },
   prislista: { avsnitt: 'priser', under: null },
-  fakturering: { avsnitt: 'priser', under: null },
+  fakturering: { avsnitt: 'fakturering', under: 'sa' },
   referenser: { avsnitt: 'fakturering', under: 'sa' },
   loptid: { avsnitt: 'loptid', under: null },
 }
@@ -133,7 +135,8 @@ export interface KundkortVy {
  *   utan avtal): Stationer och tillägg med beslutsrutan öppen.
  * - Avtalsdag att kontrollera (?todo=anchor_verify): Fakturering och
  *   intäkter, Så faktureras kunden, med gruppen Fakturering och
- *   kontrollformuläret öppet. ?panel=fakturering utan uppgiften: Priser.
+ *   kontrollformuläret öppet. ?panel=fakturering utan uppgiften: samma
+ *   plats (avtalets faktureringsregler), ?avsnitt=priser&panel=fakturering: Premien.
  * - Övriga uppgifter: rutan öppnas ovanpå avsnittet uppgiften hör till.
  * - ?panel=<grupp>: gruppens avsnitt med gruppen öppen.
  * - ?tab=<gammal flik>: se gammalFlikTillAvsnitt.

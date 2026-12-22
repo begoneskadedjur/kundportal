@@ -11,6 +11,7 @@ import { Icon } from '../../../../icons/Icon'
 import { useKundkort } from './KundkortContext'
 import { useAvsnittsRubrik } from './Meny'
 import { FUNKTIONER, HITTA_HANDELSE, sokFunktioner, type Funktion } from './funktioner'
+import { GRUPPENS_AVSNITT } from '../../../../../shared/kundkortUrl'
 
 export default function HittaIKundkortet() {
   const k = useKundkort()
@@ -51,8 +52,12 @@ export default function HittaIKundkortet() {
     }
   }, [oppen])
 
-  // Anteckningar finns bara för kontoret
-  const lista = useMemo(() => FUNKTIONER.filter((f) => f.avsnitt !== 'anteckningar' || k.isOffice), [k.isOffice])
+  // Anteckningar finns bara för kontoret. Raden Du tittar på finns inte för
+  // en liten kund (samma regel som döljer Urvalsrad), så inte heller funktionen.
+  const lista = useMemo(
+    () => FUNKTIONER.filter((f) => (f.avsnitt !== 'anteckningar' || k.isOffice) && !(k.litenKund && f.var === 'raden Du tittar på')),
+    [k.isOffice, k.litenKund]
+  )
   const traffar = useMemo(() => sokFunktioner(fraga, rubrik, lista), [fraga, rubrik, lista])
 
   useEffect(() => {
@@ -63,8 +68,13 @@ export default function HittaIKundkortet() {
     setOppen(false)
     const tc = k.avsnittetsAvtal
     if (f.grupp && tc && !tc.contract.fromCustomerRow && k.onDataChanged) {
-      k.openSettingsGroup(tc.contract.id, f.grupp)
-      return
+      // Gruppen Fakturering markerar Premien under Priser men ligger själv
+      // under Fakturering och intäkter: funktionens avsnitt gäller
+      if (GRUPPENS_AVSNITT[f.grupp].avsnitt === f.avsnitt) {
+        k.openSettingsGroup(tc.contract.id, f.grupp)
+        return
+      }
+      k.setSettingsOpen({ contractId: tc.contract.id, group: f.grupp, focusAnchor: false, jump: Date.now() })
     }
     k.openSection(f.avsnitt, f.avsnitt === 'fakturering' ? { under: f.under ?? null } : undefined)
   }

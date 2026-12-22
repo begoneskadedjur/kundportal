@@ -135,8 +135,9 @@ function Rutor() {
           onClose={() => k.setNyttAvtal(null)}
           onCreated={async (id) => {
             await k.handleChanged()
-            // Det nya avtalet: gruppen Fakturering under Priser, där årspremien sätts
-            k.openSettingsGroup(id, 'fakturering')
+            // Det nya avtalet: Premien under Priser, där årspremien sätts
+            k.setSettingsOpen({ contractId: id, group: 'fakturering', focusAnchor: false, jump: Date.now() })
+            k.openSection('priser')
             k.setRawUrval(`avtal:${id}`)
           }}
         />
@@ -174,7 +175,7 @@ export default function KundkortRam() {
   const regionRow = root.is_regional && !customer.is_regional && customer.region_customer_id ? units.find((u) => u.id === customer.region_customer_id) : undefined
 
   return (
-    <div>
+    <div className="min-w-0">
       <RecordHeader
         customer={customer}
         root={root}
@@ -204,7 +205,7 @@ export default function KundkortRam() {
       <Urvalsrad />
 
       <div className="mt-5 grid grid-cols-1 lg:grid-cols-[248px_minmax(0,1fr)] gap-5 items-start">
-        <div className="lg:sticky lg:top-4">
+        <div className="min-w-0 lg:sticky lg:top-4">
           <Meny />
         </div>
 
@@ -216,9 +217,9 @@ export default function KundkortRam() {
             if (id === 'anteckningar' && !k.isOffice) return null
             const Komponent = AVSNITT_KOMPONENT[id]
             return (
-              <section key={id} hidden={!visas} aria-labelledby={`avsnitt-${id}`}>
+              <section key={id} hidden={!visas} aria-labelledby={`avsnitt-${id}`} className="min-w-0">
                 <header className="mb-5">
-                  <h2 id={`avsnitt-${id}`} className="text-xl font-semibold text-slate-50">
+                  <h2 id={`avsnitt-${id}`} className="text-xl font-semibold text-slate-50 break-words">
                     {rubrik(id)}
                   </h2>
                   <p className="text-sm text-slate-400 mt-0.5">{AVSNITT[id].beskrivning}</p>

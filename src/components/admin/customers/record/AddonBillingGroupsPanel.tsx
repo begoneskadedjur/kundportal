@@ -1,6 +1,8 @@
 // src/components/admin/customers/record/AddonBillingGroupsPanel.tsx
-// Faktureringsgrupper för tilläggsstationer (2026-11-03) i inställningspanelens
-// grupp Innehåll och utrustning, bara för avtal med nya tilläggsregler (v2).
+// Faktureringsgrupper för tilläggsstationer (2026-11-03), bara för avtal med
+// nya tilläggsregler (v2). Kundkort 3, etapp 11: visas i avtalets
+// faktureringsregler (kundkort2/FaktureringsRegler.tsx) under Fakturering och
+// intäkter, Så faktureras kunden.
 // Kontoret skapar grupper (namn, intervall, startdag, märkning) och väljer
 // grupp per § 6-rad. Rader utan grupp följer tilläggens vanliga regler.
 // Platt text med statuspunkt, inga piller; ikonknappar med aria-label.

@@ -26,19 +26,18 @@ import type { FrameworkAgreement } from '../../../../../services/contractScopeSe
 import type { AdhocInvoiceGrouping } from '../../../../../services/customerBillingService'
 import type { ContractReviewInfo } from '../../../../../services/contractReviewService'
 import ScheduleFromFollowupPanel from '../ScheduleFromFollowupPanel'
-import ContractPremiumSection, { type PremiumPlanEntry } from '../ContractPremiumSection'
+import type { PremiumPlanEntry } from '../ContractPremiumSection'
 import type { useContractIndexStatus } from '../ContractIndexPanels'
 import { termWatch } from '../ContractTermSection'
 import type { AvropCatalog, AvropService } from '../ContractPriceListSection'
 import { billingModelOf, isAddonLabourLine, MODEL_LABEL, siteOf, type BillingModel } from '../ContractEquipmentSection'
 import type { ContractContent } from '../ContractContentSection'
-import ContractBillingModePanel from '../ContractBillingModePanel'
+import FaktureringsRegler from './FaktureringsRegler'
 import TillaggBeslutas from './TillaggBeslutas'
 import AddonCoveragePanel from '../AddonCoveragePanel'
-import AddonBillingGroupsPanel from '../AddonBillingGroupsPanel'
 import type { ContractFollowup, UnitFollowup } from '../contractFollowup'
 import DateField from '../../../../ui/DateField'
-import { FALT_KOMPAKT, KUNDKORT_INK, LANK, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TEXTFALT } from './styles'
+import { FALT_KOMPAKT, LANK, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TEXTFALT } from './styles'
 import { synligaTjanster } from '../kundkort3/avtal/innehall'
 import { Falt, MedTips, StatusPunkt } from './ui'
 import { AVTAL_HJALP } from './installningarHjalp'
@@ -129,6 +128,20 @@ export interface GruppData {
 
 // ---------------------------------------------------------------------------
 // Småbitar
+
+/**
+ * Till Fakturering och intäkter, Så faktureras kunden. Går via adressen (som
+ * visaAttGora): kundkortet läser ?avsnitt= och ?under= vid popstate, urvalet
+ * står kvar.
+ */
+function visaFaktureringsregler(): void {
+  if (typeof window === 'undefined') return
+  const url = new URL(window.location.href)
+  url.searchParams.set('avsnitt', 'fakturering')
+  url.searchParams.set('under', 'sa')
+  window.history.pushState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`)
+  window.dispatchEvent(new PopStateEvent('popstate', { state: window.history.state }))
+}
 
 /** Underrubrik inne i en grupp, med valfri (i) efter */
 function Under({ children, hjalp }: { children: ReactNode; hjalp?: string }) {
@@ -873,10 +886,13 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
           ? 'Med premiens perioder, en faktura per enhetens referenskod. Utan premie årsvis på avtalsdagen. Tilläggen löper med avtalet och slutar när avtalet slutar.'
           : 'Egen faktura i samband med avtalets årsfaktura. Tilläggen löper med avtalet och slutar när avtalet slutar.'}
       </p>
-      {/* Faktureringsgrupper: bara nya tilläggsregler */}
-      {c.addon_rules === 'v2' && (
-        <AddonBillingGroupsPanel contract={c} archived={false} unitNameOf={d.unitNameOf} reloadKey={d.contentReloadKey} onChanged={d.onBillingModeChanged} />
-      )}
+      {/* Tilläggsregler och faktureringsgrupper ställs in under Fakturering och intäkter (etapp 11) */}
+      <p className="text-sm text-slate-400 pt-2">
+        {c.addon_rules === 'v2' ? 'Tilläggsreglerna och faktureringsgrupperna' : 'Tilläggsreglerna'} ställs in under Fakturering och intäkter.{' '}
+        <button type="button" onClick={visaFaktureringsregler} className={LANK}>
+          Så faktureras kunden
+        </button>
+      </p>
     </div>
   )
 }
@@ -885,50 +901,13 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
 // Fakturering
 
 /**
- * Faktureringsreglerna: frekvens, ankarmånad, perioder utan faktura, nästa
- * faktura, samlingsfaktura och avtalsåret (ContractBillingModePanel). Premien,
+ * Gruppen Fakturering: avtalets faktureringsregler (FaktureringsRegler.tsx,
+ * kundkort 3 etapp 11, visas under Fakturering och intäkter). Premien,
  * trappan, Korrigera pris, kontrollerat och prisjusteringen ligger sedan
- * kundkort 3 etapp 9 i PremieGrupp.tsx (avsnittet Priser och prislista).
- * Gruppen flyttar till Fakturering och intäkter i etapp 11.
+ * etapp 9 i PremieGrupp.tsx (avsnittet Priser och prislista).
  */
 export function FaktureringGrupp({ d }: { d: GruppData }) {
-  const c = d.contract
-  return (
-    <div>
-      <ContractPremiumSection
-        del="fakturering"
-        contract={c}
-        premiumEvents={d.premiumEvents}
-        annualInForce={d.annualInForce}
-        ink={KUNDKORT_INK}
-        inputClass={FALT_KOMPAKT}
-        archived={false}
-        mode="settings"
-        invoiceMode={d.invoiceMode}
-        planEntries={d.planEntries}
-        handEditedIds={d.handEditedIds}
-        onLinkFortnox={d.onLinkFortnox}
-        onSavePremium={d.onSavePremium}
-        onConfirmPremium={d.onConfirmPremium}
-        onAddPremiumEvent={d.onAddPremiumEvent}
-        review={d.review}
-        onMarkReviewed={d.onMarkReviewed}
-      />
-      <p className="mt-4 pt-3 border-t border-slate-800 text-sm text-slate-400">
-        Faktureras {d.invoiceMode === 'consolidated' ? 'på kundens samlingsfaktura, som egen rad' : 'på egen faktura'}. Samlingsfakturan väljs i kundens inställningar.
-      </p>
-      <ContractBillingModePanel
-        contract={c}
-        archived={false}
-        canApprove={d.canApprove}
-        oneflowUrl={d.oneflowUrl}
-        adhoc={d.adhoc}
-        focusAnchor={d.focusAnchor}
-        onChanged={d.onBillingModeChanged}
-        onOpenPlan={d.onOpenPlan}
-      />
-    </div>
-  )
+  return <FaktureringsRegler d={d} />
 }
 
 // ---------------------------------------------------------------------------

@@ -13,15 +13,21 @@
 //   Väntar på godkännande utkast som inte nått kunden, räknas inte som fakturerat
 // Klassning, läge och summor kommer från src/shared/kundkortTal.ts (samma
 // källa som Intäkter och Översikten), beslut 2026-12-21.
-// Kommande fakturor räknas ur avtalskartans planerare och visas utan att
-// finnas i databasen; klick öppnar en förhandsvisning.
+// Kundkort 3, etapp 11: underfliken Fakturor i Fakturering och intäkter.
+// Kommande fakturor visas under egen underflik (kundkort3/fakturering/
+// Kommande.tsx). Visa: Alla, Årspremie, Tillägg, Ärenden eller Obetalda.
+// Varje faktura är märkt med var den kommer från, som platt text:
+//   Portalen               skapad och skickad av portalen
+//   Skapad ur Fortnox      skickad direkt i Fortnox, skapad som portalfaktura
+//                          (invoices.created_from_fortnox_at, etapp 3)
+//   Importerad ur Fortnox  historik med F-nummer
+//   Importerad             historik från tiden före portalen
 //
-// Fakturor skapade i portalen är klickbara och öppnar hela fakturan.
-// Fortnox-importerad historik (is_historical) är läsbar men inte klickbar —
-// det finns inget underlag i systemet att öppna.
+// Fakturor i portalen öppnar hela fakturan. Importerad historik öppnas i en
+// läsvy med rader och saldo.
 
 import { lazy, Suspense, useMemo, useState } from 'react'
-import { AlertTriangle, CalendarClock, CheckCircle2, ChevronRight, Circle, Clock, XCircle } from 'lucide-react'
+import { AlertTriangle, CheckCircle2, ChevronRight, Circle, Clock, XCircle } from 'lucide-react'
 import {
   contractDisplayName,
   customerRowName,
@@ -42,11 +48,7 @@ import {
   kvarExMoms,
   type FakturaLage,
 } from '../../../../shared/kundkortTal'
-import type { BillingPlanEntry } from '../../../../services/contractInvoiceGenerator'
-import { useUpcomingInvoices } from './useUpcomingInvoices'
-import { Icon } from '../../../icons/Icon'
 import InvoiceSlip, { type SlipVariant } from './InvoiceSlip'
-import PlannedInvoicePreviewModal from './PlannedInvoicePreviewModal'
 import ImportedInvoicePreviewModal from './ImportedInvoicePreviewModal'
 
 const InvoiceDetailModal = lazy(() => import('../../invoicing/InvoiceDetailModal'))
@@ -90,11 +92,31 @@ function invoiceKind(inv: RecordInvoice): InvoiceKind {
   return SLAG_TILL_KIND[fakturaSlag(inv)]
 }
 
-const PLAN_KIND_LABEL: Record<string, string> = {
-  premium: 'Årspremie',
-  equipment: 'Tilläggsstationer, per år',
-  equipment_monthly: 'Tilläggsstationer, per månad',
-  equipment_gap: 'Tillägg från utsättning',
+/** Var fakturan kommer från, platt text på raden */
+type Ursprungsmarkning = 'Portalen' | 'Skapad ur Fortnox' | 'Importerad ur Fortnox' | 'Importerad'
+function ursprungsmarkning(inv: RecordInvoice & { created_from_fortnox_at?: string | null }): Ursprungsmarkning {
+  if (inv.created_from_fortnox_at) return 'Skapad ur Fortnox'
+  if (inv.is_historical) return fakturaUrsprung(inv) === 'fortnox_import' ? 'Importerad ur Fortnox' : 'Importerad'
+  return 'Portalen'
+}
+
+/** Visa: vilka fakturor listan tar med */
+type Visa = 'alla' | 'premie' | 'tillagg' | 'arenden' | 'obetalda'
+const VISA: { id: Visa; rubrik: string }[] = [
+  { id: 'alla', rubrik: 'Alla' },
+  { id: 'premie', rubrik: 'Årspremie' },
+  { id: 'tillagg', rubrik: 'Tillägg' },
+  { id: 'arenden', rubrik: 'Ärenden' },
+  { id: 'obetalda', rubrik: 'Obetalda' },
+]
+function visas(inv: RecordInvoice, visa: Visa): boolean {
+  if (visa === 'alla') return true
+  if (visa === 'obetalda') {
+    const l = fakturaLage(inv)
+    return l === 'skickad' || l === 'delbetald' || l === 'forfallen'
+  }
+  const slag = fakturaSlag(inv)
+  return visa === 'premie' ? slag === 'premie' : visa === 'tillagg' ? slag === 'tillagg' : slag === 'arbete'
 }
 
 interface Props {
@@ -106,14 +128,12 @@ interface Props {
   cases: RecordCase[]
   /** Faktureringsunderlag — Fortnox-rader som aldrig blev invoices */
   billingItems: RecordBillingItem[]
-  /** Kommande fakturor som kundkortet redan räknar (samma plan, räknas inte två gånger) */
-  sharedUpcoming?: { upcoming: BillingPlanEntry[] | null; error: string | null }
 }
 
-export default function BillingChainSection({ root, contracts, invoices, cases, billingItems, sharedUpcoming }: Props) {
+export default function BillingChainSection({ root, contracts, invoices, cases, billingItems }: Props) {
   const [openInvoiceId, setOpenInvoiceId] = useState<string | null>(null)
-  const [openPlanned, setOpenPlanned] = useState<BillingPlanEntry | null>(null)
   const [openImported, setOpenImported] = useState<RecordInvoice | null>(null)
+  const [visa, setVisa] = useState<Visa>('alla')
 
   const contractNames = useMemo(() => new Map(contracts.map((c) => [c.id, contractDisplayName(c)])), [contracts])
   /** Radens beskrivning: vilket avtal, eller vad tillägget/ärendet avser. */
@@ -143,12 +163,13 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
     // Utkast och fakturor som väntar på godkännande har inte nått kunden och
     // står på egen rad, inte bland det fakturerade.
     const pending = (i: RecordInvoice) => fakturaLage(i) === 'utkast'
+    const lista = invoices.filter((i) => visas(i, visa))
     return {
-      premium: invoices.filter((i) => !pending(i) && invoiceKind(i) === 'premium').sort(byPeriod),
-      extra: invoices.filter((i) => !pending(i) && invoiceKind(i) !== 'premium').sort(byPeriod),
-      pending: invoices.filter(pending).sort(byPeriod),
+      premium: lista.filter((i) => !pending(i) && invoiceKind(i) === 'premium').sort(byPeriod),
+      extra: lista.filter((i) => !pending(i) && invoiceKind(i) !== 'premium').sort(byPeriod),
+      pending: lista.filter(pending).sort(byPeriod),
     }
-  }, [invoices])
+  }, [invoices, visa])
 
   // Samma summor som Intäkter och Översikten: fakturerat (aldrig utkast),
   // underlag utan faktura och utförda ärenden före portalen med beloppsspärren.
@@ -173,24 +194,10 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
     }
   }, [invoices, cases, billingItems, root.id])
 
-  // Kommande fakturor ur avtalskartans planerare (delad med Översiktens
-  // tidslinje): utkast som finns, perioder som skapas, och första perioden
-  // efter horisonten. Se useUpcomingInvoices.
-  const { upcoming, error: upcomingError, beyond } = useUpcomingInvoices(root.id, contracts, invoices.length, sharedUpcoming)
-
-  const describePlanned = (e: BillingPlanEntry): string => {
-    const kind = PLAN_KIND_LABEL[e.kind ?? 'premium'] ?? 'Årspremie'
-    if (e.consolidated) {
-      const n = new Set((e.rows ?? []).map((r) => r.contract_id).filter(Boolean)).size
-      return `${kind} · samlad faktura${n > 1 ? ` · ${n} avtal` : ''}`
-    }
-    const name = e.contractLabel ?? (e.contractId ? contractNames.get(e.contractId) : null)
-    return name ? `${kind} · ${name}` : kind
-  }
-
-  if (invoices.length === 0 && totals.caseRevenue === 0 && totals.orphanItems.length === 0 && (upcoming?.length ?? 0) === 0) {
+  if (invoices.length === 0 && totals.caseRevenue === 0 && totals.orphanItems.length === 0) {
     return <p className="text-sm text-slate-500">Inga fakturor registrerade för kunden.</p>
   }
+  const tomtFilter = visa !== 'alla' && groups.pending.length + groups.premium.length + groups.extra.length === 0
 
   return (
     <div className="space-y-5">
@@ -215,6 +222,25 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
           />
         )}
       </div>
+
+      {/* Visa: platt text, den valda understruken (som underflikarna) */}
+      <div role="group" aria-label="Visa fakturor" className="flex flex-wrap items-center gap-x-4 gap-y-1">
+        <span className="text-sm text-slate-500">Visa</span>
+        {VISA.map((v) => (
+          <button
+            key={v.id}
+            type="button"
+            aria-pressed={visa === v.id}
+            onClick={() => setVisa(v.id)}
+            className={`min-h-[44px] text-sm border-b-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] rounded-sm ${
+              visa === v.id ? 'border-[#20c58f] text-slate-50 font-semibold' : 'border-transparent text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            {v.rubrik}
+          </button>
+        ))}
+      </div>
+      {tomtFilter && <p className="text-sm text-slate-500">Inga fakturor att visa med det valet.</p>}
 
       {/* Väntar på godkännande: har inte nått kunden och räknas inte som fakturerat */}
       {groups.pending.length > 0 && (
@@ -250,105 +276,9 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
         />
       )}
 
-      {/* Kommande fakturor: ur planeraren, finns inte i databasen. Klick visar
-          fakturan som den kommer att se ut. */}
-      {contracts.length > 0 && (
-        <section>
-          <div className="flex items-baseline gap-3 pb-1.5 border-b border-slate-800">
-            <h3 className="text-sm font-semibold text-slate-100">Kommande fakturor</h3>
-            <span className="text-xs text-slate-500 truncate">
-              ur avtalen, så länge de inte sägs upp
-            </span>
-            {upcoming && upcoming.length > 0 && (
-              <span className="ml-auto text-xs text-slate-400 tabular-nums shrink-0">
-                {formatKr(upcoming.reduce((s, e) => s + (e.planned?.subtotal ?? 0), 0))} <span className="text-slate-600">ex moms</span>
-              </span>
-            )}
-          </div>
-          {upcoming === null && !upcomingError && (
-            <p role="status" className="flex items-center gap-2 text-xs text-slate-400 mt-2">
-              <Icon name="allman.laddar" size={16} className="animate-spin text-[#20c58f]" />
-              Kommande fakturor räknas fram ur avtalen
-            </p>
-          )}
-          {upcomingError && <p className="text-xs text-amber-300 mt-2">{upcomingError}</p>}
-          {upcoming && upcoming.length === 0 && beyond.length === 0 && (
-            <p className="text-xs text-slate-500 mt-2">Inga kommande perioder: avtalet är uppsagt eller faktureringen pausad.</p>
-          )}
-          {upcoming && (upcoming.length > 0 || beyond.length > 0) && (
-            <ul className="divide-y divide-slate-800/60 mt-1">
-              {upcoming.map((e, i) => {
-                const p = e.planned!
-                const exists = e.action !== 'create' && !!e.existingId
-                const existingNumber = exists ? invoices.find((inv) => inv.id === e.existingId)?.invoice_number : null
-                return (
-                  <li key={`${e.contractId ?? 'c'}-${e.kind ?? 'premium'}-${p.periodStart}-${i}`}>
-                    <button
-                      type="button"
-                      onClick={() => (exists ? setOpenInvoiceId(e.existingId!) : setOpenPlanned(e))}
-                      className="w-full flex items-center gap-3 px-2 py-2 -mx-2 rounded-lg text-left hover:bg-slate-800/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] transition-colors group"
-                      title={exists ? 'Öppna utkastet' : 'Visa fakturan som den kommer att se ut'}
-                    >
-                      {exists ? (
-                        <InvoiceSlip variant="pending" size={24} />
-                      ) : (
-                        <span className="w-6 h-6 rounded-md border border-dashed border-slate-600 flex items-center justify-center shrink-0">
-                          <CalendarClock className="w-3.5 h-3.5 text-slate-500" />
-                        </span>
-                      )}
-                      <span className="text-xs text-slate-400 tabular-nums w-[76px] shrink-0">
-                        {formatMonthSv(p.periodStart)}
-                      </span>
-                      <span className="text-sm text-slate-200 tabular-nums w-24 shrink-0 text-right">
-                        {formatKr(p.subtotal)}
-                      </span>
-                      <span className="flex items-center gap-1.5 w-24 shrink-0 text-slate-500">
-                        <Circle className="w-3.5 h-3.5 shrink-0" />
-                        <span className="text-xs">{exists ? 'Utkast finns' : 'Planerad'}</span>
-                      </span>
-                      <span className="text-xs text-slate-500 truncate min-w-0 flex-1">
-                        {describePlanned(e)}
-                        {existingNumber && <span className="font-mono"> · {existingNumber}</span>}
-                        <span className="text-slate-600">
-                          {exists ? ` · skickas till Fortnox när den godkänts` : ` · skapas ${datum(p.invoiceDate)}`}
-                        </span>
-                      </span>
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-700 group-hover:text-[#20c58f] transition-colors shrink-0" />
-                    </button>
-                  </li>
-                )
-              })}
-              {/* Därefter: avtalet rullar vidare. Nästa period efter de kända,
-                  med datumet fakturan skapas och sista dag att säga upp. */}
-              {beyond.map((b) => (
-                <li key={`beyond-${b.contract.id}-${b.periodStart}`} className="flex items-center gap-3 px-2 py-2 -mx-2 text-slate-500">
-                  <span className="w-6 h-6 rounded-md border border-dotted border-slate-700 flex items-center justify-center shrink-0">
-                    <CalendarClock className="w-3.5 h-3.5 text-slate-600" />
-                  </span>
-                  <span className="text-xs tabular-nums w-[76px] shrink-0">{formatMonthSv(b.periodStart)}</span>
-                  <span className="text-sm tabular-nums w-24 shrink-0 text-right text-slate-400">{formatKr(b.amount)}</span>
-                  <span className="flex items-center gap-1.5 w-24 shrink-0">
-                    <Circle className="w-3.5 h-3.5 shrink-0 opacity-60" />
-                    <span className="text-xs">Därefter</span>
-                  </span>
-                  <span className="text-xs truncate min-w-0 flex-1">
-                    {contracts.length > 1 ? `${contractDisplayName(b.contract)} · ` : ''}
-                    {datum(b.periodStart)} till {datum(b.periodEnd)}
-                    <span className="text-slate-600"> · utkastet skapas {datum(b.planDate)}</span>
-                    {b.noticeDeadline && (
-                      <span className="text-slate-600"> om avtalet inte sägs upp senast {datum(b.noticeDeadline)}</span>
-                    )}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </section>
-      )}
-
       {/* Fortnox-fakturor som bara finns i faktureringsunderlaget. Läsbara men
           inte klickbara — det finns inget underlag i portalen att öppna. */}
-      {totals.orphanItems.length > 0 && (
+      {visa === 'alla' && totals.orphanItems.length > 0 && (
         <section>
           <div className="flex items-baseline gap-3 pb-1.5 border-b border-slate-800">
             <h3 className="text-sm font-semibold text-slate-100">Importerad historik</h3>
@@ -375,8 +305,8 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
                   {b.invoice_number && <span className="font-mono">{/^\d+$/.test(b.invoice_number) ? `F-${b.invoice_number}` : b.invoice_number}</span>}
                   {b.article_name && <span> · {b.article_name}</span>}
                 </span>
-                <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-slate-600 border border-slate-700/70 rounded px-1.5 py-0.5">
-                  {b.invoice_number && /^\d+$/.test(b.invoice_number) ? 'Fortnox' : 'Underlag'}
+                <span className="ml-auto shrink-0 text-[11px] text-slate-500 whitespace-nowrap">
+                  {b.invoice_number && /^\d+$/.test(b.invoice_number) ? 'Importerad ur Fortnox' : 'Importerat underlag'}
                 </span>
               </li>
             ))}
@@ -386,7 +316,7 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
 
       {/* Intäkt från tiden före portalen: utförda ärenden som fakturerats
           utanför systemet. Ingår i totalen ovan men har ingen fakturarad. */}
-      {totals.caseRevenue > 0 && (
+      {visa === 'alla' && totals.caseRevenue > 0 && (
         <section className="p-3 bg-slate-800/20 border border-slate-700/60 rounded-xl">
           <div className="flex items-baseline gap-2">
             <span className="text-xs uppercase tracking-wide text-slate-500">
@@ -417,14 +347,6 @@ export default function BillingChainSection({ root, contracts, invoices, cases, 
         <ImportedInvoicePreviewModal invoice={openImported} customerName={customerRowName(root)} onClose={() => setOpenImported(null)} />
       )}
 
-      {openPlanned && (
-        <PlannedInvoicePreviewModal
-          entry={openPlanned}
-          customerName={customerRowName(root)}
-          contractNames={contractNames}
-          onClose={() => setOpenPlanned(null)}
-        />
-      )}
     </div>
   )
 }
@@ -568,9 +490,7 @@ function InvoiceGroup({
                   title={fromFortnox ? 'Hämtad från Fortnox, visa rader och saldo' : 'Skapad av importen som antagande om betald period, inte verifierad mot Fortnox'}
                 >
                   {content}
-                  <span className="ml-auto shrink-0 text-[10px] uppercase tracking-wide text-slate-600 border border-slate-700/70 rounded px-1.5 py-0.5">
-                    {fromFortnox ? 'Fortnox' : 'Import'}
-                  </span>
+                  <span className="ml-auto shrink-0 text-[11px] text-slate-500 whitespace-nowrap">{ursprungsmarkning(inv)}</span>
                   <ChevronRight className="w-3.5 h-3.5 text-slate-700 group-hover:text-[#20c58f] transition-colors shrink-0" />
                 </button>
               </li>
@@ -585,6 +505,7 @@ function InvoiceGroup({
                 className="w-full flex items-center gap-3 px-2 py-2 -mx-2 rounded-lg text-left hover:bg-slate-800/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] transition-colors group"
               >
                 {content}
+                <span className="ml-auto shrink-0 text-[11px] text-slate-500 whitespace-nowrap">{ursprungsmarkning(inv)}</span>
                 <ChevronRight className="w-3.5 h-3.5 text-slate-700 group-hover:text-[#20c58f] transition-colors shrink-0" />
               </button>
             </li>

@@ -1,6 +1,9 @@
 // src/components/admin/customers/record/RevenueSection.tsx
 //
 // Intäktsfliken: vad kunden faktiskt betalat oss, uppdelat på intäktsslag.
+// Kundkort 3, etapp 11: underfliken Intäkter i Fakturering och intäkter.
+// Överst total intäkt, avtalsintäkt och merförsäljning (skissens
+// k_multi_fakt_intäkter), sedan per år, arbetsflödet, per enhet och avtalstillägg.
 //
 // Källan är INVOICES, aldrig case_billing_items. Underlagsraderna innehåller
 // 233 offertutkast utan verkligt ärende (~5 Mkr) som ser ut som intäkter men
@@ -32,6 +35,7 @@ import {
 import { sumPipeline } from '../../../../utils/customerRevenue'
 import { datum, intakter, summeraIntakter } from '../../../../shared/kundkortTal'
 import WorkChainSection from './WorkChainSection'
+import { Siffra, Siffror } from './kundkort2/ui'
 
 interface Props {
   root: RecordCustomer
@@ -45,12 +49,6 @@ interface Props {
   /** Arbetsflödet: tjänster + artiklar med marginal och tekniker */
   workItems: RecordWorkItem[]
 }
-
-const SLAG = [
-  { id: 'premie', label: 'Årspremie', hint: 'avtalsintäkt', dot: 'bg-[#20c58f]' },
-  { id: 'tillagg', label: 'Tillägg', hint: 'tilläggsstationer, merförsäljning', dot: 'bg-[#20c58f]/70' },
-  { id: 'arbete', label: 'Arbete utöver avtalet', hint: 'merförsäljning', dot: 'bg-[#20c58f]/40' },
-] as const
 
 export default function RevenueSection({ root, units, invoices, additions, cases, billingItems, workItems }: Props) {
   const [showHistorical, setShowHistorical] = useState(true)
@@ -118,43 +116,18 @@ export default function RevenueSection({ root, units, invoices, additions, cases
 
   return (
     <div className="space-y-5">
-      {/* Totalsumma och fördelning */}
-      <section className="p-4 bg-slate-800/30 border border-slate-700 rounded-xl">
-        <div className="flex items-baseline justify-between gap-4 pb-3 mb-3 border-b border-slate-700/60">
-          <div>
-            <span className="text-xs uppercase tracking-wide text-slate-500">Total intäkt</span>
-            <span className="block text-[11px] text-slate-600 mt-0.5">
-              {model.count} fakturor · exklusive moms
-            </span>
-          </div>
-          <span className="text-2xl font-semibold text-[#20c58f] tabular-nums">{formatKr(model.total)}</span>
-        </div>
-
-        {/* Proportionsstapel, ingen chartlib behövs för tre segment */}
-        <div className="flex h-2 rounded-full overflow-hidden bg-slate-800 mb-3">
-          {SLAG.map((s) => (
-            <div key={s.id} className={s.dot} style={{ width: `${pct(model.sums[s.id])}%` }} />
-          ))}
-        </div>
-
-        <dl className="space-y-1.5">
-          {SLAG.map((s) => {
-            const value = model.sums[s.id]
-            return (
-              <div key={s.id} className="flex items-baseline gap-2 text-sm">
-                <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${s.dot}`} aria-hidden />
-                <dt className="text-slate-300">
-                  {s.label} <span className="text-slate-600 text-xs">{s.hint}</span>
-                </dt>
-                <dd className="ml-auto flex items-baseline gap-3 tabular-nums shrink-0">
-                  <span className="text-xs text-slate-500 w-12 text-right">{pct(value)} %</span>
-                  <span className="text-slate-100 w-28 text-right">{formatKr(value)}</span>
-                </dd>
-              </div>
-            )
-          })}
-        </dl>
-
+      {/* Totalsumma: avtalsintäkt (årspremien) och merförsäljning (tillägg och arbete), kundkort 3 etapp 11 */}
+      <section aria-label="Intäkter" className="min-w-0">
+        <Siffror min={180}>
+          <Siffra varde={formatKr(model.total)} etikett="Total intäkt" not={`${model.count} ${model.count === 1 ? 'faktura' : 'fakturor'}, exklusive moms`} />
+          <Siffra varde={formatKr(model.sums.premie)} etikett="Avtalsintäkt" not={`${pct(model.sums.premie)} %, årspremien`} />
+          <Siffra
+            varde={formatKr(model.sums.tillagg + model.sums.arbete)}
+            etikett="Merförsäljning"
+            not={model.sums.tillagg > 0 ? `tillägg ${formatKr(model.sums.tillagg)}, arbete ${formatKr(model.sums.arbete)}` : 'ärenden och tillägg utöver avtalet'}
+          />
+        </Siffror>
+        <p className="text-xs text-slate-500 mt-3">Samma fakturor som under Fakturor, summerade. Talen här och där stämmer alltid med varandra.</p>
         {model.vantar > 0 && (
           <p className="flex items-baseline gap-2 mt-3 pt-3 border-t border-slate-700/60 text-xs text-slate-500">
             <span className="w-1.5 h-1.5 rounded-full shrink-0 bg-slate-500" aria-hidden />
@@ -216,10 +189,11 @@ export default function RevenueSection({ root, units, invoices, additions, cases
         </section>
       )}
 
-      {/* Utveckling per år — bara när det finns mer än ett år att jämföra */}
-      {model.perYear.length > 1 && (
+      {/* Per år: tabellen alltid, stapeldiagrammet när det finns mer än ett år att jämföra */}
+      {model.perYear.length > 0 && (
         <section className="p-4 bg-slate-800/30 border border-slate-700 rounded-xl">
-          <h3 className="text-xs uppercase tracking-wide text-slate-500 mb-3">Utveckling per år</h3>
+          <h3 className="text-xs uppercase tracking-wide text-slate-500 mb-3">Per år</h3>
+          {model.perYear.length > 1 && (
           <ResponsiveContainer width="100%" height={180}>
             <BarChart data={model.perYear} margin={{ top: 4, right: 4, bottom: 0, left: 4 }}>
               <CartesianGrid strokeDasharray="2 4" stroke="#1e293b" vertical={false} />
@@ -251,6 +225,7 @@ export default function RevenueSection({ root, units, invoices, additions, cases
               <Bar dataKey="mer" name="Merförsäljning" stackId="a" fill="#20c58f" fillOpacity={0.45} radius={[4, 4, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
+          )}
           <table className="w-full mt-3 text-xs">
             <thead>
               <tr className="text-slate-500 border-b border-slate-800">

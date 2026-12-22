@@ -93,7 +93,7 @@ describe('readKundkortVy: gamla paneler', () => {
     ['innehall', 'avtal', null],
     ['uppfoljning', 'avtal', null],
     ['prislista', 'priser', null],
-    ['fakturering', 'priser', null],
+    ['fakturering', 'fakturering', 'sa'],
     ['referenser', 'fakturering', 'sa'],
     ['loptid', 'loptid', null],
   ]
@@ -112,8 +112,8 @@ describe('readKundkortVy: gamla paneler', () => {
   it('gamla avtalskartans panel med avtal', () => {
     expect(readKundkortVy('?tab=avtalskarta&panel=fakturering&contract=c1')).toEqual({
       ...none,
-      avsnitt: 'priser',
-      under: null,
+      avsnitt: 'fakturering',
+      under: 'sa',
       urval: 'avtal:c1',
       settings: { contractId: 'c1', group: 'fakturering', focusAnchor: false },
     })
@@ -182,8 +182,8 @@ describe('readKundkortVy: uppgifter från notiser och arbetslistan', () => {
     expect(readKundkortVy('?tab=avtalskarta&panel=fakturering&todo=anchor_verify&contract=c1')).toEqual(want)
     expect(readKundkortVy('?tab=installningar&panel=fakturering&todo=anchor_verify&contract=c1')).toEqual(want)
     expect(readKundkortVy('?avsnitt=fakturering&under=sa&todo=anchor_verify&contract=c1')).toEqual(want)
-    // Utan anchor_verify leder panel=fakturering till Priser (premien)
-    expect(readKundkortVy('?tab=installningar&panel=fakturering&contract=c1')).toMatchObject({ avsnitt: 'priser', under: null })
+    // Utan anchor_verify leder panel=fakturering till avtalets faktureringsregler (etapp 11)
+    expect(readKundkortVy('?tab=installningar&panel=fakturering&contract=c1')).toMatchObject({ avsnitt: 'fakturering', under: 'sa' })
   })
 
   it('övriga uppgifter öppnas ovanpå avsnittet de hör till', () => {
@@ -217,6 +217,8 @@ describe('kundkortSok', () => {
   })
   it('underflik bara i Fakturering, kunden ger inget urval', () => {
     expect(kundkortSok('', { avsnitt: 'fakturering', urval: 'kund', under: 'sparr' })).toBe('avsnitt=fakturering&under=sparr')
+    expect(kundkortSok('', { avsnitt: 'fakturering', urval: 'kund', under: 'kommande' })).toBe('avsnitt=fakturering&under=kommande')
+    expect(readKundkortVy('?avsnitt=fakturering&under=kommande').under).toBe('kommande')
     expect(kundkortSok('?under=sparr', { avsnitt: 'priser', urval: null, under: 'sparr' })).toBe('avsnitt=priser')
   })
   it('andra parametrar ligger kvar', () => {
