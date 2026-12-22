@@ -214,6 +214,7 @@ export function oppnaAttGoraRad(k: Kundkort, rad: AttGoraRad): void {
   const h = rad.handling
   switch (h.typ) {
     case 'besluta':
+      k.openSection('stationer')
       k.decideAddons(h.contractId, h.unitId)
       return
     case 'fakturakontroll':

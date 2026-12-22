@@ -27,6 +27,7 @@ import type { CompletenessResult, SettingsGroup } from '../contractCompleteness'
 import { LANK } from './styles'
 import { Icon } from '../../../../icons/Icon'
 import { visaAttGora } from '../kundkort3/useAttGora'
+import { Siffra, Siffror } from './ui'
 
 const LANK_TEXT = 'text-[#20c58f] hover:text-[#5eead4] underline decoration-dotted'
 
@@ -61,6 +62,11 @@ export interface AvtalsPulsProps {
   onOpenHistory: (tab: HistoryTab) => void
   onOpenGroup: (g: SettingsGroup) => void
   onLinkFortnox: (period: { periodStart: string; periodEnd: string; expectedSubtotal: number | null; kind?: string }) => void
+  /**
+   * Kundkort 3, Avtal och innehåll: marginal, täckningsbidrag, kontroller och
+   * dagar till beslut som siffror, alla rutor bakom Visa hela pulsen
+   */
+  kompakt?: boolean
 }
 
 export default function AvtalsPuls(p: AvtalsPulsProps) {
@@ -264,7 +270,7 @@ export default function AvtalsPuls(p: AvtalsPulsProps) {
     )
   })()
 
-  return (
+  const rutor = (
     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
       <Ruta
         title="Nästa faktura"
@@ -438,6 +444,54 @@ export default function AvtalsPuls(p: AvtalsPulsProps) {
           }
         />
       )}
+    </div>
+  )
+  if (!p.kompakt) return rutor
+
+  // Kompakt (kundkort 3, Avtal och innehåll): fyra siffror, resten bakom Visa hela pulsen
+  const prem: MarginBreakdown | null = parts?.premium ?? b
+  const premTon = prem ? (prem.labour_missing ? 'warn' : marginTone(prem.headline_percent, settings)) : 'none'
+  const planerade = followup.units.filter((u) => u.serviceMode === 'inspection').reduce((s, u) => s + (u.visitsPerYear ?? 0), 0)
+  const utforda = followup.units.reduce((s, u) => s + u.doneThisYear, 0)
+  const tillBeslut = tw.decisionKind === 'Beslut om option' ? 'Till besked om option' : `Till ${tw.decisionKind.toLowerCase()}`
+  return (
+    <div>
+      <Siffror min={150}>
+        <Siffra
+          varde={!prem ? '–' : prem.labour_missing ? (prem.labour_warning === 'arbetstid för låg' ? 'Låg arbetstid' : 'Arbetstid saknas') : prem.headline_percent != null ? `${Math.round(prem.headline_percent)} %` : '–'}
+          etikett="Marginal"
+          not={!prem ? 'räknas när innehållet finns' : 'premien mot interna kostnader'}
+          ton={premTon === 'bad' ? 'rod' : premTon === 'warn' ? 'gul' : prem ? 'neutral' : 'tom'}
+        />
+        <Siffra
+          varde={prem && !prem.labour_missing ? formatKr(prem.contribution_ongoing) : '–'}
+          etikett="Täckningsbidrag per år"
+          ton={prem && !prem.labour_missing ? (prem.contribution_ongoing < 0 ? 'rod' : 'neutral') : 'tom'}
+        />
+        <Siffra
+          varde={planerade > 0 ? `${utforda} av ${planerade}` : String(followup.visitsDone)}
+          etikett="Kontroller utförda"
+          not={`avtalsåret ${followup.contractYear}`}
+        />
+        {tw.decisionDate && tw.daysLeft !== null ? (
+          <Siffra
+            varde={tw.daysLeft < 0 ? 'passerat' : tw.daysLeft === 0 ? 'i dag' : `${tw.daysLeft} dagar`}
+            etikett={tillBeslut}
+            not={formatDateSv(tw.decisionDate)}
+            ton={tw.urgent ? 'gul' : 'neutral'}
+          />
+        ) : (
+          <Siffra varde="–" etikett="Inget beslutsdatum" not="löper tills vidare" ton="tom" />
+        )}
+      </Siffror>
+      <details className="group mt-4">
+        <summary className="list-none cursor-pointer inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-[#20c58f] hover:text-[#5eead4] rounded focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f] [&::-webkit-details-marker]:hidden">
+          <Icon name="allman.chevron" size={16} className="transition-transform group-open:rotate-90" />
+          Visa hela pulsen
+          <span className="text-slate-500 font-normal">· nästa faktura, besök, ärenden, marginal och stationer</span>
+        </summary>
+        <div className="pt-2">{rutor}</div>
+      </details>
     </div>
   )
 }

@@ -15,7 +15,7 @@
 // statuspillren i flödet, nyckeltal som fetstil i löptext, "våra besök"-språk,
 // förklaringar som diskreta klickbara i-poppar.
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronRight, Search } from 'lucide-react'
 import { useNavigate } from 'react-router-dom'
 import { supabase } from '../../../../lib/supabase'
@@ -41,6 +41,7 @@ import {
 } from '../../../../utils/caseCategory'
 import { isCompletedStatus, type ClickUpStatus } from '../../../../types/database'
 import { visaAttGora } from './kundkort3/useAttGora'
+import { grupperaArenden, manadensAntal, type Manadsgrupp } from './kundkort3/arendegrupper'
 
 interface Props {
   root: RecordCustomer
@@ -896,6 +897,66 @@ function RondSwarm({
     </div>
   )
 }
+/** Rubrik för en grupp i ärendeflödet */
+function FlowGroupHead({ title, text }: { title: string; text?: string }) {
+  return (
+    <div className="mb-2 flex flex-wrap items-baseline gap-x-3 gap-y-0.5">
+      <h3 className="text-sm font-semibold text-slate-200">{title}</h3>
+      {text && <span className="text-xs text-slate-500">{text}</span>}
+    </div>
+  )
+}
+
+/** Ärendeflödets tabell med kolumnrubriker */
+function FlowPanel({ children }: { children: ReactNode }) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-slate-700" style={PANEL_STYLE}>
+      <div className="grid grid-cols-[74px_30px_1fr_108px_86px_74px_92px_22px] gap-3 border-b border-slate-700 px-4 py-2 text-[10.5px] uppercase tracking-[.1em] text-slate-500 max-md:hidden">
+        <span>Datum</span>
+        <span />
+        <span>Ärende</span>
+        <span>Tekniker</span>
+        <span>Stationer</span>
+        <span>Pris</span>
+        <span>Status</span>
+        <span />
+      </div>
+      {children}
+    </div>
+  )
+}
+
+/**
+ * Månaderna i en grupp, senaste överst. Senaste månaden är öppen, de äldre
+ * fällda (vid sökning är alla öppna).
+ */
+function FlowMonths<T>({
+  months,
+  openAll,
+  renderRow,
+}: {
+  months: Manadsgrupp<T>[]
+  openAll: boolean
+  renderRow: (r: T) => ReactNode
+}) {
+  return (
+    <div className="space-y-2">
+      {months.map((m, i) => (
+        <details key={`${m.nyckel}${openAll ? '-sok' : ''}`} open={openAll || i === 0} className="group/manad">
+          <summary className="flex min-h-[44px] cursor-pointer select-none items-center gap-2 rounded-lg px-1 text-sm text-slate-300 hover:text-slate-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]">
+            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-500 transition-transform group-open/manad:rotate-90" />
+            <span className="font-medium first-letter:uppercase">{m.rubrik}</span>
+            <span className="text-xs text-slate-500">{manadensAntal(m)}</span>
+          </summary>
+          <div className="mt-1">
+            <FlowPanel>{m.rader.map(renderRow)}</FlowPanel>
+          </div>
+        </details>
+      ))}
+    </div>
+  )
+}
+
 export default function ContractCasesSection({
   root,
   units,
@@ -1465,6 +1526,70 @@ export default function ContractCasesSection({
 
   const totalCases = base.counts.kontroll + base.counts.extra + base.counts.etabl
 
+  // Ärendeflödet i grupper: öppna, kontroller mot avtalet, avslutade per månad
+  const grupper = useMemo(
+    () => grupperaArenden(flow.map((r) => ({ ...r, late: !r.done && r.lateness !== 'ontime' }))),
+    [flow]
+  )
+
+  /** En rad i ärendeflödet (samma rad som före grupperingen) */
+  const renderFlowRow = (r: (typeof flow)[number]) => {
+    const st = r.session
+    const stTotal = st ? (st.total_outdoor_stations ?? 0) + (st.total_indoor_stations ?? 0) : 0
+    const stInsp = st ? (st.inspected_outdoor_stations ?? 0) + (st.inspected_indoor_stations ?? 0) : 0
+    return (
+      <button
+        key={r.case.id}
+        onClick={() => onOpenCase(r.case)}
+        className="group grid w-full grid-cols-[74px_30px_1fr_108px_86px_74px_92px_22px] items-center gap-3 border-t border-slate-800/70 px-4 py-2.5 text-left transition-colors first:border-t-0 hover:bg-[#121f33] max-md:grid-cols-[74px_1fr]"
+        style={{ opacity: activeCat && r.cat !== activeCat ? 0.18 : 1 }}
+      >
+        <span className="text-xs tabular-nums text-slate-500">{formatDateSv(r.date)}</span>
+        <span className="max-md:hidden">
+          <Glyph kind={r.cat} size={26} />
+        </span>
+        <span className="min-w-0">
+          <span className="block truncate text-[13.5px] font-semibold text-slate-200">
+            {r.case.title}
+            {r.case.case_number && r.case.case_number !== r.case.title && (
+              <span className="ml-1.5 text-[11px] font-normal text-slate-500">{r.case.case_number}</span>
+            )}
+          </span>
+          <span className="block truncate text-[11.5px] text-slate-500">
+            {r.case.pest_type}
+            {r.unitName && `${r.case.pest_type ? ' · ' : ''}${r.unitName}`}
+            {r.case.legacy_archived_at && `${r.case.pest_type || r.unitName ? ' · ' : ''}Arkiv (ClickUp)`}
+          </span>
+        </span>
+        <span className="truncate text-xs text-slate-400 max-md:hidden">{r.case.primary_technician_name ?? ''}</span>
+        <span className="text-[11.5px] tabular-nums text-slate-500 max-md:hidden">
+          {stTotal > 0 ? (
+            <>
+              {stInsp} <span className="text-[10px]">av</span> {stTotal} st
+            </>
+          ) : (
+            <span className="text-slate-700">—</span>
+          )}
+        </span>
+        <span className="text-right text-xs tabular-nums text-slate-200 max-md:hidden">
+          {r.case.price != null && Number(r.case.price) > 0 ? formatKr(Number(r.case.price)) : <span className="text-slate-600">—</span>}
+        </span>
+        <span className="max-md:hidden">
+          {r.done ? (
+            <span className="rounded-full bg-[#34c26b]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#34c26b]">Utfört</span>
+          ) : r.lateness !== 'ontime' ? (
+            <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${LATENESS_STYLE[r.lateness].text} bg-amber-500/10`}>
+              {LATENESS_STYLE[r.lateness].label} · {daysSince(r.session?.scheduled_at ?? r.case.scheduled_start)} d
+            </span>
+          ) : (
+            <span className="rounded-full bg-[#56a8e8]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#56a8e8]">{r.case.status}</span>
+          )}
+        </span>
+        <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-700 transition-colors group-hover:text-[#20c58f] max-md:hidden" />
+      </button>
+    )
+  }
+
   return (
     <div className="space-y-8">
       {/* ================= Ärendetyper & utrustning ================= */}
@@ -1924,10 +2049,12 @@ export default function ContractCasesSection({
       )}
 
       {/* ================= Ärendeflöde ================= */}
+      {/* Grupperat (kundkort 3, etapp 10): öppna, kontroller mot avtalet och
+          avslutade ärenden per månad. Raderna är desamma som förut. */}
       <section>
         <SectionHead title="Ärendeflöde" aux="klicka för att öppna i ärendemodalen" />
 
-        {flow.length > 8 && (
+        {base.rows.length > 8 && (
           <div className="relative mb-3">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-500" />
             <input
@@ -1940,80 +2067,42 @@ export default function ContractCasesSection({
           </div>
         )}
 
-        <div className="overflow-hidden rounded-2xl border border-slate-700" style={PANEL_STYLE}>
-          <div className="grid grid-cols-[74px_30px_1fr_108px_86px_74px_92px_22px] gap-3 border-b border-slate-700 px-4 py-2 text-[10.5px] uppercase tracking-[.1em] text-slate-500 max-md:hidden">
-            <span>Datum</span>
-            <span />
-            <span>Ärende</span>
-            <span>Tekniker</span>
-            <span>Stationer</span>
-            <span>Pris</span>
-            <span>Status</span>
-            <span />
-          </div>
-          {flow.length === 0 ? (
+        {flow.length === 0 ? (
+          <div className="overflow-hidden rounded-2xl border border-slate-700" style={PANEL_STYLE}>
             <p className="px-4 py-6 text-sm text-slate-500">
               {query || activeCat ? 'Inga ärenden matchar filtret.' : 'Inga ärenden registrerade för kunden.'}
             </p>
-          ) : (
-            flow.map((r) => {
-              const st = r.session
-              const stTotal = st ? (st.total_outdoor_stations ?? 0) + (st.total_indoor_stations ?? 0) : 0
-              const stInsp = st ? (st.inspected_outdoor_stations ?? 0) + (st.inspected_indoor_stations ?? 0) : 0
-              return (
-                <button
-                  key={r.case.id}
-                  onClick={() => onOpenCase(r.case)}
-                  className="group grid w-full grid-cols-[74px_30px_1fr_108px_86px_74px_92px_22px] items-center gap-3 border-t border-slate-800/70 px-4 py-2.5 text-left transition-colors first:border-t-0 hover:bg-[#121f33] max-md:grid-cols-[74px_1fr]"
-                  style={{ opacity: activeCat && r.cat !== activeCat ? 0.18 : 1 }}
-                >
-                  <span className="text-xs tabular-nums text-slate-500">{formatDateSv(r.date)}</span>
-                  <span className="max-md:hidden">
-                    <Glyph kind={r.cat} size={26} />
-                  </span>
-                  <span className="min-w-0">
-                    <span className="block truncate text-[13.5px] font-semibold text-slate-200">
-                      {r.case.title}
-                      {r.case.case_number && r.case.case_number !== r.case.title && (
-                        <span className="ml-1.5 text-[11px] font-normal text-slate-500">{r.case.case_number}</span>
-                      )}
-                    </span>
-                    <span className="block truncate text-[11.5px] text-slate-500">
-                      {r.case.pest_type}
-                      {r.unitName && `${r.case.pest_type ? ' · ' : ''}${r.unitName}`}
-                      {r.case.legacy_archived_at && `${r.case.pest_type || r.unitName ? ' · ' : ''}Arkiv (ClickUp)`}
-                    </span>
-                  </span>
-                  <span className="truncate text-xs text-slate-400 max-md:hidden">{r.case.primary_technician_name ?? ''}</span>
-                  <span className="text-[11.5px] tabular-nums text-slate-500 max-md:hidden">
-                    {stTotal > 0 ? (
-                      <>
-                        {stInsp} <span className="text-[10px]">av</span> {stTotal} st
-                      </>
-                    ) : (
-                      <span className="text-slate-700">—</span>
-                    )}
-                  </span>
-                  <span className="text-right text-xs tabular-nums text-slate-200 max-md:hidden">
-                    {r.case.price != null && Number(r.case.price) > 0 ? formatKr(Number(r.case.price)) : <span className="text-slate-600">—</span>}
-                  </span>
-                  <span className="max-md:hidden">
-                    {r.done ? (
-                      <span className="rounded-full bg-[#34c26b]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#34c26b]">Utfört</span>
-                    ) : r.lateness !== 'ontime' ? (
-                      <span className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${LATENESS_STYLE[r.lateness].text} bg-amber-500/10`}>
-                        {LATENESS_STYLE[r.lateness].label} · {daysSince(r.session?.scheduled_at ?? r.case.scheduled_start)} d
-                      </span>
-                    ) : (
-                      <span className="rounded-full bg-[#56a8e8]/10 px-2.5 py-0.5 text-[11px] font-semibold text-[#56a8e8]">{r.case.status}</span>
-                    )}
-                  </span>
-                  <ChevronRight className="h-3.5 w-3.5 shrink-0 text-slate-700 transition-colors group-hover:text-[#20c58f] max-md:hidden" />
-                </button>
-              )
-            })
-          )}
-        </div>
+          </div>
+        ) : (
+          <div className="space-y-6">
+            {grupper.antal.oppna > 0 && (
+              <div>
+                <FlowGroupHead
+                  title="Öppna"
+                  text={[
+                    grupper.forsenade.length > 0 ? `${grupper.forsenade.length} försenade` : null,
+                    grupper.bokade.length > 0 ? `${grupper.bokade.length} bokade` : null,
+                  ]
+                    .filter(Boolean)
+                    .join(', ')}
+                />
+                <FlowPanel>{[...grupper.forsenade, ...grupper.bokade].map(renderFlowRow)}</FlowPanel>
+              </div>
+            )}
+            {grupper.antal.kontroller > 0 && (
+              <div>
+                <FlowGroupHead title="Kontroller mot avtalet" text={`${grupper.antal.kontroller} utförda kontrollbesök`} />
+                <FlowMonths months={grupper.kontroller} openAll={!!query.trim()} renderRow={renderFlowRow} />
+              </div>
+            )}
+            {grupper.antal.avslutade > 0 && (
+              <div>
+                <FlowGroupHead title="Avslutade ärenden" text={`${grupper.antal.avslutade} extraärenden och etableringar`} />
+                <FlowMonths months={grupper.avslutade} openAll={!!query.trim()} renderRow={renderFlowRow} />
+              </div>
+            )}
+          </div>
+        )}
       </section>
 
       {totalCases === 0 && extra.all.length === 0 && !rond && (

@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.3.0',
+    date: '2026-12-22',
+    title: 'Kundkortet: Avtal och innehåll, Ärenden och Stationer',
+    items: [
+      { kind: 'andring', text: 'Avtal och innehåll visar vad som saknas, hur avtalet går, grundfakta, vilka enheter det gäller, vad som ingår, besök och takt, tidslinjen och kundens andra avtal' },
+      { kind: 'andring', text: 'Markera avtalet som kontrollerat frågar nu först innan det sparas' },
+      { kind: 'andring', text: 'Ärenden och kontroller är grupperade: öppna, kontroller mot avtalet och avslutade ärenden per månad. Enheter utan schema med Skapa schema står överst' },
+      { kind: 'andring', text: 'Tilläggsstationer beslutas på ett ställe: Att besluta överst i Stationer och tillägg, med beståndet per enhet' },
+      { kind: 'buggfix', text: 'Stationer och tillägg laddar snabbare hos stora kunder. Kartan och kontrolläget hämtas först när en enhet väljs' },
+    ],
+  },
+  {
     version: '4.2.0',
     date: '2026-12-22',
     title: 'Kundkortet: Enheter och regioner',

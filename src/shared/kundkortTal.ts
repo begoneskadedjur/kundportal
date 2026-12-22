@@ -803,7 +803,7 @@ export function byggAttGora(u: AttGoraUnderlag): AttGoraRad[] {
       rubrik: medAvtal(rubrik, cid),
       text,
       knapp: 'Skapa schema',
-      handling: { typ: 'grupp', contractId: cid, grupp: 'uppfoljning', focusAnchor: false },
+      handling: { typ: 'avsnitt', avsnitt: 'arenden', under: null, enhet: null },
       contractId: cid,
       antal: Math.max(1, n),
     })

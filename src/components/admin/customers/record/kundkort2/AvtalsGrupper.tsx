@@ -39,6 +39,7 @@ import AddonBillingGroupsPanel from '../AddonBillingGroupsPanel'
 import type { ContractFollowup, UnitFollowup } from '../contractFollowup'
 import DateField from '../../../../ui/DateField'
 import { FALT_KOMPAKT, KUNDKORT_INK, LANK, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TEXTFALT } from './styles'
+import { synligaTjanster } from '../kundkort3/avtal/innehall'
 import { Falt, MedTips, StatusPunkt } from './ui'
 import { AVTAL_HJALP } from './installningarHjalp'
 
@@ -119,6 +120,11 @@ export interface GruppData {
   onTerminate?: () => void
   onReactivate?: () => void
   onDelete?: () => void
+  /**
+   * Kundkort 3: tilläggsstationer att besluta beslutas under Stationer och
+   * tillägg. Innehåll visar då antalet och länken dit i stället för listan.
+   */
+  onOppnaBeslut?: () => void
 }
 
 // ---------------------------------------------------------------------------
@@ -328,7 +334,7 @@ export function AvtaletGrupp({ d }: { d: GruppData }) {
 // Omfattning
 
 /** Avtalsobjektet (agreement_text): vad som ingår och vad som är installerat */
-function Avtalsobjekt({ text, onSave }: { text: string | null; onSave: (text: string | null) => Promise<void> }) {
+export function Avtalsobjekt({ text, onSave }: { text: string | null; onSave: (text: string | null) => Promise<void> }) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(text ?? '')
   const [saving, setSaving] = useState(false)
@@ -726,17 +732,33 @@ function Andel({ item, onSave }: { item: CaseBillingItemWithRelations; onSave: (
   )
 }
 
+/** Antalet tilläggsstationer att besluta och länken till där de beslutas */
+function BeslutasUnderStationer({ d }: { d: GruppData }) {
+  if (d.bricks.length === 0 || !d.onOppnaBeslut) return null
+  const stationer = d.bricks.reduce((s, br) => s + br.count, 0)
+  return (
+    <Rad
+      atgard={
+        <button type="button" onClick={d.onOppnaBeslut} className={`${LANK} gap-1`}>
+          Besluta under Stationer och tillägg
+          <Icon name="allman.chevron" size={16} />
+        </button>
+      }
+    >
+      <StatusPunkt ton="gul">
+        {stationer} {stationer === 1 ? 'tilläggsstation' : 'tilläggsstationer'} att besluta
+      </StatusPunkt>
+    </Rad>
+  )
+}
+
 export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectUnitId?: string | null }) {
   const c = d.contract
   const services = d.content.services
   const articles = d.content.articles
-  const addonServices = services.filter(
-    (s) => billingModelOf(s) !== 'premium' && !(siteOf(s) && Number(s.quantity) === 0) && !(isAddonLabourLine(s) && !(Number(s.addon_labour_hours ?? 0) > 0))
-  )
-  const premiumServices = services.filter((s) => billingModelOf(s) === 'premium')
   return (
     <div>
-      <AttBesluta d={d} preselectUnitId={preselectUnitId} />
+      {d.onOppnaBeslut ? <BeslutasUnderStationer d={d} /> : <AttBesluta d={d} preselectUnitId={preselectUnitId} />}
       <TillaggBeslutas contract={c} canApprove={d.canApprove} onChanged={d.onChanged} />
       {d.contentLoading ? (
         <p className="flex items-center gap-2 text-sm text-slate-500 py-3">
@@ -758,7 +780,7 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
               <span>Läge</span>
             </MedTips>
           </div>
-          {[...premiumServices, ...addonServices].map((s) => {
+          {synligaTjanster(services).map((s) => {
             const model = billingModelOf(s)
             const site = siteOf(s)
             const isCarrier = !!s.is_premium_carrier

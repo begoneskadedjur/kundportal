@@ -16,8 +16,12 @@
 // enheter i § 1 (LaggTillEnheter), Besluta tillägg (kundkortets
 // AddonDecisionModal via onDecideBricks) och Planera fakturor
 // (useFakturaKontroll via onOpenPlan).
+//
+// Kundkort 3, etapp 6: med children ritar avsnittet (Avtal och innehåll)
+// själv grupperna som egna sektioner, flera synliga samtidigt. Datan,
+// skrivningarna och rutorna stannar här (AvtalsVy).
 
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import toast from 'react-hot-toast'
 import Modal from '../../../../ui/Modal'
 import Button from '../../../../ui/Button'
@@ -52,7 +56,15 @@ import { useAuth } from '../../../../../contexts/AuthContext'
 import { useTechnicians } from '../../../../../hooks/useTechnicians'
 import { useContractTypeOptions } from '../../../../../hooks/useContractTypeOptions'
 import { useFrameworkAgreements } from '../../../../../hooks/useFrameworkAgreements'
-import { SETTINGS_GROUPS, SETTINGS_GROUP_HINT, SETTINGS_GROUP_LABEL, computeCompleteness, type SettingsGroup } from '../contractCompleteness'
+import {
+  SETTINGS_GROUPS,
+  SETTINGS_GROUP_HINT,
+  SETTINGS_GROUP_LABEL,
+  computeCompleteness,
+  type CompletenessItem,
+  type CompletenessResult,
+  type SettingsGroup,
+} from '../contractCompleteness'
 import { useContractContent } from '../ContractContentSection'
 import { useAvropCatalog } from '../ContractPriceListSection'
 import { indexStatusSignal, useContractIndexStatus } from '../ContractIndexPanels'
@@ -69,7 +81,7 @@ import {
   UppfoljningGrupp,
   type GruppData,
 } from './AvtalsGrupper'
-import AvtalsPuls from './AvtalsPuls'
+import AvtalsPuls, { type AvtalsPulsProps } from './AvtalsPuls'
 import { InfoTip, Sektion, StatusPunkt } from './ui'
 import { TABELL_HUVUD } from './styles'
 import { GRUPP_HJALP } from './installningarHjalp'
@@ -131,6 +143,44 @@ interface Props {
    * Löptid och uppsägning har redan knappen, samma rutor)
    */
   utanUppsagning?: boolean
+  /**
+   * Kundkort 3, etapp 6: avsnittet ritar grupperna själv i stället för
+   * grupplistan (flera grupper synliga samtidigt). Rutorna ritas ändå här.
+   */
+  children?: (vy: AvtalsVy) => ReactNode
+  /**
+   * Tilläggsstationer att besluta beslutas under Stationer och tillägg: gruppen
+   * Innehåll visar då antalet och en länk dit i stället för beslutslistan
+   */
+  onOppnaBeslut?: () => void
+}
+
+/**
+ * Det ett avsnitt behöver för att rita avtalets grupper själv: gruppernas
+ * gemensamma data, vad som saknas, pulsen och handlingarna. Redigerar är den
+ * grupp vars ändringsläge är öppet (samma state som grupplistans öppna grupp,
+ * så ett hopp utifrån öppnar och markerar den).
+ */
+export interface AvtalsVy {
+  d: GruppData
+  completeness: CompletenessResult
+  /** Det som saknas och varningarna, i den ordningen */
+  saknas: CompletenessItem[]
+  /** Pulsen (kompakt = fyra siffror och resten bakom Visa hela pulsen) */
+  puls: (extra?: Pick<AvtalsPulsProps, 'kompakt'>) => ReactNode
+  /** Gruppens redigerbara innehåll (samma komponent som i grupplistan) */
+  grupp: (g: SettingsGroup) => ReactNode
+  redigerar: (g: SettingsGroup | 'puls') => boolean
+  vaxla: (g: SettingsGroup | 'puls') => void
+  /** Öppna gruppens ändringsläge, scrolla fram och markera */
+  hoppaTill: (g: SettingsGroup) => void
+  /** Ref för gruppens sektion (scroll och markering vid hopp) */
+  gruppRef: (g: SettingsGroup | 'puls') => (el: HTMLElement | null) => void
+  markerad: SettingsGroup | 'puls' | null
+  oppnaHistorik: (tab: HistoryTab) => void
+  review: ContractReviewInfo | null
+  /** Markera avtalet som kontrollerat (samma skrivning som gruppen Fakturering) */
+  markeraKontrollerat: () => Promise<void>
 }
 
 /**
@@ -611,7 +661,7 @@ export default function AvtalsInstallningar(p: Props) {
 
   // ---- En grupp öppen i taget. Hopp utifrån (§ 1–5 Ändra, Att göra, ?panel=)
   // scrollar till gruppen och markerar den en stund. ----
-  const [open, setOpen] = useState<SettingsGroup | 'puls' | null>(p.group ?? p.grupper?.[0] ?? null)
+  const [open, setOpen] = useState<SettingsGroup | 'puls' | null>(p.group ?? (p.children ? null : (p.grupper?.[0] ?? null)))
   const [highlight, setHighlight] = useState<SettingsGroup | 'puls' | null>(null)
   const sectionRefs = useRef<Partial<Record<SettingsGroup | 'puls', HTMLElement | null>>>({})
   const scrollToGroup = (g: SettingsGroup | 'puls', mark: boolean) => {
@@ -778,10 +828,71 @@ export default function AvtalsInstallningar(p: Props) {
     onTerminate: p.utanUppsagning || isTerminatedButRunning(c) ? undefined : () => setTerminateOpen(true),
     onReactivate: !p.utanUppsagning && isTerminatedButRunning(c) ? () => setReactivateOpen(true) : undefined,
     onDelete: c.template_id === 'local' ? () => setDeleteOpen(true) : undefined,
+    onOppnaBeslut: p.onOppnaBeslut,
   }
+
+  const pulsProps: AvtalsPulsProps = {
+    contract: c,
+    root,
+    customerById,
+    followup,
+    content,
+    ledger,
+    fin,
+    completeness,
+    annualInForce,
+    planEntries,
+    bricks: p.bricks,
+    stationCount: p.stationCount,
+    onOpenHistory: (t) => setHistory({ tab: t, unitFilter: '' }),
+    onOpenGroup: (target) => jumpTo(target),
+    onLinkFortnox: openLinkFortnox,
+  }
+  const gruppen = (g: SettingsGroup): ReactNode => {
+    switch (g) {
+      case 'avtalet':
+        return <AvtaletGrupp d={d} />
+      case 'omfattning':
+        return <OmfattningGrupp d={d} />
+      case 'prislista':
+        return <PrislistaGrupp d={d} />
+      case 'uppfoljning':
+        return <UppfoljningGrupp d={d} />
+      case 'innehall':
+        return <InnehallGrupp d={d} />
+      case 'fakturering':
+        return <FaktureringGrupp d={d} />
+      case 'referenser':
+        return <ReferenserGrupp d={d} />
+      case 'loptid':
+        return <LoptidGrupp d={d} />
+    }
+  }
+  const vy: AvtalsVy | null = p.children
+    ? {
+        d,
+        completeness,
+        saknas: [...completeness.missing, ...completeness.warnings],
+        puls: (extra) => <AvtalsPuls {...pulsProps} {...extra} />,
+        grupp: gruppen,
+        redigerar: (g) => open === g,
+        vaxla: toggle,
+        hoppaTill: jumpTo,
+        gruppRef: (g) => (el) => {
+          sectionRefs.current[g] = el
+        },
+        markerad: highlight,
+        oppnaHistorik: (tab) => setHistory({ tab, unitFilter: '' }),
+        review,
+        markeraKontrollerat: markReviewed,
+      }
+    : null
 
   return (
     <>
+      {vy && p.children ? (
+        p.children(vy)
+      ) : (
       <Sektion rubrik={p.rubrik ?? `Inställningar för ${name}`} label={p.rubrik ?? `Inställningar för ${name}`} hoger={(p.grupper?.length ?? 2) > 1 ? "En grupp öppnas i taget" : undefined}>
         {/* Ingen overflow-hidden: datumväljare och menyer i grupperna får inte klippas */}
         <div className="rounded-2xl border border-slate-700">
@@ -849,33 +960,7 @@ export default function AvtalsInstallningar(p: Props) {
                 </div>
                 {isOpen && (
                   <div className="px-4 pt-2 pb-5 border-t border-slate-800/70">
-                    {g === 'avtalet' && <AvtaletGrupp d={d} />}
-                    {g === 'omfattning' && <OmfattningGrupp d={d} />}
-                    {g === 'prislista' && <PrislistaGrupp d={d} />}
-                    {g === 'uppfoljning' && <UppfoljningGrupp d={d} />}
-                    {g === 'innehall' && <InnehallGrupp d={d} />}
-                    {g === 'fakturering' && <FaktureringGrupp d={d} />}
-                    {g === 'referenser' && <ReferenserGrupp d={d} />}
-                    {g === 'loptid' && <LoptidGrupp d={d} />}
-                    {g === 'puls' && (
-                      <AvtalsPuls
-                        contract={c}
-                        root={root}
-                        customerById={customerById}
-                        followup={followup}
-                        content={content}
-                        ledger={ledger}
-                        fin={fin}
-                        completeness={completeness}
-                        annualInForce={annualInForce}
-                        planEntries={planEntries}
-                        bricks={p.bricks}
-                        stationCount={p.stationCount}
-                        onOpenHistory={(t) => setHistory({ tab: t, unitFilter: '' })}
-                        onOpenGroup={(target) => jumpTo(target)}
-                        onLinkFortnox={openLinkFortnox}
-                      />
-                    )}
+                    {g === 'puls' ? <AvtalsPuls {...pulsProps} /> : gruppen(g)}
                   </div>
                 )}
               </section>
@@ -884,6 +969,7 @@ export default function AvtalsInstallningar(p: Props) {
           </div>
         </div>
       </Sektion>
+      )}
 
       {signedAtOpen && <SignedAtModal contract={c} busy={busy} onClose={() => setSignedAtOpen(false)} onSave={(date) => void saveSignedAt(date)} />}
 
