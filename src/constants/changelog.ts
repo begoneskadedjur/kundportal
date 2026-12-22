@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.5.2',
+    date: '2026-12-22',
+    title: 'Tillägg att besluta laddar snabbare',
+    items: [
+      { kind: 'andring', text: 'Kön för tillägg att besluta, klockan och notiserna räknar bara ut det de visar. Samma rader som förut, på en bråkdel av tiden' },
+    ],
+  },
+  {
     version: '4.5.1',
     date: '2026-12-22',
     title: 'Kundkortet: rättningar efter klicktestet',
