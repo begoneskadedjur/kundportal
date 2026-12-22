@@ -45,6 +45,15 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.7.1',
+    date: '2026-12-22',
+    title: 'Avstämning: moms och ROT',
+    items: [
+      { kind: 'buggfix', text: 'Avstämning visar inte längre ROT- och RUT-fakturor som avvikelser när skillnaden mot Fortnox bara är skatteavdraget' },
+      { kind: 'andring', text: 'När samma pris är räknat inklusive moms på ena stället och exklusive moms på det andra står det i klartext' },
+    ],
+  },
+  {
     version: '4.7.0',
     date: '2026-12-22',
     title: 'Avstämning av avtalsfaktureringen',

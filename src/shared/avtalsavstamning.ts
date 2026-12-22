@@ -76,12 +76,16 @@ export interface AvstamningFaktura {
   billing_period_start: string | null
   billing_period_end: string | null
   subtotal: number
+  /** Inkl. moms */
+  total_amount?: number
+  /** Skattereduktionen i Fortnox */
+  rot_rut_fortnox_amount?: number | null
   /** Fakturadatum, svensk dag */
   datum: string
   sent_at: string | null
   fortnox_document_number: string | null
 }
-export interface AvstamningFortnox { dokumentnummer: number; fakturadatum: string; kundnummer: string; netto: number; makulerad: boolean; kredit: boolean }
+export interface AvstamningFortnox { dokumentnummer: number; fakturadatum: string; kundnummer: string; netto: number; totalt?: number; makulerad: boolean; kredit: boolean }
 export interface AvstamningJobb { job_name: string; status: string; started_at: string; finished_at: string | null; error_message: string | null }
 
 export interface AvstamningUnderlag {
@@ -118,6 +122,11 @@ const TIMMAR_JOBB = 27
 const felText = (s: string | null) => !s ? 'okänt fel' : /statement timeout/i.test(s) ? 'databasen svarade inte i tid' : s
 
 const kr = (n: number) => `${n.toLocaleString('sv-SE', { maximumFractionDigits: 0 })} kr`
+/** Skillnad på exakt 25 %: samma pris, men inkl. moms på ena stället och exkl. på det andra */
+const momsText = (portal: number, fortnox: number) =>
+  Math.abs(fortnox - portal * 1.25) <= 5 ? `Skillnaden är momsen: portalen räknar ${kr(fortnox)} som priset inkl. moms, Fortnox som priset exkl. moms.`
+  : Math.abs(portal - fortnox * 1.25) <= 5 ? `Skillnaden är momsen: Fortnox räknar ${kr(portal)} som priset inkl. moms, portalen som priset exkl. moms.`
+  : 'Kontrollera vilket belopp som gäller.'
 const testkund = (namn: string | null | undefined) => /^(demo ab|övning)(\s|$)/i.test((namn ?? '').trim())
 const importerat = (c: AvtalsKalla) => c.template_id === 'imported' || (c.oneflow_contract_id ?? '').startsWith('imported-')
 
@@ -273,7 +282,10 @@ export function stamAvAvtal(u: AvstamningUnderlag): { avvikelser: Avvikelse[]; a
     } else if (fx.makulerad) {
       ut.push({ ...bas, nyckel: `fortnox|${f.id}|makulerad`, typ: 'fortnox', text: `${nr} är makulerad i Fortnox (${doc}) men inte i portalen.`, belopp: f.subtotal })
     } else if (Math.abs(fx.netto - f.subtotal) > 1) {
-      ut.push({ ...bas, nyckel: `fortnox|${f.id}|${fx.netto}`, typ: 'fortnox', text: `${nr} är ${kr(f.subtotal)} i portalen men ${kr(fx.netto)} i Fortnox (${doc}). Kontrollera vilket belopp som gäller.`, belopp: Math.round(fx.netto - f.subtotal) })
+      // ROT/RUT: portalen bär ibland beloppet efter avdraget, Fortnox före. Samma pris.
+      const avdrag = Number(f.rot_rut_fortnox_amount) || 0
+      if (avdrag > 0 && fx.totalt != null && f.total_amount != null && Math.abs(fx.totalt - avdrag - f.total_amount) <= 2) continue
+      ut.push({ ...bas, nyckel: `fortnox|${f.id}|${fx.netto}`, typ: 'fortnox', text: `${nr} är ${kr(f.subtotal)} i portalen men ${kr(fx.netto)} i Fortnox (${doc}). ${momsText(f.subtotal, fx.netto)}`, belopp: Math.round(fx.netto - f.subtotal) })
     }
   }
 

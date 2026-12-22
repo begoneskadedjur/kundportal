@@ -63,6 +63,14 @@ describe('avstämningen', () => {
     expect(typer(u({ fortnox: [] }))).toEqual(['fortnox'])
     expect(typer(u({ fortnox: [], fortnoxLast: '2026-02-01T00:00:00Z' }))).toEqual([])
   })
+  it('Fortnox: ROT-avdraget är ingen skillnad, momsen sägs ut', () => {
+    const rot = faktura({ subtotal: 10501.6, total_amount: 13127, rot_rut_fortnox_amount: 4800 })
+    expect(typer(u({ fakturor: [rot], fortnox: [{ ...fx, netto: 14341.6, totalt: 17927 }] })).filter((t) => t === 'fortnox')).toEqual([])
+    const text = (portal: number, netto: number) => stamAvAvtal(u({ fakturor: [faktura({ subtotal: portal })], fortnox: [{ ...fx, netto }] })).avvikelser[0].text
+    expect(text(1992, 2490)).toContain('portalen räknar')
+    expect(text(2990, 2396)).toContain('Fortnox räknar')
+    expect(text(1242, 1372)).toContain('Kontrollera')
+  })
   it('faktura som väntar efter sitt datum', () => {
     const f = (datum: string) => faktura({ status: 'pending_approval', fortnox_document_number: null, datum })
     expect(typer(u({ fakturor: [f('2026-12-19')] }))).toEqual(['vantar'])
