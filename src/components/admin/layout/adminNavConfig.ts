@@ -101,6 +101,7 @@ export const navGroups: NavGroup[] = [
     items: [
       { label: 'Ekonomisk översikt', icon: DollarSign, path: '/admin/ekonomi' },
       { label: 'Fakturering', icon: Receipt, path: '/admin/fakturering' },
+      { label: 'Avstämning', icon: ClipboardCheck, path: '/admin/avstamning' },
       { label: 'Följ index', icon: LineChart, path: '/admin/folj-index' },
       { label: 'Godkännanden', icon: BadgeCheck, path: '/admin/godkannanden', requires: 'discounts' },
       { label: 'Provisioner', icon: Wallet, path: '/admin/provisioner' },
@@ -174,6 +175,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/admin/rondering-schema': 'Rondering & Schema',
   '/admin/manadens-kontroller': 'Månadens kontroller',
   '/admin/nya-avtal': 'Nya avtal',
+  '/admin/avstamning': 'Avstämning',
   '/admin/leads': 'Leads (B2B)',
   '/admin/leads-webb': 'Leads (Webb)',
   '/admin/forsaljning-marknad': 'Försäljning och marknad',

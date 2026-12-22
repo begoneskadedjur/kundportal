@@ -5,6 +5,7 @@ import crypto from 'crypto'
 import fetch from 'node-fetch'
 import { refreshTemplates, isKnownTemplate, contractTypeOf, getKnownTemplateIds } from '../_lib/oneflowTemplates'
 import { processSignedContract } from '../_lib/contractSigning'
+import { loggaSignering } from '../_lib/signeringOmkorning'
 import { isLiveContract, LIVE_CONTRACT_STATUSES, type ContractLifecycleFields } from '../../src/utils/contractLifecycle'
 import { classifyOneflowBillingField } from '../../src/shared/invoiceDelivery'
 import { oneflowProductsValue, wizardProductsValue } from '../../src/shared/oneflowProductValue'
@@ -1539,7 +1540,15 @@ const processWebhookEvents = async (payload: OneflowWebhookPayload) => {
                   notes: report.notes.length,
                 })
               } catch (signErr) {
-                console.error('💥 Fel i signeringsbehandlingen:', signErr instanceof Error ? signErr.message : signErr)
+                const felText = signErr instanceof Error ? signErr.message : String(signErr)
+                console.error('💥 Fel i signeringsbehandlingen:', felText)
+                // Loggas på avtalet: cronjobbet signering-omkorning försöker igen inom en timme
+                try {
+                  const { data: rad } = await supabase.from('contracts').select('id').eq('oneflow_contract_id', contractId).maybeSingle()
+                  if (rad?.id) await loggaSignering(supabase, String(rad.id), 'fel', felText)
+                } catch (loggErr) {
+                  console.error('💥 Signeringsfelet kunde inte loggas:', loggErr)
+                }
               }
             } else {
               // Offert: ärendets huvudstatus blir bokningsbar. Spara även

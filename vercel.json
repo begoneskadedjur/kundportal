@@ -18,6 +18,14 @@
       "schedule": "45 1 * * *"
     },
     {
+      "path": "/api/cron/signering-omkorning",
+      "schedule": "25 * * * *"
+    },
+    {
+      "path": "/api/cron/avtalsavstamning",
+      "schedule": "50 6 * * *"
+    },
+    {
       "path": "/api/cron/sync-embeddings",
       "schedule": "0 2 * * *"
     },

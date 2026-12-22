@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.7.0',
+    date: '2026-12-22',
+    title: 'Avstämning av avtalsfaktureringen',
+    items: [
+      { kind: 'nyhet', text: 'Avstämning, under Fakturering, jämför varje avtal med portalens fakturor och med Fortnox och visar det som inte stämmer: perioder utan faktura, avtal utan kund, fakturor som blivit liggande och belopp som skiljer sig' },
+      { kind: 'nyhet', text: 'Det som är utrett markeras som klart med en kommentar och går att öppna igen' },
+      { kind: 'nyhet', text: 'Varje morgon går ett mejl med det som är nytt sedan dagen före, även om något av nattens jobb inte gick klart' },
+      { kind: 'andring', text: 'En signering från Oneflow som inte går klart körs om automatiskt varje timme, högst fem gånger. Går det ändå inte syns avtalet i avstämningen' },
+    ],
+  },
+  {
     version: '4.6.1',
     date: '2026-12-22',
     title: 'Avropsavtal under Nya avtal',

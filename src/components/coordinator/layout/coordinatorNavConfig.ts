@@ -82,6 +82,7 @@ export const navGroups: NavGroup[] = [
     icon: Receipt,
     items: [
       { label: 'Fakturering', icon: Receipt, path: '/koordinator/fakturering' },
+      { label: 'Avstämning', icon: ClipboardCheck, path: '/koordinator/avstamning' },
       { label: 'Följ index', icon: LineChart, path: '/koordinator/folj-index' },
       { label: 'Godkännanden', icon: BadgeCheck, path: '/koordinator/godkannanden', requires: 'discounts' },
     ],
@@ -147,6 +148,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/koordinator/rondering-schema': 'Rondering & Schema',
   '/koordinator/manadens-kontroller': 'Månadens kontroller',
   '/koordinator/nya-avtal': 'Nya avtal',
+  '/koordinator/avstamning': 'Avstämning',
   '/koordinator/booking-assistant': 'Schemaoptimerare',
 
   // Ärenden (koordinator-specifik)

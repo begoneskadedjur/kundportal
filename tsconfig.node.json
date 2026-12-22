@@ -124,7 +124,11 @@
     "src/shared/contractWorkItems.ts",
     // Tilläggsstationer beslutas per avtal, automatiskt beslut när ärendet
     // stängs (api/_lib/addonAutoDecision.ts, alternativ B)
-    "src/shared/addonAutoDecision.ts"
+    "src/shared/addonAutoDecision.ts",
+    // Avstämningen av avtalsfaktureringen (api/_lib/avtalsavstamning.ts)
+    "src/shared/avtalsavstamning.ts",
+    "src/shared/nyaAvtal.ts",
+    "src/shared/billingFrequencyDefault.ts"
 
     // OBS: vite.config.ts kan inte typkollas här — Vite är ESM-only och detta
     // projekt använder NodeNext utan "type": "module" i package.json.
