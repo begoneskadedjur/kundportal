@@ -45,6 +45,16 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.6.1',
+    date: '2026-12-22',
+    title: 'Avropsavtal under Nya avtal',
+    items: [
+      { kind: 'nyhet', text: 'När du godkänner ett nytt avtal väljer du överst hur kunden betalar: Årspremie eller Avropsavtal. Är avtalet redan upplagt som avropsavtal är det förvalt' },
+      { kind: 'nyhet', text: 'Avropsavtal behöver ingen årspremie. Du väljer prislista och om jobben faktureras per ärende eller samlat per månad. Avtalet fungerar sedan som övriga avropsavtal, även vid bokning och för tilläggsstationer' },
+      { kind: 'andring', text: 'Faktureras per jobb är ersatt av valet Avropsavtal' },
+    ],
+  },
+  {
     version: '4.6.0',
     date: '2026-12-22',
     title: 'Nya avtal att godkänna',

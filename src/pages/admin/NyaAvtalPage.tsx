@@ -12,7 +12,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { uppdateraNyaAvtal, useNyaAvtal } from '../../hooks/useNyaAvtal'
 import { useRoleBasePath } from '../../hooks/useRoleBasePath'
 import { idagIso, NyaAvtalService, rakna, type NyttAvtal } from '../../services/nyaAvtalService'
-import { annanSummaIAvtalet, forslag, normaltForstaDatum } from '../../shared/nyaAvtal'
+import { annanSummaIAvtalet, normaltForstaDatum } from '../../shared/nyaAvtal'
 
 const KORT = 'rounded-2xl bg-slate-900 border border-slate-700/60 divide-y divide-slate-700/60 overflow-hidden'
 const ANTAL_KLARA = 10
@@ -27,7 +27,7 @@ function Cell({ etikett, children }: { etikett: string; children: React.ReactNod
 }
 
 function klarText(r: NyttAvtal): string {
-  if (r.beslut?.typ === 'ej') return `${r.beslut.skal === 'per_jobb' ? 'Faktureras per jobb' : 'Faktureras inte'}, valt ${r.beslut.nar}${r.beslut.av ? ` av ${r.beslut.av}` : ''}`
+  if (r.beslut?.typ === 'ej') return `${r.beslut.skal === 'per_jobb' ? 'Jobben faktureras från ärendena, godkänt' : 'Faktureras inte, valt'} ${r.beslut.nar}${r.beslut.av ? ` av ${r.beslut.av}` : ''}`
   if (r.beslut?.typ === 'godkant') {
     const n = r.beslut.antal ?? 0
     return `Godkänt ${r.beslut.nar}${r.beslut.av ? ` av ${r.beslut.av}` : ''}${n > 0 ? `, ${n} ${n === 1 ? 'faktura' : 'fakturor'}` : ''}`
@@ -88,9 +88,10 @@ export default function NyaAvtalPage() {
 
   const statusFor = (r: NyttAvtal) => {
     if (!r.kund) return <Status ton="orange">Kunden är inte upplagd</Status>
-    const u = r.sparade ?? forslag(r.avtal, r.startpris, r.namn)
+    const u = NyaAvtalService.uppgifter(r)
     if (!u.start) return <Status ton="gul">Startdatum saknas</Status>
-    if (!u.pris) return <Status ton="gul">Årspremie saknas, välj hur avtalet faktureras</Status>
+    if (u.form === 'avrop') return u.prislista ? <Status ton="gra">Avrop, jobben faktureras från ärendena</Status> : <Status ton="gul">Prislista saknas</Status>
+    if (!u.pris) return <Status ton="gul">Årspremie saknas, välj årspremie eller avrop</Status>
     const normalt = normaltForstaDatum(u.start, u.intervall)
     if (normalt < idag) return <Status ton="orange">Fakturan skulle ha gått {normalt}</Status>
     const forsta = rakna(r, u, villkor).find((f) => f.med)
@@ -124,6 +125,7 @@ export default function NyaAvtalPage() {
               {!rader && !fel && <p className="px-4 py-6 text-sm text-slate-400">Hämtar avtalen...</p>}
               {rader && vantar.length === 0 && <p className="px-4 py-6 text-sm text-slate-400">Alla signerade avtal är hanterade.</p>}
               {vantar.map((r) => {
+                const avrop = NyaAvtalService.uppgifter(r).form === 'avrop'
                 const pris = r.sparade?.pris ?? r.startpris ?? (Number(r.avtal.annual_value) || Number(r.avtal.total_value) || null)
                 return (
                   <button
@@ -141,11 +143,11 @@ export default function NyaAvtalPage() {
                       </span>
                       <span className="grid grid-cols-2 lg:contents gap-4">
                         <Cell etikett="Börjar gälla">{r.sparade?.start || r.avtal.contract_start_date || r.avtal.start_date || 'Saknas'}</Cell>
-                        <Cell etikett="Årspremie exkl. moms">{pris ? kr(pris) : 'Saknas'}</Cell>
+                        <Cell etikett="Årspremie exkl. moms">{avrop ? 'Ingen, avrop' : pris ? kr(pris) : 'Saknas'}</Cell>
                       </span>
                       <span className="lg:col-span-3 flex flex-wrap items-center gap-x-4 gap-y-1">
                         {statusFor(r)}
-                        {annanSummaIAvtalet(r.avtal.selected_products, pris) && <Status ton="gul">Avtalet har två olika summor</Status>}
+                        {!avrop && annanSummaIAvtalet(r.avtal.selected_products, pris) && <Status ton="gul">Avtalet har två olika summor</Status>}
                         {r.franSkapaAvtal && <Status ton="gul">Kunde inte planeras automatiskt</Status>}
                         {r.kund && !r.kund.customer_number && <span className="text-[13px] text-slate-400">Ny kund, kundnumret skapas med första fakturan</span>}
                         {r.sparade && <span className="text-[13px] text-slate-400">Sparat {r.beslut?.nar}, inte godkänt</span>}
@@ -201,6 +203,7 @@ export default function NyaAvtalPage() {
           <div className="h-px bg-slate-700/60 my-1" />
           <h2 className="text-[15px] font-semibold text-white">Efter godkännandet</h2>
           <p>Fakturorna för hela bindningstiden skapas och godkänns en och en under Fakturering. Sedan förnyas avtalet ett år i taget tills det sägs upp.</p>
+          <p><b className="font-semibold text-slate-200">Avropsavtal</b> får inga avtalsfakturor. Varje jobb faktureras från ärendet efter avtalets prislista.</p>
           <p>En ny kund får sitt kundnummer från Fortnox när första fakturan skickas.</p>
         </aside>
       </div>

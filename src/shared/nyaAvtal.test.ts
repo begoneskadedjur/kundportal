@@ -49,6 +49,21 @@ describe('förslaget', () => {
   })
 })
 
+describe('avropsavtal', () => {
+  const lomma = { ...kumminen, contract_type: 'Avropsavtal', label: 'Avropsavtal', total_value: null, price_list_id: 'p1' }
+  it('typen förvald ur avtalet, utom när det finns en årspremie', () => {
+    expect(forslag(lomma, null, 'X')).toMatchObject({ form: 'avrop', prislista: 'p1', arendefaktura: 'per_case' })
+    expect(forslag(lomma, 5000, 'X').form).toBe('premie')
+    expect(u().form).toBe('premie')
+  })
+  it('behöver prislista men inget pris, och ger inga avtalsfakturor', () => {
+    const f = forslag(lomma, null, 'X')
+    expect(felIUppgifter(f, IDAG)).toBeNull()
+    expect(felIUppgifter({ ...f, prislista: null }, IDAG)).toContain('prislistan')
+    expect(planeraFakturor({ ...f, pris: 5000 }, { idag: IDAG, betalningsvillkor: 30 })).toEqual([])
+  })
+})
+
 describe('två summor i avtalets tabell', () => {
   const grupp = (l1: string, l2: string, rader: Array<[number, number]>, p2 = true) => [{
     configuration: { columns: [{ key: 'price_1', label: l1, enabled: true }, { key: 'price_2', label: l2, enabled: p2 }] },

@@ -2,7 +2,7 @@
 // Det signerade avtalet till vänster, uppgifterna att stämma av till höger.
 // Under lg blir halvorna två flikar. PDF:en ligger kvar i sidan (hidden) så att
 // den inte hämtas om vid flikbyte.
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Link } from 'react-router-dom'
 import toast from 'react-hot-toast'
 import Modal from '../../ui/Modal'
@@ -11,7 +11,8 @@ import KorOmSignering from '../../coordinator/bokaIn/KorOmSignering'
 import { Icon } from '../../icons/Icon'
 import { useAuth } from '../../../contexts/AuthContext'
 import { idagIso, NyaAvtalService, rakna, type NyttAvtal } from '../../../services/nyaAvtalService'
-import { felIUppgifter, forslag, type AvtalsUppgifter, type EjSkal } from '../../../shared/nyaAvtal'
+import { PriceListService } from '../../../services/priceListService'
+import { felIUppgifter, type AvtalsUppgifter } from '../../../shared/nyaAvtal'
 import UppgifterForm from './UppgifterForm'
 import { KNAPP_PRIMAR, KNAPP_SEKUNDAR, KNAPP_TEXT } from './delar'
 
@@ -29,13 +30,19 @@ type Fot = 'vanlig' | 'ej' | 'osparat'
 export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, onAndrad }: Props) {
   const { profile } = useAuth()
   const idag = idagIso()
-  const borjan = useMemo(() => rad.sparade ?? forslag(rad.avtal, rad.startpris, rad.namn), [rad])
+  const borjan = useMemo(() => NyaAvtalService.uppgifter(rad), [rad])
   const [u, setU] = useState<AvtalsUppgifter>(borjan)
   const [flik, setFlik] = useState<'pdf' | 'uppgifter'>('uppgifter')
   const [fot, setFot] = useState<Fot>('vanlig')
   const [arbetar, setArbetar] = useState<string | null>(null)
   const [felText, setFelText] = useState<string | null>(null)
 
+  const [prislistor, setPrislistor] = useState<Array<{ id: string; name: string }>>([])
+  useEffect(() => {
+    PriceListService.getActivePriceLists().then(setPrislistor).catch(() => setFelText('Prislistorna kunde inte hämtas.'))
+  }, [])
+
+  const avrop = u.form === 'avrop'
   const farGodkanna = !!profile?.can_approve_invoices
   const arAdmin = profile?.role === 'admin' || profile?.is_admin === true
   const av = profile?.display_name || profile?.email || null
@@ -66,6 +73,10 @@ export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, o
   }
 
   const godkann = () => kor('godkann', async () => {
+    if (avrop) {
+      await NyaAvtalService.godkannAvrop(rad, u, av, prislistor)
+      return `${u.kundnamn} är godkänt som avropsavtal. Jobben faktureras från ärendena.`
+    }
     const r = await NyaAvtalService.godkann(rad, u, fakturor, { profilId: profile?.id ?? null, namn: av, arAdmin })
     if (r.antal === 0) return `${u.kundnamn} är godkänt. Fakturorna skapas automatiskt.`
     return `${r.antal} ${r.antal === 1 ? 'faktura skapad' : 'fakturor skapade'} för ${u.kundnamn}. De ligger under Fakturering.`
@@ -74,13 +85,12 @@ export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, o
     await NyaAvtalService.spara(rad, u, av)
     return 'Uppgifterna är sparade. Avtalet ligger kvar i listan.'
   })
-  const ej = (skal: EjSkal) => kor('ej', async () => {
-    await NyaAvtalService.faktureraInte(rad, skal, av)
-    return skal === 'per_jobb' ? 'Avtalet faktureras per jobb.' : 'Avtalet faktureras inte.'
+  const ej = () => kor('ej', async () => {
+    await NyaAvtalService.faktureraInte(rad, av)
+    return 'Avtalet faktureras inte.'
   })
 
   const saknarKund = !rad.kund
-  const harPremie = !!rad.startpris
   const flikKlass = (vald: boolean) =>
     `h-12 text-sm font-semibold border-b-2 transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#20c58f] ${vald ? 'text-white border-[#20c58f]' : 'text-slate-400 border-transparent'}`
 
@@ -101,11 +111,10 @@ export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, o
           {fot === 'ej' ? (
             <div className="flex flex-wrap items-center gap-2">
               <p className="mr-auto text-sm text-slate-300">
-                Hur ska avtalet hanteras?{harPremie && <span className="text-slate-400"> Per jobb går bara att välja när avtalet saknar årspremie.</span>}
+                Inga avtalsfakturor skapas. Faktureras jobben ett och ett, välj Avropsavtal i stället.
               </p>
               <button type="button" className={KNAPP_TEXT} onClick={() => setFot('vanlig')} disabled={!!arbetar}>Avbryt</button>
-              <button type="button" className={KNAPP_SEKUNDAR} onClick={() => ej('inte_alls')} disabled={!!arbetar}>Faktureras inte alls</button>
-              <button type="button" className={KNAPP_SEKUNDAR} onClick={() => ej('per_jobb')} disabled={!!arbetar || harPremie}>Faktureras per jobb</button>
+              <button type="button" className={KNAPP_SEKUNDAR} onClick={ej} disabled={!!arbetar}>Avtalet faktureras inte alls</button>
             </div>
           ) : fot === 'osparat' ? (
             <div className="flex flex-wrap items-center gap-2">
@@ -124,7 +133,7 @@ export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, o
               </button>
               <button type="button" className={`${KNAPP_PRIMAR} max-sm:w-full`} onClick={godkann} disabled={!!arbetar || !!fel || saknarKund || (fakturor.length > 0 && antal === 0)}>
                 <Icon name={arbetar === 'godkann' ? 'allman.laddar' : 'allman.bock'} size={20} className={arbetar === 'godkann' ? 'animate-spin' : ''} />
-                {arbetar === 'godkann' ? 'Skapar fakturorna...' : antal === 0 ? 'Godkänn' : `Godkänn och skapa ${antal} ${antal === 1 ? 'faktura' : 'fakturor'}`}
+                {arbetar === 'godkann' ? (avrop ? 'Godkänner...' : 'Skapar fakturorna...') : avrop ? 'Godkänn avropsavtalet' : antal === 0 ? 'Godkänn' : `Godkänn och skapa ${antal} ${antal === 1 ? 'faktura' : 'fakturor'}`}
               </button>
             </div>
           )}
@@ -167,6 +176,7 @@ export default function NyttAvtalModal({ rad, betalningsvillkor, bas, onClose, o
                   idag={idag}
                   last={!farGodkanna || !!arbetar}
                   arAdmin={arAdmin}
+                  prislistor={prislistor}
                 />
                 {rad.kundkortId && (
                   <div className="px-4 sm:px-6 pb-5">

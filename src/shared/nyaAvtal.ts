@@ -9,7 +9,7 @@
 // Beslutet sparas som en händelse på avtalet (contract_events, metadata.nya_avtal):
 //   utkast   uppgifterna sparade, inget har ändrats på avtalet
 //   godkant  fakturorna skapade
-//   ej       ska inte faktureras (metadata.skal: per_jobb | inte_alls)
+//   ej       inga avtalsfakturor (metadata.skal: per_jobb = avropsavtal | inte_alls)
 //   oppnad   ett "ej" som tagits tillbaka
 // Senaste händelsen gäller.
 
@@ -24,6 +24,7 @@ import {
   toLocalIsoDate,
   type PremiumStep,
 } from './contractPlanner'
+import { isAvropContractType } from './billingFrequencyDefault'
 import type { IndexMode } from './contractIndexation'
 
 /** Avtal signerade före datumet är redan genomgångna (premien bekräftas sedan 2026-10-28). */
@@ -45,7 +46,16 @@ export type EjSkal = 'per_jobb' | 'inte_alls'
 /** Bindningstiden: antal månader, tills vidare eller ett slutdatum som inte är jämnt. */
 export type Bindning = number | 'tillsvidare' | 'datum'
 
+/** Avropsavtal: jobben faktureras från ärendena, ingen årspremie och inga avtalsfakturor. */
+export type Avtalsform = 'premie' | 'avrop'
+export const AVROPSAVTAL = 'Avropsavtal'
+
 export interface AvtalsUppgifter {
+  form: Avtalsform
+  /** Bara avropsavtal: prislistan jobben prissätts efter */
+  prislista: string | null
+  /** Bara avropsavtal: hur kundens avslutade ärenden faktureras */
+  arendefaktura: 'per_case' | 'monthly_batch'
   kundnamn: string
   start: string
   bindning: Bindning
@@ -81,6 +91,9 @@ export interface AvtalsKalla {
   total_value?: number | string | null
   index_mode?: string | null
   renewal_mode?: string | null
+  contract_type?: string | null
+  label?: string | null
+  price_list_id?: string | null
 }
 
 const dag = (v: string | null | undefined): string => (v ?? '').slice(0, 10)
@@ -118,7 +131,7 @@ function manaderUrText(text: string | null | undefined): number | null {
 }
 
 /** Uppgifterna som fylls i från början: det avtalet redan säger, annars standard. */
-export function forslag(c: AvtalsKalla, startpris: number | null, kundnamn: string): AvtalsUppgifter {
+export function forslag(c: AvtalsKalla, startpris: number | null, kundnamn: string, arendefaktura?: string | null): AvtalsUppgifter {
   const start = dag(c.contract_start_date) || dag(c.start_date)
   const slut = dag(c.contract_end_date)
   let bindning: Bindning = 'tillsvidare'
@@ -133,6 +146,9 @@ export function forslag(c: AvtalsKalla, startpris: number | null, kundnamn: stri
   const pris = startpris ?? (Number(c.annual_value) || Number(c.total_value) || null)
   const intervall = INTERVALL.some((i) => i.varde === c.billing_frequency) ? (c.billing_frequency as Intervall) : 'annual'
   return {
+    form: !startpris && (isAvropContractType(c.contract_type) || isAvropContractType(c.label)) ? 'avrop' : 'premie',
+    prislista: c.price_list_id ?? null,
+    arendefaktura: arendefaktura === 'monthly_batch' ? 'monthly_batch' : 'per_case',
     kundnamn,
     start,
     bindning,
@@ -204,6 +220,7 @@ export function felIUppgifter(u: AvtalsUppgifter, idag: string): string | null {
   if (!u.kundnamn.trim()) return 'Fyll i kundens namn.'
   if (!giltigtDatum(u.start)) return 'Fyll i dagen avtalet börjar gälla.'
   if (u.bindning === 'datum' && (!giltigtDatum(u.slutdatum) || u.slutdatum <= u.start)) return 'Fyll i ett slutdatum efter startdatumet.'
+  if (u.form === 'avrop') return u.prislista ? null : 'Välj prislistan som jobben faktureras efter.'
   if (!u.pris || u.pris <= 0) return 'Fyll i årspremien.'
   if (u.forsta && !giltigtDatum(u.forsta)) return 'Fyll i datumet för första fakturan.'
   if (u.forsta && u.forsta < idag) return 'Första fakturan kan inte ha ett datum som har passerat.'
@@ -232,7 +249,7 @@ export function planeraFakturor(
   u: AvtalsUppgifter,
   opts: { idag: string; betalningsvillkor: number; ovrigaSteg?: PremiumStep[]; renewalMode?: string | null }
 ): PlaneradFaktura[] {
-  if (felIUppgifter(u, opts.idag)) return []
+  if (u.form === 'avrop' || felIUppgifter(u, opts.idag)) return []
   const perioder = computePlannedPeriods(
     {
       annual_value: u.pris,

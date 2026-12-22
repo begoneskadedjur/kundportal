@@ -8,7 +8,9 @@ import { fetchAllRows } from '../lib/fetchAllRows'
 import {
   arNyttAvtal,
   avtalslangd,
+  AVROPSAVTAL,
   felIUppgifter,
+  forslag,
   NYA_AVTAL_SIGNERAT_FRAN,
   NYA_AVTAL_SKAPAT_FRAN,
   planeraFakturor,
@@ -25,13 +27,14 @@ import type { IndexMode } from '../shared/contractIndexation'
 import { ContractIndexService } from './contractIndexService'
 import { ContractInvoiceGenerator, summarize, type BillingPlanEntry } from './contractInvoiceGenerator'
 import { ContractScopeService } from './contractScopeService'
+import { adhocGroupingOf, CustomerBillingService } from './customerBillingService'
 import { PaymentTermsService } from './paymentTermsService'
 import { PremiumReviewService } from './premiumReviewService'
 
 const AVTAL_KOLUMNER =
   'id, type, status, template_id, oneflow_contract_id, customer_id, company_name, label, display_name, contract_type, signed_at, created_at, created_by_email, ' +
   'contract_start_date, start_date, contract_end_date, contract_length, notice_period_months, billing_frequency, billing_active, annual_value, total_value, ' +
-  'index_mode, renewal_mode, terminated_at, billing_anchor_mode, selected_products'
+  'index_mode, renewal_mode, terminated_at, billing_anchor_mode, selected_products, price_list_id'
 
 interface AvtalsRad {
   id: string
@@ -61,6 +64,7 @@ interface AvtalsRad {
   terminated_at: string | null
   billing_anchor_mode: string | null
   selected_products: unknown
+  price_list_id: string | null
 }
 
 interface KundRad {
@@ -70,13 +74,17 @@ interface KundRad {
   customer_number: number | null
   parent_customer_id: string | null
   contract_invoice_mode: string | null
+  adhoc_invoice_grouping: string | null
 }
+
+/** Avtalets fält före valet Avropsavtal, så att Öppna igen kan lägga tillbaka dem */
+type Fore = Pick<AvtalsRad, 'contract_type' | 'label' | 'billing_frequency' | 'annual_value' | 'total_value'>
 
 interface BeslutsRad {
   contract_id: string
   occurred_at: string
   created_by_name: string | null
-  metadata: { nya_avtal?: Beslut; uppgifter?: AvtalsUppgifter; skal?: EjSkal; pausad?: boolean; antal?: number } | null
+  metadata: { nya_avtal?: Beslut; uppgifter?: AvtalsUppgifter; skal?: EjSkal; pausad?: boolean; antal?: number; fore?: Fore } | null
 }
 
 export interface NyttAvtal {
@@ -95,7 +103,7 @@ export interface NyttAvtal {
   startpris: number | null
   antalFakturor: number
   vantar: boolean
-  beslut: { typ: Beslut; nar: string; av: string | null; skal: EjSkal | null; pausad: boolean; antal: number | null } | null
+  beslut: { typ: Beslut; nar: string; av: string | null; skal: EjSkal | null; pausad: boolean; antal: number | null; fore: Fore | null } | null
   sparade: AvtalsUppgifter | null
 }
 
@@ -158,7 +166,7 @@ export class NyaAvtalService {
         )
       ),
       bitar(kundIds, async (del) => {
-        const { data, error } = await supabase.from('customers').select('id, company_name, site_name, customer_number, parent_customer_id, contract_invoice_mode').in('id', del)
+        const { data, error } = await supabase.from('customers').select('id, company_name, site_name, customer_number, parent_customer_id, contract_invoice_mode, adhoc_invoice_grouping').in('id', del)
         if (error) throw new Error(`Kunde inte läsa kunderna: ${error.message}`)
         return (data ?? []) as KundRad[]
       }),
@@ -187,11 +195,16 @@ export class NyaAvtalService {
         antalFakturor,
         vantar: vantarPaGodkannande({ harFakturor: antalFakturor > 0, beslut: m?.nya_avtal ?? null, pausad: a.billing_active === false }),
         beslut: senaste && m?.nya_avtal
-          ? { typ: m.nya_avtal, nar: toLocalIsoDate(new Date(senaste.occurred_at)), av: senaste.created_by_name, skal: m.skal ?? null, pausad: !!m.pausad, antal: m.antal ?? null }
+          ? { typ: m.nya_avtal, nar: toLocalIsoDate(new Date(senaste.occurred_at)), av: senaste.created_by_name, skal: m.skal ?? null, pausad: !!m.pausad, antal: m.antal ?? null, fore: m.fore ?? null }
           : null,
         sparade: m?.nya_avtal === 'utkast' ? (m.uppgifter ?? null) : null,
       }
     })
+  }
+
+  /** Uppgifterna formuläret börjar med: det sparade, annars det avtalet redan säger. */
+  static uppgifter(r: NyttAvtal): AvtalsUppgifter {
+    return { ...forslag(r.avtal, r.startpris, r.namn, r.kund?.adhoc_invoice_grouping), ...(r.sparade ?? {}) }
   }
 
   /** Beslutet är tillståndet: till skillnad från logEvent kastas felet om det inte sparas. */
@@ -214,19 +227,94 @@ export class NyaAvtalService {
     await this.skrivBeslut(rad.avtal.id, av, 'Uppgifter sparade, avtalet är inte godkänt', 'Sparat under Nya avtal. Inget har ändrats på avtalet.', { nya_avtal: 'utkast', uppgifter: u })
   }
 
-  static async faktureraInte(rad: NyttAvtal, skal: EjSkal, av: string | null): Promise<void> {
-    const pausa = skal === 'inte_alls'
-    if (pausa) {
-      const { data, error } = await supabase.from('contracts').update({ billing_active: false }).eq('id', rad.avtal.id).select('id')
-      if (error) throw new Error(`Kunde inte stoppa faktureringen: ${error.message}`)
-      if (!data?.length) throw new Error('Avtalet kunde inte ändras (saknar behörighet?)')
+  static async faktureraInte(rad: NyttAvtal, av: string | null): Promise<void> {
+    const { data, error } = await supabase.from('contracts').update({ billing_active: false }).eq('id', rad.avtal.id).select('id')
+    if (error) throw new Error(`Kunde inte stoppa faktureringen: ${error.message}`)
+    if (!data?.length) throw new Error('Avtalet kunde inte ändras (saknar behörighet?)')
+    await this.skrivBeslut(rad.avtal.id, av, 'Avtalet ska inte faktureras', 'Valt under Nya avtal. Inga avtalsfakturor skapas.', { nya_avtal: 'ej', skal: 'inte_alls', pausad: true })
+  }
+
+  /** Kundraden visar avtalstypen när kunden bara har ett avtal. */
+  private static async speglaTyp(kundId: string, typ: string | null): Promise<void> {
+    const { count, error } = await supabase
+      .from('contracts')
+      .select('id', { count: 'exact', head: true })
+      .eq('customer_id', kundId)
+      .eq('type', 'contract')
+      .in('status', ['signed', 'active'])
+    if (error) throw new Error(`Kunde inte läsa kundens avtal: ${error.message}`)
+    if (count !== 1) return
+    const { error: fel } = await supabase.from('customers').update({ contract_type: typ }).eq('id', kundId)
+    if (fel) throw new Error(`Kunde inte spara avtalstypen på kunden: ${fel.message}`)
+  }
+
+  /**
+   * Godkänner avtalet som avropsavtal: samma form som portalens övriga avrop.
+   * Typen Avropsavtal utan årspremie och intervall styr sedan bokning,
+   * tilläggsstationer och kundkort, och jobben faktureras från ärendena efter
+   * avtalets prislista. Inga avtalsfakturor skapas.
+   */
+  static async godkannAvrop(rad: NyttAvtal, u: AvtalsUppgifter, av: string | null, prislistor: Array<{ id: string; name: string }>): Promise<void> {
+    const fel = felIUppgifter(u, idagIso())
+    if (fel) throw new Error(fel)
+    const id = rad.avtal.id
+    if (!rad.avtal.customer_id || !rad.kund) throw new Error('Avtalet saknar kund')
+    const nu = (await this.lista()).find((r) => r.avtal.id === id)
+    if (!nu) throw new Error('Avtalet är uppsagt eller borttaget. Ladda om sidan.')
+    if (!nu.vantar) throw new Error('Avtalet är redan hanterat. Ladda om sidan.')
+    if (nu.steg.length > 0) throw new Error('Avtalet har en årspremie i portalen och kan inte bli ett avropsavtal här.')
+
+    const { data, error } = await supabase
+      .from('contracts')
+      .update({
+        // Allt på avtalet i en skrivning, så att ett avbrott inte lämnar ett halvt avrop
+        contract_type: AVROPSAVTAL,
+        label: AVROPSAVTAL,
+        price_list_id: u.prislista,
+        annual_value: null,
+        total_value: null,
+        billing_frequency: null,
+        billing_frequency_needs_check: false,
+        billing_active: true,
+        contract_start_date: u.start,
+        start_date: u.start,
+        contract_end_date: slutdatumFor(u),
+        contract_length: avtalslangd(u),
+        notice_period_months: u.uppsagningManader,
+      })
+      .eq('id', id)
+      .select('id')
+    if (error) throw new Error(`Kunde inte spara avtalet: ${error.message}`)
+    if (!data?.length) throw new Error('Avtalet kunde inte sparas (saknar behörighet?)')
+
+    // Raden som bar årspremien för den tidigare avtalstypen hör inte hemma på ett avrop
+    const { error: radFel } = await supabase
+      .from('case_billing_items')
+      .update({ status: 'cancelled' })
+      .eq('case_id', id)
+      .eq('case_type', 'contract')
+      .eq('is_premium_carrier', true)
+      .neq('status', 'cancelled')
+    if (radFel) throw new Error(`Kunde inte ta bort premieraden: ${radFel.message}`)
+
+    if (adhocGroupingOf(nu.kund?.adhoc_invoice_grouping) !== u.arendefaktura) {
+      await CustomerBillingService.setAdhocGrouping(rad.avtal.customer_id, u.arendefaktura)
     }
+    const namn = u.kundnamn.trim()
+    if (!rad.kund.customer_number && namn !== (rad.kund.company_name ?? '')) {
+      const { data: k, error: kFel } = await supabase.from('customers').update({ company_name: namn }).eq('id', rad.kund.id).select('id')
+      if (kFel || !k?.length) throw new Error(`Kunde inte spara kundens namn: ${kFel?.message ?? 'saknar behörighet?'}`)
+    }
+    await this.speglaTyp(rad.avtal.customer_id, AVROPSAVTAL)
+    await ContractScopeService.resyncCustomerRow(rad.avtal.customer_id)
+
+    const { contract_type, label, billing_frequency, annual_value, total_value } = nu.avtal
     await this.skrivBeslut(
-      rad.avtal.id,
+      id,
       av,
-      pausa ? 'Avtalet ska inte faktureras' : 'Avtalet faktureras per jobb',
-      pausa ? 'Valt under Nya avtal. Inga avtalsfakturor skapas.' : 'Valt under Nya avtal. Avtalet har ingen årspremie, jobben faktureras från ärendena.',
-      { nya_avtal: 'ej', skal, pausad: pausa }
+      'Avropsavtal godkänt',
+      `Ingen årspremie. Jobben faktureras ${u.arendefaktura === 'monthly_batch' ? 'samlat per månad' : 'per ärende'} efter prislistan ${prislistor.find((l) => l.id === u.prislista)?.name ?? 'på avtalet'}.`,
+      { nya_avtal: 'ej', skal: 'per_jobb', pausad: false, fore: { contract_type, label, billing_frequency, annual_value, total_value } }
     )
   }
 
@@ -235,6 +323,14 @@ export class NyaAvtalService {
     if (rad.beslut?.pausad) {
       const { data, error } = await supabase.from('contracts').update({ billing_active: true }).eq('id', rad.avtal.id).select('id')
       if (error || !data?.length) throw new Error(`Kunde inte öppna avtalet: ${error?.message ?? 'saknar behörighet?'}`)
+    }
+    if (rad.beslut?.fore) {
+      const { data, error } = await supabase.from('contracts').update(rad.beslut.fore).eq('id', rad.avtal.id).select('id')
+      if (error || !data?.length) throw new Error(`Kunde inte öppna avtalet: ${error?.message ?? 'saknar behörighet?'}`)
+      if (rad.avtal.customer_id) {
+        await this.speglaTyp(rad.avtal.customer_id, rad.beslut.fore.contract_type)
+        await ContractScopeService.resyncCustomerRow(rad.avtal.customer_id)
+      }
     }
     await this.skrivBeslut(rad.avtal.id, av, 'Avtalet väntar på godkännande igen', 'Öppnat igen under Nya avtal.', { nya_avtal: 'oppnad' })
   }
@@ -252,6 +348,7 @@ export class NyaAvtalService {
     visade: PlaneradFaktura[],
     vem: { profilId: string | null; namn: string | null; arAdmin: boolean }
   ): Promise<{ antal: number }> {
+    if (u.form !== 'premie') throw new Error('Avtalet är valt som avropsavtal')
     const fel = felIUppgifter(u, idagIso())
     if (fel) throw new Error(fel)
     const id = rad.avtal.id

@@ -46,3 +46,16 @@ export const KNAPP_SEKUNDAR =
   'disabled:opacity-40 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
 export const KNAPP_TEXT =
   'min-h-[44px] px-2 text-sm text-slate-400 hover:text-white rounded-lg focus:outline-none focus-visible:ring-2 focus-visible:ring-[#20c58f]'
+
+/** Ett av flera val med förklaring, som ett stort radiokort */
+export function Val({ namn, vald, onVal, rubrik, sparrad, children }: { namn: string; vald: boolean; onVal: () => void; rubrik: string; sparrad?: boolean; children: ReactNode }) {
+  return (
+    <label className={`flex gap-3 p-3.5 rounded-xl border transition-colors focus-within:ring-2 focus-within:ring-[#20c58f] ${vald ? 'border-[#20c58f] bg-[#20c58f]/10' : 'border-slate-600'} ${sparrad ? 'opacity-50 cursor-not-allowed' : 'cursor-pointer'}`}>
+      <input type="radio" name={namn} checked={vald} disabled={sparrad} onChange={onVal} className="mt-0.5 w-5 h-5 accent-[#20c58f] [color-scheme:dark] flex-shrink-0" />
+      <span className="min-w-0">
+        <span className="block text-[15px] font-semibold text-white">{rubrik}</span>
+        <span className="block mt-0.5 text-[13px] text-slate-400">{children}</span>
+      </span>
+    </label>
+  )
+}

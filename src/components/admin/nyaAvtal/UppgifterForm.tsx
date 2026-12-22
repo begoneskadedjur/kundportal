@@ -5,6 +5,7 @@ import { useState } from 'react'
 import DateField from '../../ui/DateField'
 import { Icon } from '../../icons/Icon'
 import { INDEX_MODE_LABEL, type IndexMode } from '../../../shared/contractIndexation'
+import { isAvropContractType } from '../../../shared/billingFrequencyDefault'
 import { addDaysIso, lastNoticeDay } from '../../../shared/contractPlanner'
 import {
   annanSummaIAvtalet,
@@ -19,7 +20,7 @@ import {
   type PlaneradFaktura,
 } from '../../../shared/nyaAvtal'
 import type { NyttAvtal } from '../../../services/nyaAvtalService'
-import { FALT, Falt, kr, Rubrik } from './delar'
+import { FALT, Falt, kr, Rubrik, Val } from './delar'
 
 interface Props {
   rad: NyttAvtal
@@ -30,12 +31,16 @@ interface Props {
   idag: string
   last: boolean
   arAdmin: boolean
+  prislistor: Array<{ id: string; name: string }>
 }
 
 const VISA = 4
 
-export default function UppgifterForm({ rad, u, onChange, fakturor, fel, idag, last, arAdmin }: Props) {
+export default function UppgifterForm({ rad, u, onChange, fakturor, fel, idag, last, arAdmin, prislistor }: Props) {
   const [allaRader, setAllaRader] = useState(false)
+  const avrop = u.form === 'avrop'
+  // En årspremie på ett avtal av typen Avropsavtal skulle inte synas i kundkortet
+  const arAvropstyp = rad.steg.length === 0 && [rad.avtal.contract_type, rad.avtal.label].some(isAvropContractType)
   const kundnummer = rad.kund?.customer_number ?? null
   const prisLast = !arAdmin && rad.startpris != null
   const bindningar: Bindning[] = [12, 24, 36, 48, 60]
@@ -55,6 +60,20 @@ export default function UppgifterForm({ rad, u, onChange, fakturor, fel, idag, l
 
   return (
     <fieldset disabled={last} className="flex flex-col gap-6 px-4 sm:px-6 py-5 min-w-0">
+      <section role="radiogroup" aria-labelledby="avtalsform">
+        <h3 id="avtalsform" className="text-[15px] font-semibold text-white mb-3">Hur betalar kunden?</h3>
+        <div className="grid sm:grid-cols-2 gap-3">
+          <Val namn="avtalsform" vald={!avrop} onVal={() => onChange({ form: 'premie' })} rubrik="Årspremie" sparrad={arAvropstyp}>
+            Ett fast pris per år. Fakturorna för avtalet skapas när du godkänner.
+          </Val>
+          <Val namn="avtalsform" vald={avrop} onVal={() => onChange({ form: 'avrop' })} rubrik="Avropsavtal" sparrad={rad.steg.length > 0}>
+            Kunden beställer jobb vid behov och betalar för varje jobb. Ingen årspremie.
+          </Val>
+        </div>
+        {arAvropstyp && <p className="mt-2 text-[13px] text-slate-400">Avtalet är upplagt som avropsavtal. Ska det ha en årspremie byter du avtalstyp i kundkortet först.</p>}
+        {rad.steg.length > 0 && <p className="mt-2 text-[13px] text-slate-400">Avtalet har redan en årspremie i portalen och kan därför inte bli ett avropsavtal här.</p>}
+      </section>
+
       <section>
         <Rubrik>Kund</Rubrik>
         <div className="grid sm:grid-cols-2 gap-4">
@@ -114,6 +133,34 @@ export default function UppgifterForm({ rad, u, onChange, fakturor, fel, idag, l
         </p>
       </section>
 
+      {avrop ? (
+        <section>
+          <Rubrik>Priser och fakturering</Rubrik>
+          <div className="grid sm:grid-cols-2 gap-4">
+            <Falt etikett="Prislista">
+              <select className={FALT} value={u.prislista ?? ''} onChange={(e) => onChange({ prislista: e.target.value || null })}>
+                <option value="">Välj prislista</option>
+                {prislistor.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+              </select>
+            </Falt>
+            <Falt etikett="Jobben faktureras">
+              <select className={FALT} value={u.arendefaktura} onChange={(e) => onChange({ arendefaktura: e.target.value as AvtalsUppgifter['arendefaktura'] })}>
+                <option value="per_case">Per ärende</option>
+                <option value="monthly_batch">Samlat per månad</option>
+              </select>
+            </Falt>
+          </div>
+          <h3 className="text-[15px] font-semibold text-white mt-6 mb-2">Så fungerar det</h3>
+          <ol className="list-decimal pl-5 flex flex-col gap-1.5 text-sm text-slate-300 marker:text-slate-500">
+            <li>Kunden beställer ett jobb och ni skapar ett ärende.</li>
+            <li>Teknikern får priserna från prislistan.</li>
+            <li>{u.arendefaktura === 'monthly_batch' ? 'Avslutade ärenden samlas på en faktura per månad under Fakturering.' : 'När ärendet avslutas skapas en faktura under Fakturering.'}</li>
+          </ol>
+          <p className="mt-2 text-[13px] text-slate-400">Alla stationer som sätts ut räknas som tillägg.</p>
+          {fel && <p role="status" className="mt-3 flex gap-2 text-sm text-orange-400"><Icon name="kund.info" size={20} className="flex-shrink-0" />{fel}</p>}
+        </section>
+      ) : (
+      <>
       <section>
         <Rubrik>Pris och fakturering</Rubrik>
         <div className="grid sm:grid-cols-2 gap-4">
@@ -219,6 +266,8 @@ export default function UppgifterForm({ rad, u, onChange, fakturor, fel, idag, l
           </>
         )}
       </section>
+      </>
+      )}
     </fieldset>
   )
 }
