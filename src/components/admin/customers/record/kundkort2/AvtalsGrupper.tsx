@@ -27,7 +27,7 @@ import type { AdhocInvoiceGrouping } from '../../../../../services/customerBilli
 import type { ContractReviewInfo } from '../../../../../services/contractReviewService'
 import ScheduleFromFollowupPanel from '../ScheduleFromFollowupPanel'
 import ContractPremiumSection, { type PremiumPlanEntry } from '../ContractPremiumSection'
-import { ContractIndexSettingsPanel, ContractPriceCorrection, type useContractIndexStatus } from '../ContractIndexPanels'
+import type { useContractIndexStatus } from '../ContractIndexPanels'
 import { termWatch } from '../ContractTermSection'
 import type { AvropCatalog, AvropService } from '../ContractPriceListSection'
 import { billingModelOf, isAddonLabourLine, MODEL_LABEL, siteOf, type BillingModel } from '../ContractEquipmentSection'
@@ -884,21 +884,19 @@ export function InnehallGrupp({ d, preselectUnitId }: { d: GruppData; preselectU
 // ---------------------------------------------------------------------------
 // Fakturering
 
+/**
+ * Faktureringsreglerna: frekvens, ankarmånad, perioder utan faktura, nästa
+ * faktura, samlingsfaktura och avtalsåret (ContractBillingModePanel). Premien,
+ * trappan, Korrigera pris, kontrollerat och prisjusteringen ligger sedan
+ * kundkort 3 etapp 9 i PremieGrupp.tsx (avsnittet Priser och prislista).
+ * Gruppen flyttar till Fakturering och intäkter i etapp 11.
+ */
 export function FaktureringGrupp({ d }: { d: GruppData }) {
   const c = d.contract
   return (
     <div>
-      {/* Korrigera pris (bara admin, med bekräftelse) när avtalet har en premietrappa.
-          Utan trappa sätts första startpriset i formuläret nedan, som förut. */}
-      {d.premiumEvents.length > 0 && (
-        <div className="pb-3 mb-3 border-b border-slate-800">
-          <ContractPriceCorrection contract={c} premiumEvents={d.premiumEvents} annualInForce={d.annualInForce} archived={false} onCorrected={d.onPriceCorrected} />
-        </div>
-      )}
-      <div className="pb-3 mb-3 border-b border-slate-800">
-        <ContractIndexSettingsPanel contract={c} status={d.indexStatus} archived={false} onSaved={d.onBillingModeChanged} />
-      </div>
       <ContractPremiumSection
+        del="fakturering"
         contract={c}
         premiumEvents={d.premiumEvents}
         annualInForce={d.annualInForce}

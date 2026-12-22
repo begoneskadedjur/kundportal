@@ -11,7 +11,7 @@
 // correctionConfirmation och utkasten som räknas om; först "Bekräfta" skriver.
 // Prisjusteringens inställningar får admin och koordinator spara.
 
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { Icon } from '../../../icons/Icon'
@@ -40,7 +40,7 @@ import { todayKey } from '../../../../utils/contractLifecycle'
 import type { CustomerRecordData, RecordContract } from '../../../../hooks/useCustomerRecord'
 import { PANEL_INPUT_CLASS } from './paperInk'
 import { toastWithDraftSync } from './draftSyncFeedback'
-import { InfoTip, MedTips } from './kundkort2/ui'
+import { InfoTip, MedTips, StatusPunkt } from './kundkort2/ui'
 import { AVTAL_HJALP } from './kundkort2/installningarHjalp'
 
 type PremiumEvent = CustomerRecordData['premiumEvents'][number]
@@ -305,10 +305,10 @@ export function ContractPriceCorrection({
 // ---------------------------------------------------------------------------
 // Prisjustering
 
-const MODE_CHOICES: Array<{ value: IndexMode; label: string }> = [
-  { value: 'none', label: INDEX_MODE_LABEL.none },
-  { value: 'manual', label: INDEX_MODE_LABEL.manual },
-  { value: 'aki', label: INDEX_MODE_LABEL.aki },
+const MODE_CHOICES: Array<{ value: IndexMode; label: string; text: string }> = [
+  { value: 'none', label: INDEX_MODE_LABEL.none, text: 'Fast pris under hela avtalet.' },
+  { value: 'manual', label: INDEX_MODE_LABEL.manual, text: 'Nytt pris sätts för hand inför avtalsdagen.' },
+  { value: 'aki', label: INDEX_MODE_LABEL.aki, text: 'Premien räknas upp en gång per år på avtalsdagen efter vald indexserie, inom gränserna.' },
 ]
 
 /** "AKI arbetare, näringsgren N" -> "Arbetare, näringsgren N" */
@@ -343,12 +343,22 @@ export function ContractIndexSettingsPanel({
   status,
   archived,
   onSaved,
+  kundkort = false,
+  knappar,
 }: {
   contract: RecordContract
   status: ContractIndexStatus | null
   archived: boolean
   /** Efter sparning när ett indexsteg lades in eller utkast räknades om: läs om kartan */
   onSaved?: () => void | Promise<void>
+  /**
+   * Kundkort 3 (Priser och prislista): lägena som valbara rader med en rad
+   * förklaring, ingen egen rubrik (avsnittet har den) och Ej bestämt som
+   * gul statuspunkt. Samma fält, samma sparning.
+   */
+  kundkort?: boolean
+  /** Fler knappar i knappraden (Indexera alla kundens avtal) */
+  knappar?: ReactNode
 }) {
   const { isAdmin, isKoordinator } = useAuth()
   const canEdit = (isAdmin || isKoordinator) && !archived
@@ -367,7 +377,7 @@ export function ContractIndexSettingsPanel({
   if (!status || !saved || !draft) {
     return (
       <div>
-        <H6>Prisjustering</H6>
+        {!kundkort && <H6>Prisjustering</H6>}
         <div className="flex items-center gap-1.5 text-[12px] text-slate-500">
           <Loader2 className="w-3 h-3 animate-spin" /> Läser prisjusteringen
         </div>
@@ -444,8 +454,41 @@ export function ContractIndexSettingsPanel({
 
   return (
     <div>
-      <H6 hjalp={AVTAL_HJALP.prisjustering}>Prisjustering</H6>
-      {canEdit ? (
+      {!kundkort && <H6 hjalp={AVTAL_HJALP.prisjustering}>Prisjustering</H6>}
+      {kundkort ? (
+        <fieldset className="space-y-2">
+          <legend className="sr-only">Prisjustering</legend>
+          {MODE_CHOICES.map((m) => {
+            const vald = draft.mode === m.value
+            return (
+              <label
+                key={m.value}
+                className={`flex items-start gap-3 rounded-xl border px-4 py-2.5 min-h-[48px] transition-colors ${canEdit ? 'cursor-pointer hover:bg-slate-800/40' : ''} ${
+                  vald ? 'border-[#20c58f]/60 bg-[#20c58f]/5' : 'border-slate-700'
+                }`}
+              >
+                <input
+                  type="radio"
+                  name={`index-mode-${contract.id}`}
+                  checked={vald}
+                  disabled={!canEdit || saving}
+                  onChange={() => set({ mode: m.value })}
+                  className="mt-1 text-[#20c58f] focus:ring-[#20c58f]"
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm text-slate-100">{m.label}</span>
+                  <span className="block text-xs text-slate-400">{m.text}</span>
+                </span>
+              </label>
+            )
+          })}
+          {draft.mode == null && (
+            <p className="text-sm">
+              <StatusPunkt ton="gul">Ej bestämt för avtalet. Välj ett läge så vet nästa person vad som gäller.</StatusPunkt>
+            </p>
+          )}
+        </fieldset>
+      ) : canEdit ? (
         <fieldset className="space-y-1">
           <legend className="sr-only">Prisjustering</legend>
           {MODE_CHOICES.map((m) => (
@@ -595,15 +638,20 @@ export function ContractIndexSettingsPanel({
         </div>
       )}
 
-      {canEdit && dirty && (
-        <div className="mt-2.5 flex items-center gap-2">
-          <button type="button" className={PRIMARY_BTN} disabled={saving || errors.length > 0} onClick={() => void save()}>
-            {saving && <Loader2 className="w-3 h-3 animate-spin" />}
-            Spara prisjusteringen
-          </button>
-          <button type="button" className={SECONDARY_BTN} disabled={saving} onClick={() => setDraft(draftOf(saved))}>
-            Ångra
-          </button>
+      {((canEdit && dirty) || knappar) && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-2">
+          {canEdit && dirty && (
+            <>
+              <button type="button" className={PRIMARY_BTN} disabled={saving || errors.length > 0} onClick={() => void save()}>
+                {saving && <Loader2 className="w-3 h-3 animate-spin" />}
+                Spara prisjusteringen
+              </button>
+              <button type="button" className={SECONDARY_BTN} disabled={saving} onClick={() => setDraft(draftOf(saved))}>
+                Ångra
+              </button>
+            </>
+          )}
+          {knappar}
         </div>
       )}
     </div>

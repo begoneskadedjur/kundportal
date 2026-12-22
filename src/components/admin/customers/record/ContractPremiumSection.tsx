@@ -16,7 +16,7 @@
 // lägger till samlad faktura (gemet). Tills dess visar 7.4 att avtalet
 // faktureras för sig.
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Loader2 } from 'lucide-react'
 import { Icon } from '../../../icons/Icon'
 import { PREMIUM_REVIEW_NOTE } from '../../../../shared/premiumReview'
@@ -125,7 +125,8 @@ export function nextInvoicePeriodStart(
   return next
 }
 
-function periodAmount(annual: number, frequency: string | null): number {
+/** Årspremien delad på antalet fakturor per år (avrundad), samma som nästa faktura utan plan */
+export function periodAmount(annual: number, frequency: string | null): number {
   const divisor = frequency === 'monthly' ? 12 : frequency === 'quarterly' ? 4 : frequency === 'semi_annual' ? 2 : 1
   return Math.round(annual / divisor)
 }
@@ -188,6 +189,17 @@ interface Props {
   adhocGrouping?: 'per_case' | 'monthly_batch'
   /** Inmatningsfältens klass i settings-läget (nya kundkortet skickar sin egen) */
   inputClass?: string
+  /**
+   * Kundkort 3, etapp 9: vilken del som visas i settings-läget.
+   * premie = kontrollerat, premie att bekräfta, första årspremien och trappan
+   * med stegen (Priser och prislista). fakturering = frekvens, ankarmånad,
+   * perioder utan faktura och nästa faktura. allt = som förut.
+   */
+  del?: 'allt' | 'premie' | 'fakturering'
+  /** Trappan ritas av avsnittet självt (tabell): här visas bara stegformuläret */
+  utanTrappvy?: boolean
+  /** Avsnittets egna knappar (Lägg till steg, Indexjustering): formuläret öppnas när nyckeln ändras */
+  stegBegaran?: { typ: 'step_up' | 'indexation'; nyckel: number } | null
 }
 
 /** Nästa faktura, tillägg och luckor ur fakturaplanen. Delas av § 6 och pulsen. */
@@ -263,8 +275,14 @@ export default function ContractPremiumSection({
   onOpenSettings,
   adhocGrouping,
   inputClass: inputClassOverride,
+  del = 'allt',
+  utanTrappvy = false,
+  stegBegaran = null,
 }: Props) {
   const settings = mode === 'settings'
+  // Delningen gäller bara settings-läget; pappret visar allt som förut
+  const visaPremie = !settings || del !== 'fakturering'
+  const visaFakturering = !settings || del !== 'premie'
   const inputClass = settings ? (inputClassOverride ?? PANEL_INPUT_CLASS) : PAPER_INPUT_CLASS
   const [editing, setEditing] = useState(settings)
   const [stepForm, setStepForm] = useState<null | { eventType: 'step_up' | 'indexation' }>(null)
@@ -332,14 +350,23 @@ export default function ContractPremiumSection({
 
   const savePremium = async () => {
     if (!onSavePremium) return
-    const annual = hasPremiumSteps ? annualInForce : annualInput.trim() ? Number(annualInput.replace(/\s/g, '').replace(',', '.')) : null
+    // Delat läge: den dolda halvan sparas med avtalets nuvarande värden, aldrig
+    // med ett fält som lästes in när delen visades (andra halvan kan ha sparats sedan)
+    const annual =
+      hasPremiumSteps || (settings && del === 'fakturering')
+        ? annualInForce
+        : annualInput.trim()
+          ? Number(annualInput.replace(/\s/g, '').replace(',', '.'))
+          : null
     if (annual != null && !(annual >= 0)) return
+    const frekvens = settings && del === 'premie' ? (contract.billing_frequency ?? 'annual') : freqInput || null
+    const ankare = settings && del === 'premie' ? (contract.billing_anchor_month ?? null) : anchorInput ? Number(anchorInput) : null
     setSaving(true)
     try {
       await onSavePremium({
         annualValue: annual,
-        billingFrequency: freqInput || null,
-        billingAnchorMonth: anchorInput ? Number(anchorInput) : null,
+        billingFrequency: frekvens,
+        billingAnchorMonth: ankare,
       })
       if (!settings) setEditing(false)
     } finally {
@@ -355,6 +382,14 @@ export default function ContractPremiumSection({
     setStepConfirm(false)
     setStepForm({ eventType })
   }
+
+  // Avsnittets knappar öppnar formuläret, en gång per nyckel
+  const begarNyckel = stegBegaran?.nyckel ?? null
+  useEffect(() => {
+    if (stegBegaran) openStep(stegBegaran.typ)
+    // Bara när avsnittet ber om ett nytt formulär
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [begarNyckel])
 
   /** Nya årspremien ur formuläret (belopp, eller procent på dagens premie), NaN om ogiltig */
   const stepNewValue = (() => {
@@ -457,7 +492,7 @@ export default function ContractPremiumSection({
 
       {/* Kontrollerat avtal: stämt mot signerat avtal och Fortnox. Spärrar ingenting. */}
       {/* I panelen bara när kundkortet skickar läget (gamla kartan visar det på pappret) */}
-      {(!settings || review !== undefined) && (review !== undefined || canMarkReviewed) && (
+      {visaPremie && (!settings || review !== undefined) && (review !== undefined || canMarkReviewed) && (
         <div className="flex items-start gap-2 py-1.5 border-b border-dotted font-sans text-[12px]" style={rowStyle}>
           <span
             className="mt-px flex-shrink-0"
@@ -501,7 +536,7 @@ export default function ContractPremiumSection({
         </div>
       )}
 
-      {needsReview && (
+      {visaPremie && needsReview && (
         <div className="flex items-start gap-2 py-1.5 border-b border-dotted font-sans text-[12px]" style={rowStyle}>
           <span className="mt-[5px] w-2 h-2 rounded-full bg-amber-400 flex-shrink-0" aria-hidden />
           <span className="flex-1" style={{ color: ink.secondary }}>
@@ -615,10 +650,10 @@ export default function ContractPremiumSection({
             </div>
           )}
         </>
-      ) : (
+      ) : settings && del === 'premie' && hasPremiumSteps ? null : (
         <div className="font-sans py-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-[12px]" style={{ color: ink.secondary }}>
           {/* Första startpriset sätts här. Finns trappan ändras priset via Korrigera pris. */}
-          {!hasPremiumSteps && (
+          {visaPremie && !hasPremiumSteps && (
             <>
               <MedTips hjalp={AVTAL_HJALP.arspremie} etikett="Årspremie">
                 <label htmlFor={`premium-annual-${contract.id}`}>Årspremie (kr/år)</label>
@@ -630,10 +665,12 @@ export default function ContractPremiumSection({
                 value={annualInput}
                 onChange={(e) => setAnnualInput(e.target.value)}
                 placeholder="t.ex. 6842"
-                autoFocus
+                autoFocus={del === 'allt'}
               />
             </>
           )}
+          {visaFakturering && (
+          <>
           <MedTips hjalp={AVTAL_HJALP.frekvens} etikett="Frekvens">
             <label htmlFor={`premium-freq-${contract.id}`}>Frekvens</label>
           </MedTips>
@@ -655,6 +692,8 @@ export default function ContractPremiumSection({
               </option>
             ))}
           </select>
+          </>
+          )}
           <div className="col-span-2 flex items-center gap-3 pt-1">
             <button
               onClick={() => void savePremium()}
@@ -669,23 +708,27 @@ export default function ContractPremiumSection({
                 Avbryt
               </button>
             )}
+            {visaFakturering && (
             <span className="ml-auto text-[10.5px]" style={{ color: ink.muted }}>
               {isStartDayMode({ billing_anchor_mode: contract.billing_anchor_mode ?? null, contract_start_date: contract.contract_start_date })
                 ? 'Perioder börjar på avtalsdagen, ankarmånaden används inte.'
                 : 'Perioder börjar den 1:a i ankarmånaden.'}
             </span>
+            )}
           </div>
         </div>
       )}
 
       {/* Premietrappa */}
-      <div className="pt-2.5">
+      <div className={visaPremie && !utanTrappvy ? 'pt-2.5' : ''}>
+        {visaPremie && !utanTrappvy && (
         <div className="font-sans text-[9.5px] font-bold uppercase tracking-[0.14em] mb-1" style={{ color: ink.muted }}>
           <MedTips hjalp={AVTAL_HJALP.premietrappa} etikett="Premietrappa">
             <span>Premietrappa</span>
           </MedTips>
         </div>
-        {sortedEvents.length === 0 ? (
+        )}
+        {!visaPremie || utanTrappvy ? null : sortedEvents.length === 0 ? (
           <p className="font-sans text-[11px] italic py-1" style={{ color: ink.muted }}>
             Ingen startpunkt ännu. Sätts automatiskt när årspremien sparas.
           </p>
@@ -770,13 +813,13 @@ export default function ContractPremiumSection({
             )}
           </div>
         )}
-        {stepLocked && (
+        {visaPremie && !utanTrappvy && stepLocked && (
           <div className="mt-1 flex items-center gap-1.5 font-sans text-[11.5px]" style={{ color: ink.muted }}>
             <Icon name="allman.las" size={16} />
             Bara administratörer kan indexera och lägga steg i premietrappan.
           </div>
         )}
-        {canStep && !stepForm && (
+        {visaPremie && !utanTrappvy && canStep && !stepForm && (
           <div className="flex gap-4 pt-1 font-sans">
             <button onClick={() => openStep('step_up')} className={PAPER_LINK_CLASS} style={{ color: ink.muted }}>
               + lägg till steg
@@ -786,7 +829,7 @@ export default function ContractPremiumSection({
             </button>
           </div>
         )}
-        {settings && uncovered.length > 0 && (
+        {visaFakturering && settings && uncovered.length > 0 && (
           <div className="mt-3 space-y-1.5">
             <div className="font-sans text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ color: ink.muted }}>
               Perioder utan faktura i portalen
@@ -813,7 +856,7 @@ export default function ContractPremiumSection({
         )}
         {/* Fakturaförhandsvisning: nästa fakturas rader exakt som Fortnox får dem.
             Textrader (0 kr) är det som ingår utan debitering. */}
-        {settings && nextEntry && (
+        {visaFakturering && settings && nextEntry && (
           <div className="mt-3">
             <div className="font-sans text-[9.5px] font-bold uppercase tracking-[0.14em]" style={{ color: ink.muted }}>
               Nästa faktura · {formatDateSv(nextEntry.invoiceDate)} · {formatDateSv(nextEntry.periodStart)} t.o.m. {formatDateSv(nextEntry.periodEnd)}
@@ -856,7 +899,7 @@ export default function ContractPremiumSection({
             )}
           </div>
         )}
-        {stepForm && canStep && (
+        {visaPremie && stepForm && canStep && (
           <div className="font-sans mt-1 grid grid-cols-[auto_1fr] gap-x-3 gap-y-2 items-center text-[12px]" style={{ color: ink.secondary }}>
             <span className="col-span-2 font-semibold" style={{ color: ink.primary }}>
               {stepForm.eventType === 'indexation' ? 'Indexjustering' : 'Nytt steg i premietrappan'}

@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.4.0',
+    date: '2026-12-22',
+    title: 'Kundkortet: Löptid och uppsägning, Priser och prislista',
+    items: [
+      { kind: 'andring', text: 'Löptid och uppsägning: säg upp hela avtalet eller en enhet sida vid sida, med vad som händer. Avetableringsavgiften och Radera avtalet finns här' },
+      { kind: 'andring', text: 'Priser och prislista: premien, prisjusteringen och prislistan på ett ställe. Premietrappan visas som tabell med det som gäller nu' },
+      { kind: 'andring', text: 'Delens prismodell och enhetens prislista ställs in under Priser, och vilken prislista som gäller visas steg för steg' },
+      { kind: 'andring', text: 'Indexera alla kundens avtal ligger under Prisjustering' },
+      { kind: 'buggfix', text: 'Avetableringsavgiften tog bort bokstaven s i stället för mellanslag när beloppet skrevs in' },
+    ],
+  },
+  {
     version: '4.3.0',
     date: '2026-12-22',
     title: 'Kundkortet: Avtal och innehåll, Ärenden och Stationer',

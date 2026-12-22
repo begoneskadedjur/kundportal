@@ -33,12 +33,9 @@ import type { ContractLine, OnSiteByType } from './useKundkortData'
 import { PremieAndring } from './PremieKonsekvens'
 import { carrierRow, medFlytt, premieUnderlag, sparHinder, underlagHinder, useDelSparande } from './premieUnderlag'
 import type { TreeContract, TreePart, TreeUnit } from './selection'
-import { FALT_KOMPAKT, SEKUNDAR_KOMPAKT, SPARA_KOMPAKT, TABELL, TABELL_HUVUD, TABELL_RAD, kallText } from './styles'
-import SagUppEnhetModal from '../../SagUppEnhetModal'
-import { angraUppsagdEnhet } from '../../../../../services/avetableringService'
-import { siteTerminability } from '../../../../../shared/avetablering'
+import { FALT_KOMPAKT, SPARA_KOMPAKT, TABELL, TABELL_HUVUD, TABELL_RAD, kallText } from './styles'
 import { FaltRad, InfoTip, RadPil, Sektion, StatusPunkt, TomText } from './ui'
-import { DEL_HJALP, ENHET_HJALP, GRUPP_HJALP, KUND_HJALP } from './installningarHjalp'
+import { DEL_HJALP, ENHET_HJALP, GRUPP_HJALP } from './installningarHjalp'
 
 
 // ---------------------------------------------------------------------------
@@ -234,7 +231,6 @@ export function ContractSettings({ tc, onOpenGroup, children }: { tc: TreeContra
     return (
       <div className="flex flex-col gap-10 min-w-0">
         {children}
-        <AvetableringsAvgift tc={tc} />
       </div>
     )
   }
@@ -274,53 +270,7 @@ export function ContractSettings({ tc, onOpenGroup, children }: { tc: TreeContra
           </div>
         </div>
       </Sektion>
-      <AvetableringsAvgift tc={tc} />
     </div>
-  )
-}
-
-/**
- * Avetableringsavgift (docs/avetablering/PLAN.md, beslut 10). Anges för hand,
- * 0 kr som standard. Tas som tjänst 133 på avetableringen när avtalet sägs upp;
- * priset kan ändras i ärendet som vanligt.
- */
-export function AvetableringsAvgift({ tc }: { tc: TreeContract }) {
-  const nu = Number(tc.contract.decommission_fee ?? 0) || 0
-  const [varde, setVarde] = useState(String(nu))
-  const [sparar, setSparar] = useState(false)
-  const [sparat, setSparat] = useState(nu)
-  useEffect(() => {
-    setVarde(String(nu))
-    setSparat(nu)
-  }, [nu])
-  const tal = Number(varde.replace(/s/g, '').replace(',', '.'))
-  const giltigt = varde.trim() !== '' && Number.isFinite(tal) && tal >= 0
-  const spara = async () => {
-    if (!giltigt) return
-    setSparar(true)
-    try {
-      await ContractScopeService.setDecommissionFee(tc.contract.id, tal)
-      setSparat(tal)
-      toast.success('Avetableringsavgiften sparad')
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte spara')
-    } finally {
-      setSparar(false)
-    }
-  }
-  const id = `avgift-${tc.contract.id}`
-  return (
-    <Sektion rubrik="Avetablering" hoger={sparat > 0 ? 'enligt avtalet' : 'gratis'}>
-      <FaltRad etikett="Avetableringsavgift (kr)" htmlFor={id} hjalp={KUND_HJALP.avetablering}>
-        <div className="flex gap-2 sm:max-w-xs">
-          <input id={id} inputMode="decimal" className={`${FALT_KOMPAKT} tabular-nums`} value={varde} onChange={(e) => setVarde(e.target.value)} />
-          <button type="button" onClick={() => void spara()} disabled={!giltigt || sparar || tal === sparat} className={SPARA_KOMPAKT}>
-            {sparar ? 'Sparar' : 'Spara'}
-          </button>
-        </div>
-        <p className="text-xs text-slate-500 pt-1">Står en summa i avtalet anges den här, annars 0 kr. Läggs på avetableringen när avtalet sägs upp.</p>
-      </FaltRad>
-    </Sektion>
   )
 }
 
@@ -379,6 +329,7 @@ export function PartSettings({
   onSite,
   onSaved,
   premie,
+  bara,
 }: {
   tc: TreeContract
   tp: TreePart
@@ -386,6 +337,11 @@ export function PartSettings({
   onSite: OnSiteByType | null
   onSaved: () => void
   premie: PremieProps
+  /**
+   * Kundkort 3, etapp 9: pris = bara prismodell, pris och prislista (avsnittet
+   * Priser och prislista). Utan = delens övriga inställningar, utan prisdelarna.
+   */
+  bara?: 'pris'
 }) {
   const part = tp.part
   const priceLists = usePriceLists()
@@ -434,7 +390,13 @@ export function PartSettings({
     contact_person: draft.contact_person.trim() || null,
     contact_email: draft.contact_email.trim() || null,
     contact_phone: draft.contact_phone.trim() || null,
-    agreed_station_counts: Object.keys(draft.agreed_station_counts).length > 0 ? draft.agreed_station_counts : null,
+    // Prisläget visar inte antalen: förifyllt ur avtalstexten sparas aldrig osett
+    agreed_station_counts:
+      bara === 'pris'
+        ? (part.agreed_station_counts ?? null)
+        : Object.keys(draft.agreed_station_counts).length > 0
+          ? draft.agreed_station_counts
+          : null,
   })
 
   const sparaPremie = () => {
@@ -487,33 +449,77 @@ export function PartSettings({
   }
 
   const id = `del-${part.id}`
+  const sparYta = (
+      <>
+        {visaPremie && premiumChanged ? (
+          <PremieAndring
+            rubrik="Priset ändrar premien"
+            plan={plan}
+            effectiveFrom={underlag.effectiveFrom}
+            hinder={premieHinder}
+            busy={sparande.busy}
+            stegTvaFel={sparande.stegTva?.fel ?? null}
+            onAvbryt={() => {
+              if (sparande.stegTva) onSaved()
+              sparande.nollstall()
+              setVisaPremie(false)
+            }}
+            onSpara={() => void sparaPremie()}
+            onForsokIgen={() => void sparande.forsokIgen()}
+          />
+        ) : (
+          <button type="button" disabled={busy} onClick={() => void save()} className={`${SPARA_KOMPAKT} w-full sm:w-auto px-5`}>
+            {busy ? 'Sparar' : premiumChanged ? 'Visa vad som ändras' : 'Spara delen'}
+          </button>
+        )}
+      </>
+  )
+  if (bara === 'pris') {
+    return (
+      <div className="flex flex-col gap-4 min-w-0">
+        <div>
+            <FaltRad etikett="Prismodell" htmlFor={`${id}-modell`} hjalp={DEL_HJALP.prismodell}>
+              <select id={`${id}-modell`} className={FALT_KOMPAKT} value={draft.pricing_model} onChange={(e) => set('pricing_model', e.target.value as PricingModel)}>
+                <option value="fixed">Fast pris per år</option>
+                <option value="per_unit">Pris per enhet och år</option>
+                <option value="none">Ingen egen premie</option>
+              </select>
+            </FaltRad>
+            <FaltRad etikett={draft.pricing_model === 'per_unit' ? 'Pris per enhet och år (kr)' : 'Pris per år (kr)'} htmlFor={`${id}-pris`} hjalp={DEL_HJALP.pris}>
+              <input
+                id={`${id}-pris`}
+                className={`${FALT_KOMPAKT} tabular-nums`}
+                inputMode="decimal"
+                disabled={draft.pricing_model === 'none'}
+                value={draft.unit_price}
+                onChange={(e) => set('unit_price', e.target.value)}
+              />
+            </FaltRad>
+            <FaltRad etikett="Prislista" kalla={draft.price_list_id ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-lista`} hjalp={DEL_HJALP.prislista}>
+              <select id={`${id}-lista`} className={FALT_KOMPAKT} value={draft.price_list_id} onChange={(e) => set('price_list_id', e.target.value)}>
+                <option value="">Som avtalet</option>
+                {priceLists.map((l) => (
+                  <option key={l.id} value={l.id}>
+                    {l.name}
+                  </option>
+                ))}
+              </select>
+            </FaltRad>
+        </div>
+        <div>{sparYta}</div>
+      </div>
+    )
+  }
   return (
     <div className="flex flex-col gap-10 min-w-0">
       <Sektion rubrik={`Inställningar för ${partLabel(part)}`}>
-        <p className="text-xs text-slate-500 pb-1">Ett tomt fält ärvs från avtalet. Enheterna i delen ärver från delen.</p>
+        <p className="text-xs text-slate-500 pb-1">Ett tomt fält ärvs från avtalet. Enheterna i delen ärver från delen. Prismodell, pris och prislista ställs in under Priser och prislista.</p>
         <div>
           <FaltRad etikett="Position" htmlFor={`${id}-pos`} hjalp={DEL_HJALP.position}>
             <input id={`${id}-pos`} className={FALT_KOMPAKT} value={draft.position} onChange={(e) => set('position', e.target.value)} />
           </FaltRad>
           <FaltRad etikett="Namn" htmlFor={`${id}-namn`} hjalp={DEL_HJALP.namn}>
             <input id={`${id}-namn`} className={FALT_KOMPAKT} value={draft.name} onChange={(e) => set('name', e.target.value)} />
-          </FaltRad>
-          <FaltRad etikett="Prismodell" htmlFor={`${id}-modell`} hjalp={DEL_HJALP.prismodell}>
-            <select id={`${id}-modell`} className={FALT_KOMPAKT} value={draft.pricing_model} onChange={(e) => set('pricing_model', e.target.value as PricingModel)}>
-              <option value="fixed">Fast pris per år</option>
-              <option value="per_unit">Pris per enhet och år</option>
-              <option value="none">Ingen egen premie</option>
-            </select>
-          </FaltRad>
-          <FaltRad etikett={draft.pricing_model === 'per_unit' ? 'Pris per enhet och år (kr)' : 'Pris per år (kr)'} htmlFor={`${id}-pris`} hjalp={DEL_HJALP.pris}>
-            <input
-              id={`${id}-pris`}
-              className={`${FALT_KOMPAKT} tabular-nums`}
-              inputMode="decimal"
-              disabled={draft.pricing_model === 'none'}
-              value={draft.unit_price}
-              onChange={(e) => set('unit_price', e.target.value)}
-            />
           </FaltRad>
           <FaltRad etikett="Takt" kalla={draft.visit_frequency ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-takt`} hjalp={DEL_HJALP.takt}>
             <select
@@ -526,16 +532,6 @@ export function PartSettings({
               {FREQ_OPTIONS.map((f) => (
                 <option key={f} value={f}>
                   {VISIT_FREQUENCY_LABEL[f]}
-                </option>
-              ))}
-            </select>
-          </FaltRad>
-          <FaltRad etikett="Prislista" kalla={draft.price_list_id ? 'eget värde' : 'ärvd från avtalet'} htmlFor={`${id}-lista`} hjalp={DEL_HJALP.prislista}>
-            <select id={`${id}-lista`} className={FALT_KOMPAKT} value={draft.price_list_id} onChange={(e) => set('price_list_id', e.target.value)}>
-              <option value="">Som avtalet</option>
-              {priceLists.map((l) => (
-                <option key={l.id} value={l.id}>
-                  {l.name}
                 </option>
               ))}
             </select>
@@ -560,27 +556,7 @@ export function PartSettings({
         <AvtalatMotPaPlats agreed={draft.agreed_station_counts} onSite={onSite} />
       </Sektion>
       <div className="-mt-4">
-        {visaPremie && premiumChanged ? (
-          <PremieAndring
-            rubrik="Priset ändrar premien"
-            plan={plan}
-            effectiveFrom={underlag.effectiveFrom}
-            hinder={premieHinder}
-            busy={sparande.busy}
-            stegTvaFel={sparande.stegTva?.fel ?? null}
-            onAvbryt={() => {
-              if (sparande.stegTva) onSaved()
-              sparande.nollstall()
-              setVisaPremie(false)
-            }}
-            onSpara={() => void sparaPremie()}
-            onForsokIgen={() => void sparande.forsokIgen()}
-          />
-        ) : (
-          <button type="button" disabled={busy} onClick={() => void save()} className={`${SPARA_KOMPAKT} w-full sm:w-auto px-5`}>
-            {busy ? 'Sparar' : premiumChanged ? 'Visa vad som ändras' : 'Spara delen'}
-          </button>
-        )}
+        {sparYta}
       </div>
     </div>
   )
@@ -597,10 +573,13 @@ export function UnitSettings({
   onSite,
   onSaved,
   premie,
+  bara,
 }: {
   tc: TreeContract
   unit: TreeUnit
   premie: PremieProps
+  /** Kundkort 3, etapp 9: pris = bara enhetens prislista (Priser och prislista) */
+  bara?: 'pris'
   customer: RecordCustomer | null
   /** contract_sites.agreed_station_counts för enhetens rad */
   agreedCounts: AgreedStationCounts | null
@@ -702,6 +681,42 @@ export function UnitSettings({
       {busy === key ? 'Sparar' : 'Spara'}
     </button>
   )
+
+  const prislistaRad =
+    hasParent ? (
+        <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} htmlFor={`${id}-lista`} hjalp={ENHET_HJALP.prislista}>
+          <div className="flex gap-2">
+            <select id={`${id}-lista`} className={FALT_KOMPAKT} value={priceList} onChange={(e) => setPriceList(e.target.value)}>
+              <option value="">Ärvs</option>
+              {priceLists.map((l) => (
+                <option key={l.id} value={l.id}>
+                  {l.name}
+                </option>
+              ))}
+            </select>
+            {sparaKnapp('lista', () =>
+              void run(
+                'lista',
+                async () => {
+                  const { error } = await supabase.from('customers').update({ price_list_id: priceList || null }).eq('id', unit.unitId)
+                  if (error) throw new Error(`Kunde inte spara prislistan: ${error.message}`)
+                },
+                'Prislistan sparad'
+              )
+            )}
+          </div>
+          {eff?.price_list_id.source && ['avtal', 'del'].includes(eff.price_list_id.source) && (
+            <p className="text-xs text-slate-500 pt-1">
+              Gäller nu: {listName.get(eff.price_list_id.value ?? '') ?? 'prislistan'} ({kallText(eff.price_list_id.source, 'enhet', partName)}). Avtalets och delens lista går före enhetens.
+            </p>
+          )}
+        </FaltRad>
+      ) : (
+        <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} hjalp={ENHET_HJALP.prislista}>
+          <p className="text-sm text-slate-200 min-h-[44px] sm:min-h-[36px] flex items-center">{listName.get(eff?.price_list_id.value ?? '') ?? 'ingen'}</p>
+        </FaltRad>
+  )
+  if (bara === 'pris') return <div className="min-w-0">{prislistaRad}</div>
 
   return (
     <div className="flex flex-col gap-10 min-w-0">
@@ -820,39 +835,7 @@ export function UnitSettings({
           </p>
         </FaltRad>
 
-        {hasParent ? (
-          <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} htmlFor={`${id}-lista`} hjalp={ENHET_HJALP.prislista}>
-            <div className="flex gap-2">
-              <select id={`${id}-lista`} className={FALT_KOMPAKT} value={priceList} onChange={(e) => setPriceList(e.target.value)}>
-                <option value="">Ärvs</option>
-                {priceLists.map((l) => (
-                  <option key={l.id} value={l.id}>
-                    {l.name}
-                  </option>
-                ))}
-              </select>
-              {sparaKnapp('lista', () =>
-                void run(
-                  'lista',
-                  async () => {
-                    const { error } = await supabase.from('customers').update({ price_list_id: priceList || null }).eq('id', unit.unitId)
-                    if (error) throw new Error(`Kunde inte spara prislistan: ${error.message}`)
-                  },
-                  'Prislistan sparad'
-                )
-              )}
-            </div>
-            {eff?.price_list_id.source && ['avtal', 'del'].includes(eff.price_list_id.source) && (
-              <p className="text-xs text-slate-500 pt-1">
-                Gäller nu: {listName.get(eff.price_list_id.value ?? '') ?? 'prislistan'} ({kallText(eff.price_list_id.source, 'enhet', partName)}). Avtalets och delens lista går före enhetens.
-              </p>
-            )}
-          </FaltRad>
-        ) : (
-          <FaltRad etikett="Prislista" kalla={kallText(eff?.price_list_id.source, 'enhet', partName)} hjalp={ENHET_HJALP.prislista}>
-            <p className="text-sm text-slate-200 min-h-[44px] sm:min-h-[36px] flex items-center">{listName.get(eff?.price_list_id.value ?? '') ?? 'ingen'}</p>
-          </FaltRad>
-        )}
+        <p className="text-xs text-slate-500 pt-2">Enhetens prislista ställs in under Priser och prislista.</p>
       </Sektion>
 
       {siteId && (
@@ -888,87 +871,7 @@ export function UnitSettings({
           </div>
         </>
       )}
-
-      {siteId && !tc.contract.terminated_at && (
-        <EnhetUppsagning tc={tc} unit={unit} onSaved={() => { setReloadKey((k) => k + 1); onSaved() }} />
-      )}
     </div>
-  )
-}
-
-/**
- * Uppsägning av en enskild enhet (docs/avetablering/PLAN.md). Knappen är
- * gråad när enheten ingår i en fast premie med flera enheter. Konsekvensen
- * visas i rutan före bekräftelsen.
- */
-function EnhetUppsagning({ tc, unit, onSaved }: { tc: TreeContract; unit: TreeUnit; onSaved: () => void }) {
-  const [oppen, setOppen] = useState(false)
-  const [angrar, setAngrar] = useState(false)
-  const del = unit.partId ? tc.parts.find((p) => p.part.id === unit.partId) ?? null : null
-  const iSammaDel = (del ? del.units : tc.units.filter((u) => !u.partId)).filter((u) => !u.activeTo && u.serviceMode !== 'on_demand').length
-  const regel = siteTerminability({
-    part: del ? { id: del.part.id, pricing_model: del.part.pricing_model, unit_price: del.part.unit_price } : null,
-    serviceMode: unit.serviceMode,
-    sitesInPart: Math.max(1, iSammaDel),
-  })
-
-  const angra = async () => {
-    setAngrar(true)
-    try {
-      const res = await angraUppsagdEnhet(tc.contract.id, unit.unitId, unit.name)
-      if (!res.found) {
-        toast.error('Uppsägningen gjordes före avetableringen och kan inte ångras här. Öppna enheten i avtalskartan.')
-        return
-      }
-      if (res.premiumError) toast.error(`Uppsägningen är ångrad men premien kunde inte återställas (${res.premiumError}).`, { duration: 10000 })
-      toast.success(`Uppsägningen av ${unit.name} är ångrad`)
-      onSaved()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte ångra uppsägningen')
-    } finally {
-      setAngrar(false)
-    }
-  }
-
-  return (
-    <Sektion rubrik="Uppsägning" hjalp={ENHET_HJALP.uppsagning}>
-      {unit.activeTo ? (
-        <>
-          <p className="text-sm text-slate-200"><StatusPunkt ton="gul">Uppsagd, ingår i avtalet till och med {unit.activeTo}</StatusPunkt></p>
-          <div className="pt-2">
-            <button type="button" onClick={() => void angra()} disabled={angrar} className={`${SEKUNDAR_KOMPAKT} w-full sm:w-auto`}>
-              {angrar ? 'Ångrar' : 'Ångra uppsägningen'}
-            </button>
-          </div>
-        </>
-      ) : (
-        <>
-          <p className="text-xs text-slate-500 pb-1">
-            Sista dagen räknas fram ur avtalets bindnings- och uppsägningstid. Besök efter den tas bort och avetableringen bokas. Avtalet och övriga enheter löper vidare.
-          </p>
-          <button
-            type="button"
-            onClick={() => setOppen(true)}
-            disabled={!regel.allowed}
-            className={`${SEKUNDAR_KOMPAKT} w-full sm:w-auto`}
-          >
-            Säg upp enheten
-          </button>
-          {!regel.allowed && regel.reason && <p className="text-xs text-slate-400 pt-1">{regel.reason}</p>}
-          {oppen && (
-            <SagUppEnhetModal
-              isOpen
-              contractId={tc.contract.id}
-              contractName={contractDisplayName(tc.contract)}
-              siteCustomerId={unit.unitId}
-              unitName={unit.name}
-              onClose={() => setOppen(false)}
-              onDone={onSaved}
-            />
-          )}
-        </>
-      )}
-    </Sektion>
   )
 }
 

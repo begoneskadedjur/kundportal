@@ -33,7 +33,7 @@ import { findContract, type TreeContract } from '../../kundkort2/selection'
 import { contractDisplayName, customerRowName, isEndedContract, type RecordCustomer } from '../../../../../../hooks/useCustomerRecord'
 import { siteDisplayName } from '../../../../../../shared/siteHierarchy'
 import { useKundkort } from '../KundkortContext'
-import { Mangder } from '../delar'
+import { FinnsUnder, Mangder } from '../delar'
 import { AVSNITTETS_MANGDER } from '../avsnitt'
 import LaggTillEnhet, { DetHarHander } from '../LaggTillEnhet'
 import {
@@ -664,6 +664,7 @@ function EnhetVald({ unitId, rutor, setRutor, aktiv }: { unitId: string; rutor: 
       ) : (
         <p className="text-sm text-slate-500">Enheten ligger inte i något avtal. Lägg till den i ett avtal under Avtal och innehåll, Omfattning.</p>
       )}
+      {selContract && selUnit?.contractSiteId && <FinnsUnder text={selUnit.activeTo ? `${selUnit.name} är uppsagd, sista dag ${selUnit.activeTo}. Ångra uppsägningen under Löptid och uppsägning.` : `Säg upp ${selUnit.name} medan avtalet och övriga enheter löper vidare.`} avsnitt="loptid" />}
     </div>
   )
 }

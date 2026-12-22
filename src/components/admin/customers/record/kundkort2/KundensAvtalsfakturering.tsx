@@ -1,8 +1,11 @@
 // src/components/admin/customers/record/kundkort2/KundensAvtalsfakturering.tsx
 // Kundens avtalsfakturering under Inställningar på kundnivå: samlingsfaktura
-// eller en faktura per avtal, Kontrollera fakturorna och Indexera alla avtal
-// (bara admin). Samma val som gemet ovanför pappren i gamla avtalskartan,
-// samma anrop (ContractScopeService.setContractInvoiceMode, indexContracts).
+// eller en faktura per avtal och Kontrollera fakturorna. Samma val som gemet
+// ovanför pappren i gamla avtalskartan, samma anrop
+// (ContractScopeService.setContractInvoiceMode, indexContracts).
+//
+// Kundkort 3, etapp 9: Indexera alla avtal (bara admin) ligger i
+// IndexeraAllaAvtal och visas under Priser och prislista, Prisjustering.
 
 import { useMemo, useState, type ReactNode } from 'react'
 import toast from 'react-hot-toast'
@@ -27,6 +30,7 @@ interface Props {
   /** Kundens riktiga levande avtal (kartans papper) */
   papers: RecordContract[]
   premiumEvents: RecordPremiumEvent[]
+  /** Används inte längre här (Indexera alla flyttade till Priser och prislista) */
   isAdmin: boolean
   canEdit: boolean
   onOpenPlan: () => void
@@ -35,16 +39,19 @@ interface Props {
   children?: ReactNode
 }
 
-export default function KundensAvtalsfakturering({ root, papers, premiumEvents, isAdmin, canEdit, onOpenPlan, onChanged, children }: Props) {
-  const [busy, setBusy] = useState(false)
-  const [indexOpen, setIndexOpen] = useState(false)
-  const invoiceMode: 'per_contract' | 'consolidated' =
-    (root as unknown as { contract_invoice_mode?: string | null }).contract_invoice_mode === 'consolidated' ? 'consolidated' : 'per_contract'
-  const annualSum = useMemo(
+/** Summan av årspremierna som gäller i dag för kundens levande avtal */
+function useArssumma(papers: RecordContract[], premiumEvents: RecordPremiumEvent[]): number {
+  return useMemo(
     () => papers.reduce((s, c) => s + (contractEffectiveAnnualValue(c, premiumEvents.filter((e) => e.contract_id === c.id)) ?? 0), 0),
     [papers, premiumEvents]
   )
-  const periodStarts = useMemo(() => papers.map((c) => ({ id: c.id, name: contractDisplayName(c), date: nextInvoicePeriodStart(c) })), [papers])
+}
+
+export default function KundensAvtalsfakturering({ root, papers, premiumEvents, canEdit, onOpenPlan, onChanged, children }: Props) {
+  const [busy, setBusy] = useState(false)
+  const invoiceMode: 'per_contract' | 'consolidated' =
+    (root as unknown as { contract_invoice_mode?: string | null }).contract_invoice_mode === 'consolidated' ? 'consolidated' : 'per_contract'
+  const annualSum = useArssumma(papers, premiumEvents)
 
   if (papers.length === 0) return null
 
@@ -66,32 +73,6 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
     }
   }
 
-  const indexAll = async (input: { mode: 'date' | 'period'; effectiveFrom: string; percent: number; note: string | null; includeEquipment: boolean }) => {
-    setBusy(true)
-    try {
-      const targets = papers.map((c) => ({
-        contractId: c.id,
-        effectiveFrom: input.mode === 'period' ? (periodStarts.find((p) => p.id === c.id)?.date ?? input.effectiveFrom) : input.effectiveFrom,
-      }))
-      const r = await ContractScopeService.indexContracts(targets, input)
-      const already = r.skipped.filter((s) => s.reason === 'redan indexerat').length
-      const noPremium = r.skipped.length - already
-      const parts = [already ? `${already} var redan indexerade` : '', noPremium ? `${noPremium} utan premie` : ''].filter(Boolean)
-      toastWithDraftSync(
-        `${r.indexed} avtal indexerade med ${input.percent.toLocaleString('sv-SE')} %${
-          input.mode === 'period' ? ' vid nästa periodstart' : ` från ${isoDate(input.effectiveFrom)}`
-        }${parts.length ? ` (${parts.join(', ')})` : ''}.`,
-        r.draftSync
-      )
-      setIndexOpen(false)
-      await onChanged()
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Kunde inte indexera avtalen')
-    } finally {
-      setBusy(false)
-    }
-  }
-
   return (
     <div>
       <Sektion
@@ -102,12 +83,6 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
             <button type="button" onClick={onOpenPlan} disabled={busy} className={SEKTION_LANK}>
               Kontrollera fakturorna
             </button>
-            {/* Manuell indexering: bara admin (beslut 2026-12-02) */}
-            {isAdmin && (
-              <button type="button" onClick={() => setIndexOpen(true)} disabled={busy} className={SEKTION_LANK}>
-                Indexera alla avtal
-              </button>
-            )}
           </span>
         }
       >
@@ -145,7 +120,67 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
           {children}
         </FaktaLista>
       </Sektion>
-      {indexOpen && isAdmin && (
+    </div>
+  )
+}
+
+/**
+ * Indexera alla kundens avtal (bara admin, beslut 2026-12-02): knappen och
+ * rutan med bekräftelsen. Samma anrop och texter som förut.
+ */
+export function IndexeraAllaAvtal({
+  papers,
+  premiumEvents,
+  isAdmin,
+  onChanged,
+  knappKlass,
+  children = 'Indexera alla avtal',
+}: {
+  papers: RecordContract[]
+  premiumEvents: RecordPremiumEvent[]
+  isAdmin: boolean
+  onChanged: () => void | Promise<void>
+  knappKlass: string
+  children?: ReactNode
+}) {
+  const [busy, setBusy] = useState(false)
+  const [indexOpen, setIndexOpen] = useState(false)
+  const annualSum = useArssumma(papers, premiumEvents)
+  const periodStarts = useMemo(() => papers.map((c) => ({ id: c.id, name: contractDisplayName(c), date: nextInvoicePeriodStart(c) })), [papers])
+  if (papers.length === 0 || !isAdmin) return null
+
+  const indexAll = async (input: { mode: 'date' | 'period'; effectiveFrom: string; percent: number; note: string | null; includeEquipment: boolean }) => {
+    setBusy(true)
+    try {
+      const targets = papers.map((c) => ({
+        contractId: c.id,
+        effectiveFrom: input.mode === 'period' ? (periodStarts.find((p) => p.id === c.id)?.date ?? input.effectiveFrom) : input.effectiveFrom,
+      }))
+      const r = await ContractScopeService.indexContracts(targets, input)
+      const already = r.skipped.filter((s) => s.reason === 'redan indexerat').length
+      const noPremium = r.skipped.length - already
+      const parts = [already ? `${already} var redan indexerade` : '', noPremium ? `${noPremium} utan premie` : ''].filter(Boolean)
+      toastWithDraftSync(
+        `${r.indexed} avtal indexerade med ${input.percent.toLocaleString('sv-SE')} %${
+          input.mode === 'period' ? ' vid nästa periodstart' : ` från ${isoDate(input.effectiveFrom)}`
+        }${parts.length ? ` (${parts.join(', ')})` : ''}.`,
+        r.draftSync
+      )
+      setIndexOpen(false)
+      await onChanged()
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Kunde inte indexera avtalen')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <>
+      <button type="button" onClick={() => setIndexOpen(true)} disabled={busy} className={knappKlass}>
+        {children}
+      </button>
+      {indexOpen && (
         <IndexAllModal
           count={papers.length}
           annualSum={annualSum}
@@ -155,6 +190,6 @@ export default function KundensAvtalsfakturering({ root, papers, premiumEvents, 
           onConfirm={(input) => void indexAll(input)}
         />
       )}
-    </div>
+    </>
   )
 }
