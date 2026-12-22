@@ -17,6 +17,7 @@ const store = {
   key: null as string | null,
   channel: null as ReturnType<typeof supabase.channel> | null,
   interval: null as ReturnType<typeof setInterval> | null,
+  timer: null as ReturnType<typeof setTimeout> | null,
 }
 
 function emit() {
@@ -45,6 +46,20 @@ async function refetch() {
   } catch {
     // Tyst: listan och pluppen är inte kritiska
   }
+}
+
+/**
+ * Stationsändringar kommer i skurar (en kontrollrunda, ett beslut, en
+ * datakörning) och från hela databasen: läs en gång när det lugnat sig.
+ * RPC:n tar runt en halv sekund, så en läsning per ändring och flik blev
+ * tiotusentals anrop om dagen.
+ */
+function refetchSoon() {
+  if (store.timer) clearTimeout(store.timer)
+  store.timer = setTimeout(() => {
+    store.timer = null
+    void refetch()
+  }, 3000)
 }
 
 /** Läs om listan direkt (efter ett beslut i kartan) */
@@ -84,6 +99,10 @@ function stop() {
     clearInterval(store.interval)
     store.interval = null
   }
+  if (store.timer) {
+    clearTimeout(store.timer)
+    store.timer = null
+  }
   store.key = null
   store.rows = []
 }
@@ -95,10 +114,13 @@ function ensureStarted(key: string) {
   void refetch()
   store.channel = supabase
     .channel('contract-work-items')
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment_placements' }, () => void refetch())
-    .on('postgres_changes', { event: '*', schema: 'public', table: 'indoor_stations' }, () => void refetch())
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment_placements' }, refetchSoon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'indoor_stations' }, refetchSoon)
     .subscribe()
-  store.interval = setInterval(() => void refetch(), 120000)
+  // Reserv om realtiden tappar något; inte i en dold flik
+  store.interval = setInterval(() => {
+    if (!document.hidden) void refetch()
+  }, 120000)
 }
 
 /** Alla uppgifter på avtalskartorna. Tom lista för den som inte är faktureringsansvarig. */

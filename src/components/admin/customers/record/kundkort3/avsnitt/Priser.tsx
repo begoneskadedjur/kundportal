@@ -445,7 +445,8 @@ function Prislistan({ tc, vy }: { tc: TreeContract; vy: AvtalsVy }) {
   const exempel = debiteringsExempel(catalog.priced)
 
   const egnaDelar = tc.parts.filter((tp) => !!tp.part.price_list_id).length
-  const egnaEnheter = tc.units.filter((u) => !!k.customerById.get(u.unitId)?.price_list_id).length
+  // Kundens egen rad räknas inte som enhet (dess prislista är steget Kundens prislista)
+  const egnaEnheter = tc.units.filter((u) => u.unitId !== k.root.id && !!k.customerById.get(u.unitId)?.price_list_id).length
   const urvalNamn = valdEnhet ? valdEnhet.name : valdDel ? partLabel(valdDel.part) : null
   const listNamn = gallandeId ? (namn(gallandeId) ?? 'Prislista') : 'Ingen prislista, prisguiden gäller'
 
@@ -460,7 +461,7 @@ function Prislistan({ tc, vy }: { tc: TreeContract; vy: AvtalsVy }) {
     >
       <div className="flex flex-col gap-4 min-w-0">
         <Prislistesteg fraga={urvalNamn ? `Vilken prislista gäller för ${urvalNamn}?` : 'Vilken prislista gäller?'} steg={steg} />
-        {!urvalNamn && (egnaDelar > 0 || egnaEnheter > 0) && (
+        {!urvalNamn && !k.litenKund && (egnaDelar > 0 || egnaEnheter > 0) && (
           <p className="text-sm text-slate-400">
             {[egnaDelar > 0 ? `${egnaDelar} ${egnaDelar === 1 ? 'del' : 'delar'}` : null, egnaEnheter > 0 ? `${egnaEnheter} ${egnaEnheter === 1 ? 'enhet' : 'enheter'}` : null]
               .filter(Boolean)

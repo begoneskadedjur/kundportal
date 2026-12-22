@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.5.1',
+    date: '2026-12-22',
+    title: 'Kundkortet: rättningar efter klicktestet',
+    items: [
+      { kind: 'buggfix', text: 'Knappen Markera som kontrollerat och premiens texter syns i ljust tema' },
+      { kind: 'buggfix', text: 'Priser ber inte längre en liten kund välja i Du tittar på, som inte finns för den kunden' },
+      { kind: 'buggfix', text: 'Ett avtal i delar visar alltid raden Du tittar på, så att en del går att välja' },
+      { kind: 'andring', text: 'Arbetslistan och sidomenyns siffra läses om en gång per skur av stationsändringar och inte i dolda flikar, vilket avlastar databasen' },
+    ],
+  },
+  {
     version: '4.5.0',
     date: '2026-12-22',
     title: 'Kundkortet: Fakturering och intäkter, mobil och små kunder',

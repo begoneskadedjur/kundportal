@@ -387,7 +387,9 @@ function useKundkortVarde({ data, basePath, onDataChanged, onRetry, onBegar }: O
       .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment_placements' }, lasSnart)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'indoor_stations' }, lasSnart)
       .subscribe()
-    const interval = setInterval(las, ARBETSLISTA_INTERVALL_MS)
+    const interval = setInterval(() => {
+      if (!document.hidden) las()
+    }, ARBETSLISTA_INTERVALL_MS)
     return () => {
       cancelled = true
       if (timer) clearTimeout(timer)
@@ -792,8 +794,11 @@ function useKundkortVarde({ data, basePath, onDataChanged, onRetry, onBegar }: O
   const showUnitsSection = units.length > 0 || (!!onDataChanged && !!root.is_multisite && root.site_type === 'huvudkontor')
   // Kundens riktiga levande avtal (gamla kartans papper)
   const papers = realContracts.filter((c) => !c.fromCustomerRow && !isEndedContract(c))
-  /** Liten kund: en kundrad och högst ett avtal. Ingen urvalsrad. */
-  const litenKund = units.length === 0 && model.contracts.length <= 1
+  /**
+   * Liten kund: en kundrad, högst ett avtal och avtalet inte i delar. Ingen
+   * urvalsrad. Ett avtal i delar behöver raden för att en del ska gå att välja.
+   */
+  const litenKund = units.length === 0 && model.contracts.length <= 1 && (model.contracts[0]?.parts.length ?? 0) <= 1
 
   /**
    * Förnya ett avslutat avtal: avtalswizarden förifylld med det gamla

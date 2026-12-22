@@ -82,7 +82,9 @@ function ensureStarted(key: string) {
     .on('postgres_changes', { event: '*', schema: 'public', table: 'equipment_placements' }, refetchSoon)
     .on('postgres_changes', { event: '*', schema: 'public', table: 'indoor_stations' }, refetchSoon)
     .subscribe()
-  store.interval = setInterval(() => void refetch(), 120000)
+  store.interval = setInterval(() => {
+    if (!document.hidden) void refetch()
+  }, 120000)
 }
 
 export interface AddonDecisionQueue {

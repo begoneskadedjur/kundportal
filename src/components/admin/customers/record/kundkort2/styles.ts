@@ -28,16 +28,18 @@ export const RAD_SEKUNDAR =
 /**
  * Kundkortets toner för de delade avtalssektionerna (§ 6 Premie i settings-
  * läget). Samma slate-skala som kortet i övrigt, aldrig papprets eller den
- * gamla panelens.
+ * gamla panelens. Tonerna är temats variabler så att ljust tema följer med
+ * (globals.css skriver om slate-skalan); danger är hex eftersom den används
+ * med alfa-tillägg (`${ink.danger}55`).
  */
 export const KUNDKORT_INK: PaperInk = {
-  sheet: '#0f172a',
-  primary: '#f1f5f9',
-  secondary: '#cbd5e1',
-  muted: '#64748b',
-  rule: '#1e293b',
+  sheet: 'var(--color-slate-900)',
+  primary: 'var(--color-slate-100)',
+  secondary: 'var(--color-slate-300)',
+  muted: 'var(--color-slate-500)',
+  rule: 'var(--color-slate-800)',
   positive: '#20c58f',
-  warn: '#fbbf24',
+  warn: 'var(--color-amber-400)',
   danger: '#f87171',
 }
 
