@@ -7,6 +7,7 @@ import Select from '../../ui/Select'
 import AddressAutocomplete from '../../ui/AddressAutocomplete'
 import type { GeocodeResult } from '../../../services/geocoding'
 import { CustomerGroupService } from '../../../services/customerGroupService'
+import { EnhetsradService, beskrivEnhetsfel } from '../../../services/enhetsradService'
 import type { CustomerGroup } from '../../../types/customerGroups'
 import { orgDigits } from '../../../shared/fortnoxCustomerNumbers'
 import FortnoxNumberField, {
@@ -310,15 +311,7 @@ export default function SiteModal({
         ...(choosesRegion ? { region_customer_id: regionCustomerId || null } : {}),
       }
 
-      const describeError = (error: { code?: string; message?: string }) => {
-        if (error.code === '23505') {
-          if (error.message?.includes('customer_number')) {
-            return new Error('Kundnumret sitter redan på en annan kundrad i portalen')
-          }
-          return new Error('En enhet med samma uppgifter finns redan')
-        }
-        return error
-      }
+      const describeError = beskrivEnhetsfel
 
       let savedId: string
 
@@ -332,50 +325,11 @@ export default function SiteModal({
         savedId = existingSite.id
         toast.success(isRegionRow ? 'Region uppdaterad' : 'Enhet uppdaterad')
       } else {
-        // Huvudkontorets uppgifter behövs bara när enheten skapas.
-        const { data: parentOrg, error: parentError } = await supabase
-          .from('customers')
-          .select('organization_id, contract_type')
-          .eq('id', parentCustomerId)
-          .single()
-
-        if (parentError || !parentOrg) {
-          throw new Error('Kunde inte hämta organisationsinformation')
-        }
-
-        // Startvärden för en ny enhet. Avtalsdatumen kopieras INTE från
+        // Enhetsraden skapas av den gemensamma koden (EnhetsradService), samma
+        // som kundkortets Lägg till enhet. Avtalsdatumen kopieras INTE från
         // huvudkontoret: avtalet bor i contracts och enheten kommer in via
-        // § 1 Omfattning. Kopierade datum gav enheten ett eget låtsasavtal
-        // (kundradsavtal) i kundkortet bredvid det riktiga.
-        const insertData = {
-          ...formValues,
-          organization_id: parentOrg.organization_id,
-          parent_customer_id: parentCustomerId,
-          is_multisite: true,
-          site_type: 'enhet',
-          // Under en regionskund är en ny enhet alltid en vanlig enhet, aldrig en region
-          ...(parentData?.is_regional ? { is_regional: false } : {}),
-          contract_type: parentOrg.contract_type,
-          contract_status: 'signed',
-          is_active: true,
-          source_type: 'oneflow' as const,
-          // Kopiera account manager info från parent om det finns
-          ...(parentData && {
-            assigned_account_manager: parentData.assigned_account_manager,
-            account_manager_email: parentData.account_manager_email,
-            sales_person: parentData.sales_person,
-            sales_person_email: parentData.sales_person_email
-          })
-        }
-
-        const { data: inserted, error } = await supabase
-          .from('customers')
-          .insert(insertData)
-          .select('id')
-          .single()
-
-        if (error || !inserted) throw describeError(error ?? { message: 'Enheten kunde inte skapas' })
-        savedId = inserted.id
+        // § 1 Omfattning.
+        savedId = await EnhetsradService.skapa(formValues, parentCustomerId, parentData)
         toast.success('Ny enhet skapad')
       }
 

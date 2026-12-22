@@ -45,6 +45,17 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.2.0',
+    date: '2026-12-22',
+    title: 'Kundkortet: Enheter och regioner',
+    items: [
+      { kind: 'nyhet', text: 'Enheter och regioner har sök, filter (Saknar schema, Saknar kod, Uppsagda, Tillägg att besluta) och gruppering per del eller region' },
+      { kind: 'nyhet', text: 'Lägg till enhet i tre steg med Det här händer. Du kan välja del i avtalet direkt, och ändrar delen premien visas ändringen innan du sparar' },
+      { kind: 'nyhet', text: 'Vald enhet eller region visar var värdena kommer ifrån: enheten, regionen eller delen, avtalet eller kunden' },
+      { kind: 'nyhet', text: 'Lägg till region och Gör om till multi-site direkt under Enheter och regioner' },
+    ],
+  },
+  {
     version: '4.1.0',
     date: '2026-12-22',
     title: 'Kundkortet: en Att göra, Hitta i kundkortet och kunduppgifter',
