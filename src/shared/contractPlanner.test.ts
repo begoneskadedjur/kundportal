@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  annualValueForExactPeriod,
+  annualValueInForce,
   bindingWindow,
   computePlannedMonthlyEquipmentPeriods,
   computePlannedPeriods,
@@ -287,5 +289,36 @@ describe('månadsfakturor: fakturadatum periodstart (3.120.0)', () => {
     const jan = q.find((p) => p.periodStart === '2027-01-01')!
     expect(jan.invoiceDate).toBe('2026-11-22')
     expect(jan.creationDate).toBeUndefined()
+  })
+})
+
+describe('två premiesteg från samma dag', () => {
+  // BRO Sabbatsberg 2026-12-22: indexeringen kopplades med avtalets startdatum
+  const start = { effective_from: '2026-11-01', annual_value: 8900, event_type: 'start', created_at: '2026-10-02T06:52:02Z' }
+  const index = { effective_from: '2026-11-01', annual_value: 17924, event_type: 'indexation', created_at: '2026-12-18T15:23:02Z' }
+  const c = { annual_value: 17924 }
+
+  it('indexeringen gäller oavsett läsordning, i båda lägena', () => {
+    for (const steps of [[start, index], [index, start]]) {
+      expect(annualValueInForce(c, steps, '2027-11-01')).toBe(17924)
+      expect(annualValueForExactPeriod(c, steps, '2027-11-01', '2028-10-31')).toBe(17924)
+      expect(annualValueForExactPeriod(c, steps, '2026-11-01', '2027-10-31')).toBe(17924)
+    }
+  })
+
+  it('startsteget går först även om det skapats sist', () => {
+    const sentStart = { ...start, created_at: '2026-12-20T10:00:00Z' }
+    expect(annualValueInForce(c, [index, sentStart], '2027-11-01')).toBe(17924)
+  })
+
+  it('av två indexsteg gäller det senast inlagda', () => {
+    const senare = { ...index, annual_value: 18000, created_at: '2026-12-20T10:00:00Z' }
+    expect(annualValueInForce(c, [senare, start, index], '2027-11-01')).toBe(18000)
+  })
+
+  it('ett indexsteg strax efter periodstart gäller från periodens start', () => {
+    const steps = [{ ...index, effective_from: '2026-11-20' }, start]
+    expect(annualValueForExactPeriod(c, steps, '2026-11-01', '2027-10-31')).toBe(17924)
+    expect(annualValueInForce(c, steps, '2026-11-01')).toBe(8900)
   })
 })

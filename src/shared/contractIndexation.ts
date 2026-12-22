@@ -298,7 +298,7 @@ export const INDEX_NOTE_SINCE = '2026-12-01'
 const dayOf = (s: { effective_from: string }) => s.effective_from.slice(0, 10)
 
 function asPremiumSteps(steps: ReadonlyArray<IndexStepLike>): PremiumStep[] {
-  return steps.map((s) => ({ effective_from: dayOf(s), annual_value: Number(s.annual_value), event_type: s.event_type ?? null }))
+  return steps.map((s) => ({ effective_from: dayOf(s), annual_value: Number(s.annual_value), event_type: s.event_type ?? null, created_at: s.created_at ?? null }))
 }
 
 /** Premien som gäller dagen före avtalsdagen (trappan, annars avtalets annual_value). */

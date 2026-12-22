@@ -45,6 +45,14 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.5.3',
+    date: '2026-12-22',
+    title: 'Fakturaplanen följer det senaste priset',
+    items: [
+      { kind: 'buggfix', text: 'När avtalets startpris och en indexering gäller från samma dag räknar kommande fakturor på det indexerade priset, samma pris som kundkortet visar' },
+    ],
+  },
+  {
     version: '4.5.2',
     date: '2026-12-22',
     title: 'Tillägg att besluta laddar snabbare',

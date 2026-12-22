@@ -618,7 +618,9 @@ export async function lasKarna(id: string): Promise<Karna> {
       .from('contract_premium_events')
       .select('id, contract_id, effective_from, annual_value, event_type, note, source, percent, contract:contracts!inner(customer_id)')
       .in('contract.customer_id', familyIds)
-      .order('effective_from', { ascending: true }),
+      .order('effective_from', { ascending: true })
+      // Steg från samma dag: det senast inlagda gäller och ska ligga sist
+      .order('created_at', { ascending: true }),
     supabase
       .from('contract_sites')
       .select('id, contract_id, customer_id, active_from, active_to, note, service_mode, visit_frequency, visits_per_year, part_id, agreed_station_counts, part:contract_parts(visit_frequency, visits_per_year), contract:contracts!inner(customer_id)')

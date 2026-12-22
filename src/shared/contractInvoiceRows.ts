@@ -287,7 +287,7 @@ export function contractSourcesFromRows(
       ...priceHistoryFor(s, opts.addonUplifts),
     }))
   return {
-    steps: steps.map((s) => ({ effective_from: s.effective_from, annual_value: Number(s.annual_value), event_type: s.event_type ?? null })),
+    steps: steps.map((s) => ({ effective_from: s.effective_from, annual_value: Number(s.annual_value), event_type: s.event_type ?? null, created_at: s.created_at ?? null })),
     additionNotes: steps
       .filter((s) => s.event_type === 'addition' && !!s.note)
       .map((s) => ({ effective_from: s.effective_from, note: s.note as string })),

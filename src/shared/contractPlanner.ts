@@ -62,6 +62,23 @@ export interface PremiumStep {
   annual_value: number | string
   /** contract_premium_events.event_type; 'indexation' styr regeln i annualValueForExactPeriod */
   event_type?: string | null
+  /** När steget lades in: avgör mellan steg som gäller från samma dag */
+  created_at?: string | null
+}
+
+/**
+ * Trappans ordning. Två steg från samma dag: startsteget först, sedan i den
+ * ordning de lades in, så att det senast inlagda priset gäller. Databasens
+ * contract_annual_value_in_force väljer också det senast inlagda. Utan regeln
+ * avgjorde läsordningen (BRO Sabbatsberg 2026-12-22: 8 900 i stället för
+ * indexerade 17 924).
+ */
+export function comparePremiumSteps(a: PremiumStep, b: PremiumStep): number {
+  return (
+    a.effective_from.localeCompare(b.effective_from) ||
+    Number(b.event_type === 'start') - Number(a.event_type === 'start') ||
+    String(a.created_at ?? '').localeCompare(String(b.created_at ?? ''))
+  )
 }
 
 /**
@@ -537,10 +554,10 @@ export function annualValueInForce(
   if (!steps || steps.length === 0) return fallback
   const applicable = steps
     .filter((s) => s.effective_from <= dateIso)
-    .sort((a, b) => a.effective_from.localeCompare(b.effective_from))
+    .sort(comparePremiumSteps)
   if (applicable.length === 0) {
     // Perioden ligger före första steget: första steget är avtalets start
-    const first = [...steps].sort((a, b) => a.effective_from.localeCompare(b.effective_from))[0]
+    const first = [...steps].sort(comparePremiumSteps)[0]
     return Number(first.annual_value) || fallback
   }
   return Number(applicable[applicable.length - 1].annual_value) || fallback
@@ -563,12 +580,17 @@ export function annualValueForExactPeriod(
   periodEndIso: string
 ): number {
   if (!steps || steps.length === 0) return annualValueInForce(contract, steps, periodStartIso)
-  const adjusted = steps.map((s) =>
-    s.event_type === 'indexation' && snapsToPeriodStart(s.effective_from, periodStartIso, periodEndIso)
-      ? { ...s, effective_from: periodStartIso }
-      : s
-  )
-  return annualValueInForce(contract, adjusted, periodStartIso)
+  // Sist i trappans ordning gäller. Ett flyttat indexsteg låg efter periodstart
+  // och kommer därför efter alla steg som redan gällde då.
+  const applicable = [...steps]
+    .sort(comparePremiumSteps)
+    .filter(
+      (s) =>
+        s.effective_from <= periodStartIso ||
+        (s.event_type === 'indexation' && snapsToPeriodStart(s.effective_from, periodStartIso, periodEndIso))
+    )
+  if (applicable.length === 0) return annualValueInForce(contract, steps, periodStartIso)
+  return Number(applicable[applicable.length - 1].annual_value) || Number(contract.annual_value ?? 0)
 }
 
 /**

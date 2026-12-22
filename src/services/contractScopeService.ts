@@ -1289,6 +1289,8 @@ export class ContractScopeService {
       .select('id, event_type, effective_from, annual_value')
       .eq('contract_id', contractId)
       .order('effective_from', { ascending: true })
+      // Steg från samma dag: det senast inlagda gäller och ska ligga sist
+      .order('created_at', { ascending: true })
     const list = (events ?? []) as { id: string; event_type: string; effective_from: string; annual_value: number | string }[]
     const prevAnnual = current.annual_value == null ? null : Number(current.annual_value)
     // Tom trappa: som tidigare (startsteg, även koordinator). Finns steg rörs
