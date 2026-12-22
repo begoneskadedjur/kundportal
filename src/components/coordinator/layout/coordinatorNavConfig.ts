@@ -28,6 +28,7 @@ import {
   BadgeCheck,
   LineChart,
   ClipboardCheck,
+  FileCheck,
 } from 'lucide-react'
 import type { NavItem, NavGroup } from '../../admin/layout/adminNavConfig'
 
@@ -58,6 +59,7 @@ export const navGroups: NavGroup[] = [
     pinned: true,
     items: [
       { label: 'Befintliga kunder', icon: Users, path: '/koordinator/befintliga-kunder', badgeKey: 'addons' },
+      { label: 'Nya avtal', icon: FileCheck, path: '/koordinator/nya-avtal', badgeKey: 'nyaAvtal' },
       { label: 'Trafikljusöversikt', icon: Activity, path: '/koordinator/trafikljusoversikt' },
       { label: 'Kundprognos', icon: BarChart3, path: '/koordinator/kundprognos' },
       { label: 'Användarkonton (Kund)', icon: KeyRound, path: '/koordinator/customer-access' },
@@ -144,6 +146,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/koordinator/schema': 'Schema & Planering',
   '/koordinator/rondering-schema': 'Rondering & Schema',
   '/koordinator/manadens-kontroller': 'Månadens kontroller',
+  '/koordinator/nya-avtal': 'Nya avtal',
   '/koordinator/booking-assistant': 'Schemaoptimerare',
 
   // Ärenden (koordinator-specifik)

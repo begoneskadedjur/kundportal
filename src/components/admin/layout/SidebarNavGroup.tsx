@@ -9,6 +9,7 @@ import { useTicketsBadge } from '../../../hooks/useTicketsBadge'
 import { useContractWorkItemsBadge } from '../../../hooks/useContractWorkItems'
 import { useProcurementBadge } from '../../../hooks/useProcurementBadge'
 import { useWebLeadsBadge } from '../../../hooks/useWebLeadsBadge'
+import { useNyaAvtalBadge } from '../../../hooks/useNyaAvtal'
 import { useProcurementAccess } from '../../../hooks/useProcurementAccess'
 import { useAuth } from '../../../contexts/AuthContext'
 
@@ -43,6 +44,7 @@ export function SidebarNavGroup({ group: groupIn, collapsed, currentPath }: Side
   const addonCount = useContractWorkItemsBadge()
   const procurementCount = useProcurementBadge()
   const webLeadsCount = useWebLeadsBadge()
+  const nyaAvtalCount = useNyaAvtalBadge()
 
   const badgeCountFor = (item: NavItem) =>
     item.badgeKey === 'incidents' ? incidentCount
@@ -51,6 +53,7 @@ export function SidebarNavGroup({ group: groupIn, collapsed, currentPath }: Side
       : item.badgeKey === 'addons' ? addonCount
       : item.badgeKey === 'procurement' ? procurementCount
       : item.badgeKey === 'webLeads' ? webLeadsCount
+      : item.badgeKey === 'nyaAvtal' ? nyaAvtalCount
       : 0
   const groupBadgeCount = group.items.reduce((sum, item) => sum + badgeCountFor(item), 0)
 

@@ -9,7 +9,7 @@ interface ModalProps {
   onClose: () => void
   title: string | React.ReactNode
   subtitle?: string
-  size?: 'sm' | 'md' | 'lg' | 'xl' | 'full'
+  size?: 'sm' | 'md' | 'lg' | 'xl' | 'full' | 'bred'
   children: React.ReactNode
   footer?: React.ReactNode
   preventClose?: boolean
@@ -20,6 +20,8 @@ interface ModalProps {
   className?: string
   /** Helskärm under sm (mobil): ingen marginal, inga rundade hörn, full höjd. */
   mobilHelskarm?: boolean
+  /** Alltid full höjd, så att innehållet kan delas i halvor som rullar var för sig. */
+  fastHojd?: boolean
 }
 
 export default function Modal({
@@ -36,7 +38,8 @@ export default function Modal({
   usePortal = false,
   headerActions,
   className,
-  mobilHelskarm = false
+  mobilHelskarm = false,
+  fastHojd = false
 }: ModalProps) {
   const modalRef = useRef<HTMLDivElement>(null)
 
@@ -79,7 +82,8 @@ export default function Modal({
     md: 'max-w-lg',
     lg: 'max-w-2xl',
     xl: 'max-w-4xl',
-    full: 'max-w-6xl'
+    full: 'max-w-6xl',
+    bred: 'max-w-[1360px]'
   }
 
   const handleBackdropClick = (e: React.MouseEvent) => {
@@ -103,6 +107,7 @@ export default function Modal({
         className={`
           w-full ${sizeClasses[size]}
           ${usePortal ? 'max-h-[90dvh]' : 'max-h-[95dvh]'}
+          ${fastHojd ? 'h-[94dvh]' : ''}
           overflow-hidden flex flex-col
           bg-slate-900 border border-slate-700 rounded-2xl shadow-2xl shadow-black/20
           animate-in zoom-in-95 duration-200

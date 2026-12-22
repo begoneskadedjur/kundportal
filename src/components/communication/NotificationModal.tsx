@@ -184,6 +184,11 @@ export default function NotificationModal({
           navigate(`${base}/befintliga-kunder/${notification.case_id}?avsnitt=fakturering&under=sparr`);
           return;
         }
+        // Avtal gjort direkt i Oneflow: godkänns under Nya avtal
+        if (notification.title?.startsWith('Nytt avtal signerat')) {
+          navigate(`${base}/nya-avtal?kund=${notification.case_id}`);
+          return;
+        }
         void workItemLinkForCustomer(base, notification.case_id).then((href) => navigate(href));
         return;
       }

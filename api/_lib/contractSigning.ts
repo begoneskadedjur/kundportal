@@ -399,7 +399,7 @@ export async function processSignedContract(
       if (!ourChain) {
         updates.premium_needs_review = true
         updates.premium_review_note = PREMIUM_REVIEW_NOTE
-        report.notes.push(`Premien ${kr(premium)} är uträknad ur Oneflows produkttabell. Bekräfta den i avtalskartan innan avtalsfakturan godkänns.`)
+        report.notes.push(`Premien ${kr(premium)} är uträknad ur Oneflows produkttabell. Stäm av den mot det signerade avtalet.`)
       }
     }
     const months = parseContractLength(str(contract.contract_length))
@@ -980,7 +980,7 @@ async function planInvoices(ctx: Ctx, contract: Row, customerId: string, contrac
   const freq = str(contract.billing_frequency)
   const annual = num(contract.annual_value)
   if (!freq || freq === 'on_demand' || !annual || annual <= 0) {
-    report.notes.push('Fakturaplanen är inte gjord: premie eller faktureringsintervall saknas. Klicka Planera fakturor när kartan är klar.')
+    report.notes.push('Fakturaplanen är inte gjord: premie eller faktureringsintervall saknas. Godkänn avtalet under Nya avtal så skapas fakturorna.')
     return
   }
   const isNewCustomer = customerId === '(ny kund)'
@@ -1235,7 +1235,7 @@ async function notifyInvoiceApprovers(ctx: Ctx, contract: Row, customerId: strin
     const title = report.ourChain ? `Avtal upplagt automatiskt · ${companyName}` : `Nytt avtal signerat · ${companyName}`
     const lead = report.ourChain
       ? `${bits.join(' · ')}. Kunden, avtalskartan och fakturaplanen är upplagda automatiskt och ska kontrolleras.`
-      : `${bits.join(' · ')}. Kontrollera avtalskartan: omfattning, fakturering och schema.`
+      : `${bits.join(' · ')}. Godkänn uppgifterna under Nya avtal så skapas fakturorna.`
     const preview = [lead, ...report.notes].join(' ')
 
     // En notis per mottagare och avtal: hoppa över dem som redan har en oläst

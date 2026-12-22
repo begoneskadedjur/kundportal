@@ -45,6 +45,18 @@ export interface ChangelogEntry {
 
 export const CHANGELOG: ChangelogEntry[] = [
   {
+    version: '4.6.0',
+    date: '2026-12-22',
+    title: 'Nya avtal att godkänna',
+    items: [
+      { kind: 'nyhet', text: 'Nya avtal, under Kunder & Avtal, listar signerade avtal där fakturorna inte är skapade än: avtal gjorda direkt i Oneflow och avtal som läggs upp för hand. Siffran i menyn visar hur många som väntar' },
+      { kind: 'nyhet', text: 'Öppna ett avtal och se det signerade dokumentet bredvid uppgifterna. Rätta det som behövs och godkänn, så skapas fakturorna för hela bindningstiden. Därefter förnyas avtalet ett år i taget tills det sägs upp' },
+      { kind: 'nyhet', text: 'Har avtalets pristabell två olika summor, till exempel per enhet och totalt, säger portalen till och du väljer vilken som gäller' },
+      { kind: 'nyhet', text: 'Avtal som inte ska ha årsfaktura markeras med Faktureras per jobb eller Faktureras inte alls' },
+      { kind: 'andring', text: 'Notisen om ett avtal som signerats direkt i Oneflow öppnar avtalet under Nya avtal. En ny kund får sitt kundnummer från Fortnox när första fakturan skickas' },
+    ],
+  },
+  {
     version: '4.5.3',
     date: '2026-12-22',
     title: 'Fakturaplanen följer det senaste priset',

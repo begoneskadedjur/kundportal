@@ -37,6 +37,7 @@ import {
   BookCheck,
   LineChart,
   ClipboardCheck,
+  FileCheck,
 } from 'lucide-react'
 import { PROCUREMENT_PORTAL_URL } from '../../../lib/procurementPortal'
 
@@ -45,7 +46,7 @@ export interface NavItem {
   icon: React.ElementType
   path: string
   /** Nyckel för dynamisk räknarbadge i sidomenyn (t.ex. ohanterade incidenter) */
-  badgeKey?: 'incidents' | 'intranet' | 'tickets' | 'addons' | 'procurement' | 'webLeads'
+  badgeKey?: 'incidents' | 'intranet' | 'tickets' | 'addons' | 'procurement' | 'webLeads' | 'nyaAvtal'
   /** Posten visas bara för den som har åtkomsten: upphandling (useProcurementAccess)
    *  eller rabattansvarig (profiles.can_approve_discounts) */
   requires?: 'procurement' | 'discounts'
@@ -70,6 +71,7 @@ export const navGroups: NavGroup[] = [
     icon: Users,
     items: [
       { label: 'Befintliga kunder', icon: Users, path: '/admin/befintliga-kunder', badgeKey: 'addons' },
+      { label: 'Nya avtal', icon: FileCheck, path: '/admin/nya-avtal', badgeKey: 'nyaAvtal' },
       { label: 'Egenkontroller', icon: Map, path: '/admin/egenkontroll' },
       { label: 'Rondering & Schema', icon: CalendarRange, path: '/admin/rondering-schema' },
       { label: 'Månadens kontroller', icon: ClipboardCheck, path: '/admin/manadens-kontroller' },
@@ -171,6 +173,7 @@ export const breadcrumbMap: Record<string, string> = {
   '/admin/egenkontroll': 'Egenkontroller',
   '/admin/rondering-schema': 'Rondering & Schema',
   '/admin/manadens-kontroller': 'Månadens kontroller',
+  '/admin/nya-avtal': 'Nya avtal',
   '/admin/leads': 'Leads (B2B)',
   '/admin/leads-webb': 'Leads (Webb)',
   '/admin/forsaljning-marknad': 'Försäljning och marknad',

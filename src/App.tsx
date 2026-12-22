@@ -127,6 +127,7 @@ import { AppLayout } from './components/shared/AppLayout';
 // Upphandlingsportalen: laddas separat, bara för admin och upphandlingsansvariga
 import ProcurementLayout from './pages/admin/procurement/ProcurementLayout';
 // Följ index (prisjustering, 2026-12-01): lat inladdning, diagrammet drar in Recharts
+const NyaAvtalPage = lazy(() => import('./pages/admin/NyaAvtalPage'));
 const IndexPage = lazy(() => import('./pages/admin/IndexPage'));
 // Månadens kontroller (2026-12-03): lat inladdning, bara admin och koordinator
 const ManadensKontrollerPage = lazy(() => import('./pages/coordinator/ManadensKontrollerPage'));
@@ -243,6 +244,7 @@ function App() {
               <Route path="tjansteutbud" element={<ProtectedRoute requiredRole="admin"><ServiceCatalogPage /></ProtectedRoute>} />
               <Route path="fakturering" element={<ProtectedRoute requiredRole="admin"><InvoicingPage /></ProtectedRoute>} />
               <Route path="fakturering/*" element={<ProtectedRoute requiredRole="admin"><InvoicingPage /></ProtectedRoute>} />
+              <Route path="nya-avtal" element={<ProtectedRoute requiredRole="admin"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><NyaAvtalPage /></Suspense></ProtectedRoute>} />
               <Route path="folj-index" element={<ProtectedRoute requiredRole="admin"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><IndexPage /></Suspense></ProtectedRoute>} />
               <Route path="godkannanden" element={<ProtectedRoute requiredRole="admin"><DiscountApprovals /></ProtectedRoute>} />
               <Route path="skapa-avtal" element={<ProtectedRoute requiredRole="admin"><OneflowContractCreator /></ProtectedRoute>} />
@@ -362,6 +364,7 @@ function App() {
               {/* Fakturering */}
               <Route path="fakturering" element={<ProtectedRoute requiredRole="koordinator"><InvoicingPage /></ProtectedRoute>} />
               <Route path="fakturering/*" element={<ProtectedRoute requiredRole="koordinator"><InvoicingPage /></ProtectedRoute>} />
+              <Route path="nya-avtal" element={<ProtectedRoute requiredRole="koordinator"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><NyaAvtalPage /></Suspense></ProtectedRoute>} />
               <Route path="folj-index" element={<ProtectedRoute requiredRole="koordinator"><Suspense fallback={<div className="p-6 text-sm text-slate-400">Laddar...</div>}><IndexPage /></Suspense></ProtectedRoute>} />
 
               {/* Organisation */}
